@@ -1,0 +1,11 @@
+# Cloudflare static-asset headers.
+# Files in /assets/ have content hashes in their names, so they can be cached for a year:
+# returning visitors don't download the ~19 MB simulation engine again.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The page itself is always revalidated, so a new deploy is picked up straight away.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache

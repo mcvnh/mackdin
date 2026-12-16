@@ -168,8 +168,28 @@ Add an entry to `EXAMPLES` in `src/io/examples.ts`, built with `CircuitBuilder`:
 ## Deploying
 
 `pnpm build` writes a static site to `dist/`, which can be hosted on any static host. No server code is needed.
-- The ngspice engine is a ~20 MB chunk, downloaded once and then cached. The editor is usable while it loads.
-- Serve `.wasm` files with the `application/wasm` content type for the fastest start-up.
+- The ngspice engine is a ~19 MB chunk, downloaded once and then cached. The editor is usable while it loads.
+- No special headers are required: the engine doesn't use `SharedArrayBuffer`, so cross-origin isolation isn't needed. Routes live in the URL fragment, so no rewrite rules are needed either.
+
+### Cloudflare
+
+The repo is set up for a Cloudflare Worker that serves the static files (`wrangler.jsonc`, Worker name `open-circuits`). The largest file is under Cloudflare's 25 MiB per-file limit.
+
+To deploy from Git, connect the repository under **Workers & Pages → Create** in the Cloudflare dashboard, with:
+- Build command: `pnpm build`
+- Deploy command: `npx wrangler deploy`
+- `NODE_VERSION` = `24`
+
+To deploy from your machine (the first run asks you to log in to Cloudflare):
+
+```bash
+pnpm build
+```
+```bash
+npx wrangler deploy
+```
+
+`public/_headers` caches the hashed files in `/assets/` for a year, so returning visitors don't download the engine again. It always revalidates the page, so a new deploy shows up straight away.
 
 ## Limitations
 

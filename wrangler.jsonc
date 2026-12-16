@@ -1,0 +1,13 @@
+// Cloudflare Workers deployment: OpenCircuit is a static site, so the Worker only serves the
+// built files in dist/ (no server code, no Cloudflare Vite plugin needed).
+// Deploy: `pnpm build && npx wrangler deploy`, or connect the repo in the Cloudflare dashboard
+// with build command `pnpm build` and deploy command `npx wrangler deploy`.
+{
+  "name": "open-circuits",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // routes live in the URL fragment (#/parts/…, #c=…), so unknown paths just get the app
+    "not_found_handling": "single-page-application"
+  }
+}
