@@ -1,44 +1,178 @@
 # OpenCircuit
 
-A free circuit simulator that runs entirely in the browser: a schematic editor, a real SPICE engine (ngspice compiled to WebAssembly), and an interactive waveform viewer. Nothing to install, and no server: simulations run on your machine in a Web Worker.
+A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account to create. Simulations run on your own machine, and your circuits stay in your browser.
 
-## Features
+- **Draw** a schematic: drag parts in, then drag from pin to pin to wire them.
+- **Watch it live**: voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you edit.
+- **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
+- **Keep** your work in *My circuits* in browser storage, export it all to a file, or share a circuit as a link.
 
-- **Schematic editor**: drag parts from the library (or press `/` to search), drag from a pin to draw an auto-routed wire, rotate (`R`), mirror (`M`), multi-select, copy/paste, undo/redo. Wires re-route when you move parts. Press `?` for every shortcut.
-- **37 parts**: passives, transformer, switch and potentiometer, lamp and fuse, DC/sine/pulse/PWL sources, diodes, Zener, Schottky, LEDs, BJTs and MOSFETs with real vendor models, ideal and rail-limited op-amps, controlled sources, logic gates, probes and net labels. Every part has a detail page (`#/parts/<type>`).
-- **Real SPICE**: DC operating point, DC sweep, AC (Bode magnitude and phase) and transient from the panel; anything else ngspice supports (noise, distortion, `.four`, `.meas`, your own `.model`s) from the netlist editor.
-- **Live simulation**: on every edit, node voltages appear on the schematic, wires are coloured by voltage, LEDs and lamps glow, fuses blow when overloaded, and plots refresh. Double-click a switch (or a blown fuse to replace it) or drag a potentiometer's slider and watch the circuit respond.
-- **Results**: overlay or stacked plots, two cursors (click / Shift+click) with a readout table, zoom by dragging, per-signal colours, CSV export.
-- **Netlist editor**: view the generated netlist or write your own, with SPICE highlighting and autocomplete.
-- **Save and share**: autosaves locally; download/open `.json` files; **Share** puts the whole circuit in the link (compressed into the URL fragment, never sent to a server).
-- **Dark mode**: follows your system setting by default; the header button (or Shift+T) cycles system, light and dark.
+## Quick start
+
+```bash
+pnpm install
+pnpm dev            # http://localhost:5173
+```
+
+Open the app, pick **Examples → Relay-controlled cooling fan** and double-click switch **S1**. The relay pulls in and the fan spins up. Press `?` at any time for every keyboard shortcut.
+
+Requirements: Node 20+ and pnpm. The production build is a static site (see [Deploying](#deploying)).
+
+## Using OpenCircuit
+
+### Drawing a circuit
+
+| To… | Do this |
+| --- | --- |
+| Add a part | Drag it from the **Parts** panel, click it then click the canvas, or press `/` and type its name or a model number (`2n3904`, `lm358`, `battery`) and press Enter |
+| Wire | Drag from one pin to another. Wires route themselves around parts and join existing wires with a junction dot. `W` gives a click-to-bend wire tool |
+| Move, rotate, mirror | Drag parts (their wires re-route), `R` rotates and `M` mirrors, also while placing |
+| Edit values | Select a part and use the **Inspector** on the right. Values take SPICE suffixes (`4k7`, `10u`, `1Meg`) |
+| Select several | Drag a box on empty canvas, or Shift-click |
+| Undo | `Ctrl Z` / `Ctrl Shift Z` (`Cmd` on macOS) |
+
+Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with the same name without drawing them.
+
+### Parts
+
+53 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+
+| Group | Parts |
+| --- | --- |
+| Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model) |
+| Switches | SPST, SPDT, push buttons (NO and NC, press and hold), relay |
+| Sources | DC, sine, pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
+| Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
+| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, NPN/PNP BJTs and N/P MOSFETs with vendor models |
+| Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
+| ICs | 555 timer, 78xx and LM317 regulators |
+| Logic | NOT, AND, NAND, OR, XOR, Schmitt-trigger inverter |
+| Controlled sources | VCVS, VCCS, CCVS, CCCS |
+| Probes & wiring | Ground, net label, voltage probe, ammeter |
+
+### Simulating
+
+- **Live** (on by default): after every edit the circuit is re-solved.
+  - Node voltages appear on the wires, and wires are coloured by voltage.
+  - LEDs, lamps and the RGB LED glow, motors spin, and buzzers sound if you enable it.
+  - Fuses blow when the current exceeds their rating.
+  - Moving dots show the current in each wire, as electron flow or conventional current (choose in the Simulation panel, or turn it off).
+  - Double-click switches and buttons to operate them. Hover a part for its voltage, current and power.
+- **Analyses** (Simulation panel, then **Run** or `Ctrl Enter`):
+  - **DC op**: every node voltage and branch current.
+  - **DC sweep**: sweep a source.
+  - **AC**: Bode magnitude and phase.
+  - **Transient**: waveforms over time.
+- **Netlist** tab: shows the generated SPICE. Switch to **Custom** to write your own with highlighting and autocomplete, and run anything ngspice supports (`.noise`, `.disto`, `.four`, `.meas`, your own `.model` and `.subckt`).
+
+### Results
+
+- **Plots:** overlay or stacked. Drag to zoom, double-click to reset, and pick colours per signal.
+- **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
+- **AC runs:** magnitude and phase plots side by side.
+- **Export CSV:** downloads the full data of any run.
+
+### Saving, exporting and sharing
+
+Everything stays in your browser. Nothing is uploaded to a server.
+
+| Feature | What it does |
+| --- | --- |
+| **Save** (`Ctrl S`) | Saves the open circuit to **My circuits** in the browser's local storage. The first save adds it, and later saves update that entry. A dot after the title means unsaved changes |
+| **Open** (`Ctrl O`) | Opens **My circuits**: every saved circuit with its size and when it was saved. Open, rename, duplicate, download or delete each one. **Save as copy** keeps a new version |
+| **Export all** | Downloads every saved circuit as one `opencircuit-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
+| **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
+| Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
+| Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
+| **Share** | Copies a link that contains the whole circuit, compressed into the URL fragment (`#c=…`). The fragment never reaches a server, and opening the link loads the circuit |
+
+Browser storage is per browser and per site. Clearing site data deletes it, so use **Export all** to keep a backup. A full storage quota is reported with a message, and the save is refused rather than losing data.
+
+### Examples
+
+There are 18 ready-made circuits under **Examples**:
+- **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
+- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan.
+- **Sensors:** night light (LDR), temperature alarm.
+- **ICs:** 555 LED blinker, 7805 and LM317 regulators.
+- **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.
+- **Logic and transistors:** RGB colour mixing, Schmitt trigger vs plain inverter, common-emitter amplifier, CMOS inverter transfer curve.
+
+### Appearance
+
+The theme follows your system's light or dark setting. The header button or `Shift T` cycles System, Light and Dark, and the choice is remembered.
 
 ## Development
 
 ```bash
-pnpm install
-pnpm dev          # http://localhost:5173
-pnpm test         # model, router, netlist, persistence and ngspice golden tests
-pnpm build        # static site in dist/
+pnpm dev            # dev server with hot reload
+pnpm test           # unit and engine tests (Vitest)
+pnpm test:e2e       # browser end-to-end tests (Playwright)
+pnpm typecheck      # TypeScript, strict
+pnpm build          # production build into dist/
+pnpm preview        # serve dist/ locally
 ```
 
-The build is a static site: host `dist/` anywhere. The engine chunk is ~20 MB (served once, then cached) and is loaded in a Web Worker so the editor stays responsive while it starts.
+The first time you run the browser tests, install Chromium for Playwright:
 
-## Layout
+```bash
+npx playwright install chromium
+```
+
+### Tests
+
+- **`tests/`** (Vitest, runs ngspice in Node):
+  - units and net extraction, the wire router and netlist generation;
+  - every part type and every example simulating;
+  - golden checks against hand calculations: voltage divider, RC time constant, −3 dB point, op-amp gain, motor speed and current, relay pull-in, fuse current;
+  - share links and file round trips;
+  - the My circuits library: save, overwrite, rename, duplicate, delete, export and import, corrupt storage and a full quota.
+- **`e2e/`** (Playwright, against the production build on port 5181): drives the real UI.
+  - Builds an RC filter by dragging wires, simulates it and checks the exported CSV.
+  - Checks Bode plots with cursors, and the fuse, relay and fan behaviour.
+  - Checks share links and the theme, and places every library part.
+  - Checks that Live off clears the current dots, and the whole My circuits workflow, including that nothing is sent to a server.
+
+### Project layout
 
 | Path | What |
 | --- | --- |
-| `src/model/` | Circuit types, net extraction (union-find), netlist generation, SPICE number parsing |
-| `src/parts/` | Part definitions: symbol, pins, parameters, SPICE emitter; device models |
-| `src/editor/` | SVG canvas, hit testing, A* wire router |
-| `src/sim/` | ngspice wrapper, worker, client (with timeout and restart), live-simulation runner |
+| `src/model/` | Circuit types, net extraction (union-find), netlist generation, SPICE number parsing, current flow along wires, fuse rule |
+| `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter) and device models |
+| `src/editor/` | SVG canvas, hit testing, A* wire router, current-flow animation, buzzer sound |
+| `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
 | `src/results/` | uPlot charts, cursors, Bode, CSV |
 | `src/netlist/` | CodeMirror SPICE language and autocomplete |
-| `src/io/` | Save, open, share links, example circuits |
-| `src/ui/` | Panels, modals, keyboard shortcuts |
+| `src/io/` | File format, autosave, share links, My circuits library, example circuits |
+| `src/store/` | Zustand store with undo/redo history |
+| `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
 
-Adding a part means adding one `PartDef` in `src/parts/library.ts`; the editor, library panel, search, detail page and netlist pick it up automatically, and the "simulates every part type" test checks it runs.
+### How it works
+
+- **Netlist:** the schematic becomes a SPICE netlist. Wires are merged into nets, and each part emits its own SPICE lines.
+- **Simulation:** ngspice runs that netlist in a Web Worker, so the editor stays responsive. Each run has a 30 s timeout, after which the engine restarts.
+- **Live mode:** a fast operating-point run after each edit (debounced 90 ms) feeds the on-canvas values. The selected analysis also re-runs, unless it's slow.
+
+### Adding a part
+
+Add one `PartDef` to `src/parts/library.ts`: title, category, pins, symbol paths, parameters and a `spice()` emitter. The parts panel, search, detail page, inspector and netlist pick it up automatically. The existing tests then check that it simulates and that it can be previewed and placed in the browser.
+
+### Adding an example
+
+Add an entry to `EXAMPLES` in `src/io/examples.ts`, built with `CircuitBuilder`: `add()` places parts, `wire()` routes between pins and `tap()` joins a wire. Tests automatically check that every example has no errors or stray unconnected pins and that it simulates.
+
+## Deploying
+
+`pnpm build` writes a static site to `dist/`, which can be hosted on any static host. No server code is needed.
+- The ngspice engine is a ~20 MB chunk, downloaded once and then cached. The editor is usable while it loads.
+- Serve `.wasm` files with the `application/wasm` content type for the fastest start-up.
+
+## Limitations
+
+- About 50 built-in parts. There is no community part library or custom component editor yet.
+- Fuses blow based on the live operating point, not during transient runs.
+- Saved circuits live in one browser. There are no accounts or cloud sync, so use Export all and Import to move them.
 
 ## Licences
 
-OpenCircuit's own code is yours to license. It bundles ngspice (BSD-3-Clause, via the MIT-licensed `eecircuit-engine` package); see `LICENSES/`.
+OpenCircuit's own code is yours to license. It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).

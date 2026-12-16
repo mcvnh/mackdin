@@ -28,7 +28,9 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
   { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
-  { group: "File", keys: "Ctrl S", what: "Download circuit file" },
+  { group: "File", keys: "Ctrl S", what: "Save to My circuits (this browser)" },
+  { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
+  { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
   { group: "View", keys: "Shift T", what: "Switch theme: system, light, dark" },
   { group: "Help", keys: "?", what: "This list" },
 ];
@@ -77,6 +79,8 @@ export function useShortcuts() {
       if (mod && k.toLowerCase() === "d") return e.preventDefault(), st.duplicate();
       if (mod && k.toLowerCase() === "a") return e.preventDefault(), st.select(st.circuit.parts.map((p) => p.id), st.circuit.wires.map((w) => w.id));
       if (mod && k.toLowerCase() === "k") return e.preventDefault(), st.set({ modal: { kind: "search" } });
+      if (mod && k.toLowerCase() === "o") return e.preventDefault(), st.set({ modal: { kind: "library" } });
+      if (mod && !e.shiftKey && k.toLowerCase() === "s") return e.preventDefault(), void st.saveToLibrary();
       if (mod && k.toLowerCase() === "s") return e.preventDefault(), download(`${st.circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(st.circuit), "application/json");
       if (mod || e.altKey) return;
 

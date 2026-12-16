@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useStore } from "../store/store";
+import { useStore, type FlowMode } from "../store/store";
 import { runMain, lastRunWasSlow } from "../sim/runner";
 import { SWEEPABLE } from "../model/netlist";
 import type { AnalysisConfig, AnalysisKind } from "../model/types";
@@ -57,6 +57,7 @@ export function AnalysisPanel() {
           <span>Live</span>
         </label>
       </div>
+      {live && !custom && <FlowPicker />}
       {custom && <p className="note">Running the custom netlist. Switch the Netlist tab back to “From schematic” to use these settings.</p>}
       <div className="seg kinds" role="tablist" aria-label="Analysis type">
         {KINDS.map((k) => (
@@ -135,5 +136,29 @@ export function AnalysisPanel() {
       </button>
       {live && lastRunWasSlow() && <p className="note">This analysis is slow, so live mode only updates the schematic values. Press Run to refresh plots.</p>}
     </section>
+  );
+}
+
+const FLOW_OPTS: { mode: FlowMode; label: string; title: string }[] = [
+  { mode: "off", label: "Off", title: "Don't animate current" },
+  { mode: "electron", label: "Electrons", title: "Dots move the way electrons drift: from − to +, against conventional current" },
+  { mode: "conventional", label: "Conventional", title: "Dots move the way conventional current flows: from + to −" },
+];
+
+/** Choose how current flow is animated on the wires (live DC values). */
+function FlowPicker() {
+  const flow = useStore((s) => s.flow);
+  const setFlow = useStore((s) => s.setFlow);
+  return (
+    <div className="flow-picker">
+      <span className="muted small">Current flow</span>
+      <div className="seg small" role="radiogroup" aria-label="Current flow animation">
+        {FLOW_OPTS.map((o) => (
+          <button key={o.mode} role="radio" aria-checked={flow === o.mode} className={flow === o.mode ? "on" : ""} title={o.title} onClick={() => setFlow(o.mode)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }

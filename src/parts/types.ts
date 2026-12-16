@@ -32,7 +32,7 @@ export interface EmitCtx {
 export interface PartDef {
   type: string;
   title: string;
-  category: "Passive" | "Sources" | "Semiconductors" | "Amplifiers" | "Controlled sources" | "Logic" | "Probes & wiring";
+  category: "Passive" | "Switches" | "Sources" | "Sensors" | "Semiconductors" | "Amplifiers" | "ICs" | "Controlled sources" | "Logic" | "Probes & wiring";
   prefix: string;
   description: string;
   pins: { name: string; x: number; y: number }[];
@@ -46,7 +46,14 @@ export interface PartDef {
   spice?(inst: PartInstance, nets: string[], ctx: EmitCtx): string[];
   /** vector name to read the main device current in .op, plus optional .save expression */
   current?(spiceName: string): { save?: string; vector: string };
+  /** extra currents read in live mode (e.g. each colour of an RGB LED) */
+  channels?(spiceName: string): { save?: string; vector: string }[];
+  channelNames?: string[];
   keywords?: string[];
+  /** params patch applied on double-click (switches, fuse replacement) */
+  toggle?(params: Record<string, string>): Record<string, string> | null;
+  /** momentary part: params patch while the mouse is held on it */
+  press?: Record<string, string>;
   /** label position in local coords (default above box) */
   labelAt?: Pt;
 }

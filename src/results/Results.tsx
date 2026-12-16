@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
-import { vectorLabels } from "../sim/runner";
+import { isInternal, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
@@ -150,8 +150,10 @@ function OpTable({ r }: { r: SimResult }) {
   const nl = useStore((s) => s.resultNetlist);
   const circuit = useStore((s) => s.circuit);
   const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
-  const volts = r.vectors.filter((v) => v.type === "voltage");
-  const amps = r.vectors.filter((v) => v.type === "current");
+  // hide helper nodes/sources that parts create internally (e.g. a relay's control node)
+  const shown = r.vectors.filter((v) => labels[v.name] || !isInternal(v.name));
+  const volts = shown.filter((v) => v.type === "voltage");
+  const amps = shown.filter((v) => v.type === "current");
   const name = (n: string) => labels[n] ?? n;
   const csv = () => download("operating-point.csv", ["name,value,unit", ...r.vectors.map((v) => `${name(v.name)},${v.re[0]},${unitOf(v)}`)].join("\n"), "text/csv");
   return (
@@ -256,7 +258,11 @@ function Charts({ r }: { r: SimResult }) {
       );
   }
 
-  const filtered = r.vectors.filter((v) => !filter || label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()));
+  // helper vectors that parts create internally are listed only when you search for them
+  const filtered = r.vectors.filter((v) =>
+    // from a schematic every real branch current has a label (I(R1)), so unlabelled currents are internal too
+    !filter ? labels[v.name] || (!isInternal(v.name) && !(nl && v.type === "current")) : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
+  );
 
   return (
     <div className="charts">

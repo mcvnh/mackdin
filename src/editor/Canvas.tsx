@@ -2,7 +2,11 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { produce } from "immer";
 import { useStore, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
-import { getDef, lampResistance } from "../parts/library";
+import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
+import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
+import { useBuzzerSound } from "./sound";
+import { spiceName } from "../model/netlist";
+import { buzzerOn, defaultParams, getDef, lampResistance, motorNode, relayEnergized } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -26,6 +30,7 @@ export function Canvas() {
   const selWires = useStore((s) => s.selWires);
   const liveOp = useStore((s) => s.liveOp);
   const live = useStore((s) => s.live);
+  const flow = useStore((s) => s.flow);
   const traces = useStore((s) => s.traces);
   const resultNetlist = useStore((s) => s.resultNetlist);
 
@@ -41,6 +46,29 @@ export function Canvas() {
   const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
 
   const nets = useMemo(() => extractNets(circuit), [circuit]);
+  // flow geometry follows the circuit the simulation ran on, so it is recomputed per result, not per edit
+  const flowOn = live && flow !== "off" && !!liveOp?.pinI && !!liveOp.circuit;
+  const flowSegs = useMemo<FlowSegment[]>(
+    () => (flowOn ? wireFlows(liveOp!.circuit!, extractNets(liveOp!.circuit!), liveOp!.pinI!) : []),
+    [flowOn, liveOp],
+  );
+  const rotors = useMemo<Rotor[]>(() => {
+    if (!live || !liveOp) return [];
+    const out: Rotor[] = [];
+    for (const p of circuit.parts)
+      if (p.type === "motor") {
+        const rpm = motorRpm(p, liveOp.nodeV);
+        if (rpm !== undefined && Math.abs(rpm) > 1) out.push({ at: { x: p.x, y: p.y }, rpm });
+      }
+    return out;
+  }, [live, liveOp, circuit]);
+  // buzzers that are sounding: sound waves on the canvas, and a tone for those with Sound on
+  const buzzing = useMemo(
+    () => (live && liveOp ? circuit.parts.filter((p) => p.type === "buzzer" && buzzerOn(p.params, liveOp.partI[p.id])) : []),
+    [live, liveOp, circuit],
+  );
+  const waves = useMemo<Wave[]>(() => buzzing.map((p) => ({ at: { x: p.x, y: p.y }, sideways: p.rot % 2 === 0 })), [buzzing]);
+  useBuzzerSound(buzzing.filter((p) => p.params.sound === "on").map((p) => ({ id: p.id, freq: parseSpice(p.params.freq) || 2300 })));
   const selP = useMemo(() => new Set(selParts), [selParts]);
   const selW = useMemo(() => new Set(selWires), [selWires]);
 
@@ -168,6 +196,12 @@ export function Canvas() {
       const cur = useStore.getState();
       const before = new Map(cur.circuit.parts.filter((p) => cur.selParts.includes(p.id)).map((p) => [p.id, pinPositions(p)]));
       gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
+      // momentary parts (push buttons) are pressed while the mouse is held on them
+      const press = part && !additive ? getDef(part.type).press : undefined;
+      if (press && part) {
+        const id = part.id;
+        cur.set({ circuit: produce(cur.circuit, (d) => void Object.assign(d.parts.find((p) => p.id === id)!.params, press)) });
+      }
       return;
     }
     gesture.current = { kind: "marquee", start: w, additive: e.shiftKey };
@@ -267,7 +301,7 @@ export function Canvas() {
   const onDoubleClick = (e: React.MouseEvent) => {
     const st = useStore.getState();
     const part = hitPart(st.circuit, toWorldPt(e));
-    if (part?.type === "switch" || part?.type === "fuse") st.toggleSwitch(part.id);
+    if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
     if (tool.kind === "wire") {
       setWireStart(null);
       setWirePreview(null);
@@ -301,7 +335,10 @@ export function Canvas() {
     return v ? traces[v]?.color : undefined;
   };
 
-  const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: {} } : null;
+  // the preview is drawn with the part's defaults, like the part it will place (summaries and symbols read them)
+  const ghostType = tool.kind === "place" ? tool.type : null;
+  const ghostParams = useMemo(() => (ghostType ? defaultParams(getDef(ghostType)) : {}), [ghostType]);
+  const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: ghostParams } : null;
 
   const badgeNets = useMemo(() => {
     if (!live || !liveOp) return [];
@@ -372,12 +409,15 @@ export function Canvas() {
           {nets.junctions.map((j) => (
             <circle key={`j${j.x},${j.y}`} cx={j.x} cy={j.y} r={3} className="junction" />
           ))}
+          {flowOn && <FlowLabels segs={flowSegs} electrons={flow === "electron"} />}
           {circuit.parts.map((p) => (
             <PartView
               key={p.id}
               part={p}
               selected={selP.has(p.id)}
-              glow={live ? glowOf(p, liveOp?.partI[p.id]) : undefined}
+              glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id]) : undefined}
+              energized={p.type === "relay" && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
+              rpm={p.type === "motor" && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
               dangling={nets.dangling}
@@ -394,17 +434,18 @@ export function Canvas() {
           {badgeNets.map((b) => (
             <g key={b.net} transform={`translate(${b.at.x} ${b.at.y})`} className="v-badge" pointerEvents="none">
               <text y={-5} textAnchor="middle">
-                {eng(b.v, "V")}
+                {eng(b.v, "V").replace(" ", "")}
               </text>
             </g>
           ))}
           {marquee && <rect x={marquee.x1} y={marquee.y1} width={marquee.x2 - marquee.x1} height={marquee.y2 - marquee.y1} className="marquee" />}
         </g>
       </svg>
+      <FlowCanvas segs={flowSegs} rotors={rotors} waves={waves} electrons={flow === "electron"} />
       {hovered && screenPos && (
         <HoverCard part={hovered} pos={screenPos} pinNets={nets.pinNets.get(hovered.id) ?? []} />
       )}
-      {circuit.parts.length === 0 && <EmptyHint />}
+      {circuit.parts.length === 0 && tool.kind !== "place" && <EmptyHint />}
     </div>
   );
 }
@@ -423,6 +464,8 @@ function EmptyHint() {
     </div>
   );
 }
+
+const SOURCES = new Set(["vdc", "vsin", "vpulse", "vpwl", "idc", "isin"]);
 
 function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: number; y: number }; pinNets: string[] }) {
   const liveOp = useStore((s) => s.liveOp);
@@ -446,6 +489,9 @@ function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: numbe
           {vd !== undefined && pinNets.length === 2 && <div>V = {eng(vd, "V")}</div>}
           {i !== undefined && <div>I = {eng(i, "A")}</div>}
           {i !== undefined && vd !== undefined && pinNets.length === 2 && <div>P = {eng(Math.abs(i * vd), "W")}</div>}
+          {i !== undefined && vd !== undefined && pinNets.length === 2 && i * vd > 0 && Math.abs(i) > 1e-12 && !SOURCES.has(part.type) && (
+            <div>R = V/I = {eng(Math.abs(vd / i), "Ω")}</div>
+          )}
           {pinNets.length > 2 &&
             def.pins.map((pin, k) => (
               <div key={k}>
@@ -458,8 +504,47 @@ function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: numbe
   );
 }
 
+/** Canvas labels are compact: "12 V 5 W" -> "12V 5W", "1 kΩ" -> "1kΩ". */
+const compact = (s: string) => s.replace(/(\d)\s+(?=[a-zA-Zµμ°Ω%])/g, "$1");
+
+/** Live motor speed in rpm (its mechanical node holds ω in rad/s). */
+function motorRpm(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
+  const w = nodeV?.[motorNode(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
+  return w === undefined ? undefined : (w * 60) / (2 * Math.PI);
+}
+
+/** Current written on each wire branch (static SVG text; the moving dots are on FlowCanvas). */
+const FlowLabels = memo(function FlowLabels({ segs, electrons }: { segs: FlowSegment[]; electrons: boolean }) {
+  const labels = useMemo(() => flowBranches(segs), [segs]);
+  return (
+    <g pointerEvents="none">
+      {labels.map((l, k) => (
+        <text
+          key={k}
+          x={l.horizontal ? l.at.x : l.at.x + 5}
+          y={l.horizontal ? l.at.y + 10 : l.at.y + 3}
+          textAnchor={l.horizontal ? "middle" : "start"}
+          className={electrons ? "flow-label electron" : "flow-label"}
+        >
+          {compact(eng(l.i, "A"))}
+        </text>
+      ))}
+    </g>
+  );
+});
+
 /** Brightness (0..1+) of light-emitting parts from their live current. */
-function glowOf(p: PartInstance, i: number | undefined): { color: string; level: number } | undefined {
+function glowOf(p: PartInstance, i: number | undefined, ch?: number[]): { color: string; level: number } | undefined {
+  if (p.type === "rgbled") {
+    // each colour's brightness relative to the rated current; the glow is their additive mix
+    if (!ch) return undefined;
+    const ir = parseSpice(p.params.irated) || 0.02;
+    const lv = ch.map((x) => (Number.isFinite(x) ? Math.max(0, Math.min(1, x / ir)) : 0));
+    const m = Math.max(...lv);
+    if (!(m > 0)) return { color: "#000", level: 0 };
+    const [r, g, b] = lv.map((x) => Math.round(255 * Math.sqrt(x / m)));
+    return { color: `rgb(${r},${g},${b})`, level: m };
+  }
   if (i === undefined) return undefined;
   if (p.type === "led") return { color: (LED_COLORS[p.params.color] ?? LED_COLORS.red).color, level: i / (parseSpice(p.params.irated) || 0.02) };
   if (p.type === "lamp") return { color: "#fbbf24", level: (i * i * lampResistance(p.params)) / (parseSpice(p.params.P) || 5) };
@@ -470,6 +555,8 @@ const PartView = memo(function PartView({
   part,
   selected,
   glow,
+  energized,
+  rpm,
   probeColor,
   pinNets,
   dangling,
@@ -477,15 +564,18 @@ const PartView = memo(function PartView({
   part: PartInstance;
   selected: boolean;
   glow?: { color: string; level: number };
+  energized?: boolean;
+  rpm?: number;
   probeColor?: string;
   pinNets?: string[];
   dangling?: Set<string>;
 }) {
   const def = getDef(part.type);
   const b = partBox(part);
+  const symParams = energized ? { ...part.params, energized: "1" } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
   const horizontal = b.x2 - b.x1 >= b.y2 - b.y1;
-  const summary = def.summary?.(part.params);
+  const summary = rpm !== undefined ? `${Math.round(rpm).toLocaleString("en-US")} rpm` : compact(def.summary?.(part.params) ?? "") || undefined;
   const showName = part.type !== "ground" && part.type !== "label";
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
@@ -513,7 +603,7 @@ const PartView = memo(function PartView({
       )}
       {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={4} className="sel-box" />}
       <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>
-        <SymbolShapes type={part.type} params={part.params} />
+        <SymbolShapes type={part.type} params={symParams} />
       </g>
       {labelEl}
       {showName &&
@@ -523,7 +613,7 @@ const PartView = memo(function PartView({
               {part.name}
             </text>
             {summary && (
-              <text x={(b.x1 + b.x2) / 2} y={b.y2 + 12} textAnchor="middle" className="part-value">
+              <text x={(b.x1 + b.x2) / 2} y={b.y2 + 10} textAnchor="middle" className="part-value">
                 {summary}
               </text>
             )}
@@ -534,7 +624,7 @@ const PartView = memo(function PartView({
               {part.name}
             </text>
             {summary && (
-              <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 + 10} className="part-value">
+              <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 + 8} className="part-value">
                 {summary}
               </text>
             )}

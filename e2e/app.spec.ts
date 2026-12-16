@@ -1,0 +1,428 @@
+import { readFile } from "node:fs/promises";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+/** Centre of an element in page coordinates. */
+async function centre(loc: Locator) {
+  const b = await loc.boundingBox();
+  if (!b) throw new Error("element has no box");
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+/** Click a part in the library, then click the canvas at (x, y) relative to the canvas. */
+async function place(page: Page, partTitle: string, x: number, y: number) {
+  await page.getByRole("complementary", { name: "Parts" }).getByRole("button", { name: partTitle, exact: true }).click();
+  const box = (await page.getByTestId("canvas").boundingBox())!;
+  await page.mouse.click(box.x + x, box.y + y);
+  await page.keyboard.press("Escape");
+}
+
+/** Page coordinates of each unconnected pin of the parts of a type, in placement order. */
+async function openPins(page: Page, type: string) {
+  const parts = page.locator(`g.part[data-part="${type}"]`);
+  const out: { x: number; y: number }[][] = [];
+  for (let i = 0; i < (await parts.count()); i++) {
+    const pins = parts.nth(i).locator("circle.pin-open");
+    const list = [];
+    for (let j = 0; j < (await pins.count()); j++) list.push(await centre(pins.nth(j)));
+    out.push(list);
+  }
+  return out;
+}
+
+/** A ground symbol's only pin sits at the top centre of its drawing. */
+async function groundPin(loc: Locator) {
+  const b = (await loc.boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + 2 };
+}
+
+/** Double-click the centre of an SVG part (SVG groups fail Playwright's actionability checks). */
+async function dblclickPart(page: Page, loc: Locator) {
+  const c = await centre(loc);
+  await page.mouse.dblclick(c.x, c.y);
+}
+
+/** Drag from one pin to another, which draws an auto-routed wire. */
+async function wire(page: Page, a: { x: number; y: number }, b: { x: number; y: number }) {
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+}
+
+const status = (page: Page) => page.locator(".bottom .pill");
+const summary = (page: Page) => page.locator(".inspector").getByText(/\d+ parts · \d+ wires/);
+
+/** Columns of a downloaded CSV file, keyed by header. */
+async function readCsv(page: Page, trigger: () => Promise<void>) {
+  const [dl] = await Promise.all([page.waitForEvent("download"), trigger()]);
+  const text = await readFile((await dl.path())!, "utf8");
+  const [head, ...rows] = text.trim().split("\n");
+  const heads = head.split(",");
+  const cols: Record<string, number[]> = {};
+  heads.forEach((h, i) => (cols[h] = rows.map((r) => Number(r.split(",")[i]))));
+  return { name: dl.suggestedFilename(), heads, cols, rows: rows.length };
+}
+
+test.beforeEach(async ({ page }) => {
+  page.on("pageerror", (e) => {
+    throw e;
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("canvas")).toBeVisible();
+});
+
+test("build an RC low-pass from scratch, simulate it and export CSV", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "New" }).click();
+  await expect(summary(page)).toHaveText(/^0 parts · 0 wires/);
+
+  await place(page, "Sine voltage source", 160, 260);
+  await place(page, "Resistor", 320, 160);
+  await place(page, "Capacitor", 480, 260);
+  await place(page, "Ground", 160, 400);
+  await place(page, "Ground", 560, 400);
+  await expect(summary(page)).toHaveText(/^5 parts · 0 wires/);
+
+  const [[srcPlus, srcMinus]] = await openPins(page, "vsin");
+  const [[r1, r2]] = await openPins(page, "resistor");
+  const [[c1, c2]] = await openPins(page, "capacitor");
+  // ground is net 0, so it never shows open-pin markers; its pin is the top centre of the symbol
+  const grounds = page.locator('g.part[data-part="ground"]');
+  const g1 = await groundPin(grounds.nth(0));
+  const g2 = await groundPin(grounds.nth(1));
+
+  await wire(page, srcPlus, r1);
+  await wire(page, r2, c1);
+  await wire(page, srcMinus, g1);
+  await wire(page, c2, g2);
+  await expect(summary(page)).toHaveText(/^5 parts · 4 wires/);
+  // every pin is connected now
+  await expect(page.locator("circle.pin-open")).toHaveCount(0);
+
+  // transient analysis (live mode is on, so it runs by itself; Run also works)
+  await page.getByRole("tablist", { name: "Analysis type" }).getByRole("tab", { name: "Transient" }).click();
+  await page.getByRole("button", { name: "Run simulation ▶" }).click();
+  await expect(status(page)).toHaveText("Done");
+  await expect(page.locator(".bottom")).toContainText("Transient Analysis");
+  await expect(page.locator(".bottom .uplot canvas").first()).toBeVisible();
+
+  // the plot's signals include the input and the filtered output
+  const signals = page.getByRole("complementary", { name: "Signals" });
+  await expect(signals.getByText(/^V\(N00\d\)$/)).toHaveCount(2);
+
+  const csv = await readCsv(page, () => page.getByRole("button", { name: "Export CSV" }).click());
+  expect(csv.name).toBe("tran-results.csv");
+  expect(csv.heads[0]).toBe("Time (s)");
+  expect(csv.rows).toBeGreaterThan(100);
+  const peaks = csv.heads
+    .filter((h) => /^V\(N00\d\)/.test(h))
+    .map((h) => Math.max(...csv.cols[h]))
+    .sort((a, b) => b - a);
+  expect(peaks).toHaveLength(2);
+  // 1 V, 1 kHz into a 1 kΩ / 1 µF low-pass (fc ≈ 159 Hz): input peaks at 1 V, output is attenuated
+  expect(peaks[0]).toBeCloseTo(1, 2);
+  expect(peaks[1]).toBeGreaterThan(0.05);
+  expect(peaks[1]).toBeLessThan(0.35);
+
+  // undo removes the last wire, redo brings it back
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(summary(page)).toHaveText(/^5 parts · 3 wires/);
+  await page.keyboard.press("ControlOrMeta+Shift+Z");
+  await expect(summary(page)).toHaveText(/^5 parts · 4 wires/);
+});
+
+test("AC example shows a Bode plot and cursors read values", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Series RLC resonance").click();
+  await expect(page.getByRole("tablist", { name: "Analysis type" }).getByRole("tab", { name: "AC" })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(status(page)).toHaveText("Done");
+  await expect(page.locator(".bottom")).toContainText("AC Analysis");
+
+  // magnitude and phase side by side
+  const plots = page.locator(".bottom .uplot");
+  await expect(plots).toHaveCount(2);
+  // (axes are drawn on canvas, so check the plot titles)
+  await expect(plots.nth(0)).toContainText(/^Magnitude/);
+  await expect(plots.nth(1)).toContainText(/^Phase/);
+
+  // clicking the plot places cursor A, which adds a readout table
+  const over = plots.nth(0).locator(".u-over");
+  const b = (await over.boundingBox())!;
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(page.locator(".cursor-wrap")).toContainText("A");
+  await expect(page.locator(".cursor-wrap")).toContainText(/Hz/);
+});
+
+test("live mode: lamps glow, and closing the switch blows the fuse until it is replaced", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  await expect(status(page)).toHaveText("Done");
+  const lamps = page.locator('g.part[data-part="lamp"] .led-glow');
+  await expect(lamps).toHaveCount(2);
+
+  const sw = page.locator('g.part[data-part="switch"]');
+  await dblclickPart(page, sw);
+  await expect(page.locator(".toast")).toContainText("F1 blew");
+  await expect(page.locator('g.part[data-part="fuse"]')).toContainText("blown");
+  await expect(lamps).toHaveCount(0);
+
+  // open the switch again and replace the fuse
+  await dblclickPart(page, sw);
+  await expect(status(page)).toHaveText("Done");
+  await dblclickPart(page, page.locator('g.part[data-part="fuse"]'));
+  await expect(page.locator('g.part[data-part="fuse"]')).not.toContainText("blown");
+  await expect(lamps).toHaveCount(2);
+});
+
+test("share link restores the circuit in a new tab", async ({ page, context }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Common-emitter amplifier").click();
+  await expect(page.locator(".title-box .title-text")).toHaveText("Common-emitter amplifier");
+  const parts = await summary(page).textContent();
+
+  await page.getByRole("button", { name: "Share" }).click();
+  await expect(page).toHaveURL(/#c=/);
+  const url = page.url();
+
+  const other = await context.newPage();
+  await other.addInitScript(() => localStorage.clear());
+  await other.goto(url);
+  await expect(other.locator(".title-box .title-text")).toHaveText("Common-emitter amplifier");
+  await expect(summary(other)).toHaveText(parts!);
+});
+
+test("theme button cycles system, light and dark and remembers the choice", async ({ page }) => {
+  const html = page.locator("html");
+  const btn = page.getByRole("button", { name: /theme\. Switch to/ });
+  await expect(btn).toHaveAccessibleName(/^System theme/);
+  await btn.click();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await btn.click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(btn).toHaveAccessibleName(/^Dark theme/);
+});
+
+test("current-flow dots animate on wires and reverse between electron and conventional", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  const picker = page.getByRole("radiogroup", { name: "Current flow animation" });
+  await expect(picker.getByRole("radio", { name: "Electrons" })).toHaveAttribute("aria-checked", "true");
+  const flow = page.locator("canvas.flow-canvas");
+  await expect(flow).not.toHaveAttribute("data-flow", "");
+  const segs = async () => ((await flow.getAttribute("data-flow")) ?? "").split(";").filter(Boolean).sort();
+  const electron = await segs();
+  // current values are written on the wires
+  await expect(page.locator(".flow-label").first()).toHaveText(/mA$/);
+
+  // the canvas really draws something
+  const painted = () =>
+    flow.evaluate((c: HTMLCanvasElement) => {
+      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let k = 3; k < d.length; k += 4) if (d[k] > 0) n++;
+      return n;
+    });
+  await expect.poll(painted).toBeGreaterThan(100);
+
+  await picker.getByRole("radio", { name: "Conventional" }).click();
+  await expect.poll(segs).not.toEqual(electron);
+  const flipped = electron.map((s) => s.split(">").reverse().join(">")).sort();
+  expect(await segs()).toEqual(flipped);
+
+  await picker.getByRole("radio", { name: "Off" }).click();
+  await expect(flow).toHaveAttribute("data-flow", "");
+  await expect(page.locator(".flow-label")).toHaveCount(0);
+  await expect.poll(painted).toBe(0);
+});
+
+test("New clears current-flow dots and voltage labels from the previous circuit", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "electron"));
+  await page.reload();
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  const flow = page.locator("canvas.flow-canvas");
+  await expect(flow).toHaveAttribute("data-flow", /\d/);
+  await expect(page.locator(".v-badge")).not.toHaveCount(0);
+  // wire labels read like "12V", with no space
+  await expect(page.locator(".v-badge text").first()).toHaveText(/^-?[\d.]+[a-zµ]?V$/);
+
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "New" }).click();
+  await expect(summary(page)).toHaveText(/^0 parts · 0 wires/);
+  await page.waitForTimeout(1500); // let any in-flight simulation land
+  await expect(flow).not.toHaveAttribute("data-flow", /\d/);
+  await expect(page.locator(".v-badge")).toHaveCount(0);
+});
+
+test("search with / and Enter, then place the part (battery)", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "New" }).click();
+  const canvas = page.getByTestId("canvas");
+  const box = (await canvas.boundingBox())!;
+  await page.mouse.click(box.x + 50, box.y + 50);
+  await page.keyboard.press("/");
+  await page.keyboard.type("battery");
+  await page.keyboard.press("Enter");
+  // the preview follows the cursor, then a click places the battery
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.mouse.move(box.x + 280, box.y + 240);
+  await page.mouse.move(box.x + 300, box.y + 250, { steps: 3 });
+  await expect(page.locator('g.part[data-part="battery"]')).toHaveCount(1);
+  await page.mouse.click(box.x + 300, box.y + 250);
+  await page.keyboard.press("Escape");
+  await expect(canvas).toBeVisible();
+  await expect(summary(page)).toHaveText(/^1 parts · 0 wires/);
+  await expect(page.locator('g.part[data-part="battery"]')).toContainText("9V");
+});
+
+test("every library part can be previewed and placed without crashing", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "New" }).click();
+  const canvas = page.getByTestId("canvas");
+  const box = (await canvas.boundingBox())!;
+  const titles = await page.locator(".parts-panel .part-item > span").allTextContents();
+  expect(Math.ceil(titles.length / 10) * 70 + 50).toBeLessThan(box.height);
+  expect(titles.length).toBeGreaterThan(30);
+  for (const [i, title] of titles.entries()) {
+    await page.getByRole("complementary", { name: "Parts" }).getByRole("button", { name: title, exact: true }).click();
+    // a 10-wide grid that stays inside the canvas
+    const x = box.x + 60 + (i % 10) * ((box.width - 120) / 9);
+    const y = box.y + 50 + Math.floor(i / 10) * 70;
+    await page.mouse.move(x, y, { steps: 2 }); // draws the preview
+    await page.mouse.click(x, y);
+    await page.keyboard.press("Escape");
+    await expect(canvas, `after placing ${title}`).toBeVisible();
+  }
+  await expect(summary(page)).toHaveText(new RegExp(`^${titles.length} parts`));
+});
+
+test("turning Live off removes the current-flow dots (relay and motor circuit)", async ({ page }) => {
+  page.on("dialog", (d) => d.accept()); // "open it? unsaved changes are kept in undo history"
+  await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "conventional"));
+  await page.reload();
+  await page.getByRole("button", { name: "Open" }).click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("dialog", { name: "My circuits" }).getByRole("button", { name: "Import…" }).click()]);
+  await chooser.setFiles(new URL("./fixtures/relay-motor.json", import.meta.url).pathname);
+  await expect(summary(page)).toHaveText(/^6 parts · 13 wires/);
+  await expect(status(page)).toHaveText("Done");
+
+  const flow = page.locator("canvas.flow-canvas");
+  // S1 open: only nanoamps leak, so nothing moves
+  await expect(flow).not.toHaveAttribute("data-flow", /\d/);
+  // close S1: the coil pulls in and the motor runs
+  const sw = page.locator('g.part[data-part="switch"]');
+  const c = await centre(sw);
+  await page.mouse.dblclick(c.x, c.y);
+  await expect(flow).toHaveAttribute("data-flow", /\d/);
+
+  await page.getByRole("region", { name: "Simulation" }).getByRole("checkbox", { name: "Live" }).uncheck();
+  await expect(flow).not.toHaveAttribute("data-flow", /\d/);
+  await page.waitForTimeout(300);
+  const ink = await flow.evaluate((cv: HTMLCanvasElement) => {
+    const d = cv.getContext("2d")!.getImageData(0, 0, cv.width, cv.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+    return n;
+  });
+  expect(ink, "flow canvas is blank").toBe(0);
+});
+
+test("relay-controlled cooling fan: the switch starts the fan through the relay", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Relay-controlled cooling fan").click();
+  await expect(status(page)).toHaveText("Done");
+  const motor = page.locator('g.part[data-part="motor"]');
+  await expect(motor.locator(".part-value")).toHaveText("0 rpm");
+  await page.getByTestId("canvas").screenshot({ path: "test-results/relay-fan-off.png" });
+
+  const c = await centre(page.locator('g.part[data-part="switch"]'));
+  await page.mouse.dblclick(c.x, c.y);
+  // about 3,440 rpm drawing about 4.2 A; the 25 A fuse holds
+  await expect(motor.locator(".part-value")).toHaveText(/^3,4\d\d rpm$/);
+  await expect(page.locator('g.part[data-part="fuse"]')).not.toContainText("blown");
+  await expect(page.locator("canvas.flow-canvas")).toHaveAttribute("data-flow", /\d/);
+  await page.getByTestId("canvas").screenshot({ path: "test-results/relay-fan-on.png" });
+});
+
+test("My circuits: save, list, reopen after reload, rename, export all, delete and import (browser storage only)", async ({ page }) => {
+  page.on("dialog", (d) => d.accept());
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  const lib = page.getByRole("dialog", { name: "My circuits" });
+  const rows = lib.getByRole("list", { name: "Saved circuits" }).getByRole("listitem");
+  const dot = page.locator(".title-box").getByRole("img", { name: "unsaved changes" });
+  const loadExample = async (title: string) => {
+    await page.getByRole("button", { name: "Examples" }).click();
+    await page.getByRole("dialog", { name: "Example circuits" }).getByText(title, { exact: true }).click();
+  };
+
+  // nothing saved yet
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(lib).toContainText("No saved circuits yet");
+  await lib.getByRole("button", { name: "Close" }).click();
+
+  // save two circuits: the toolbar button and Ctrl+S
+  await loadExample("RC low-pass filter");
+  await expect(dot).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".toast")).toContainText("Saved “RC low-pass filter”");
+  await expect(dot).toHaveCount(0);
+  await loadExample("Inverting amplifier");
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(dot).toHaveCount(0);
+
+  // edit → unsaved; Ctrl+S overwrites the same entry
+  await page.locator(".inspector input").first().fill("Inverting amp ×10");
+  await page.locator(".inspector input").first().press("Enter");
+  await expect(dot).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(dot).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Open" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Inverting amp ×10");
+  await expect(rows.nth(0)).toContainText("open");
+  await expect(rows.nth(1)).toContainText("RC low-pass filter");
+
+  // open the other one; it survives a reload, still linked to its entry
+  await rows.nth(1).locator(".lib-open").click();
+  await expect(page.locator(".title-box .title-text")).toHaveText("RC low-pass filter");
+  await page.reload();
+  await expect(page.locator(".title-box .title-text")).toHaveText("RC low-pass filter");
+  await expect(dot).toHaveCount(0);
+
+  // rename and duplicate
+  await page.keyboard.press("ControlOrMeta+o");
+  await lib.getByRole("button", { name: "Rename RC low-pass filter" }).click();
+  await lib.getByRole("textbox", { name: "New name" }).fill("My RC filter");
+  await lib.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(rows.filter({ hasText: "My RC filter" })).toHaveCount(1);
+  await expect(page.locator(".title-box .title-text")).toHaveText("My RC filter");
+  await lib.getByRole("button", { name: "Duplicate My RC filter" }).click();
+  await expect(rows).toHaveCount(3);
+
+  // export all
+  const [dl] = await Promise.all([page.waitForEvent("download"), lib.getByRole("button", { name: "Export all" }).click()]);
+  expect(dl.suggestedFilename()).toMatch(/^opencircuit-library-\d{4}-\d{2}-\d{2}\.json$/);
+  const exported = JSON.parse(await readFile((await dl.path())!, "utf8"));
+  expect(exported.format).toBe("opencircuit-library/1");
+  expect(exported.circuits.map((c: { title: string }) => c.title).sort()).toEqual(["Inverting amp ×10", "My RC filter", "My RC filter (copy)"]);
+
+  // delete everything, then import the export back
+  for (const name of ["My RC filter (copy)", "My RC filter", "Inverting amp ×10"]) await lib.getByRole("button", { name: `Delete ${name}`, exact: true }).click();
+  await expect(lib).toContainText("No saved circuits yet");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), lib.getByRole("button", { name: "Import…" }).click()]);
+  await chooser.setFiles((await dl.path())!);
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator(".toast")).toContainText("Imported 3 circuits");
+
+  // stored in this browser only: nothing was sent to a server
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("opencircuit:library")!).circuits.length);
+  expect(stored).toBe(3);
+  expect(requests.filter((u) => !u.startsWith("http://localhost:5181/") && !u.startsWith("blob:") && !u.startsWith("data:"))).toEqual([]);
+  expect(requests.filter((u) => /library|save|upload/i.test(u) && u.startsWith("http"))).toEqual([]);
+});

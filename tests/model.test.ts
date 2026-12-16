@@ -102,7 +102,10 @@ describe("netlist", () => {
   it.each(EXAMPLES.map((e) => [e.id, e] as const))("example %s has no errors or dangling nets", (_id, ex) => {
     const nl = generateNetlist(ex.build());
     expect(nl.errors).toEqual([]);
-    expect(nl.warnings).toEqual([]);
+    // deliberately unconnected pins: the fan relay's spare NC contact (like a 4-pin automotive relay)
+    const spare: Record<string, number> = { "relay-fan": 1 };
+    expect(nl.warnings.filter((w) => /connects to only one pin/.test(w))).toHaveLength(spare[ex.id] ?? 0);
+    expect(nl.warnings.filter((w) => !/connects to only one pin/.test(w))).toEqual([]);
   });
 });
 

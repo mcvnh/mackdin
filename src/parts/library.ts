@@ -23,6 +23,9 @@ const p = (key: string, label: string, def: string, unit?: string, extra: Partia
   ...extra,
 });
 
+const select = (key: string, label: string, def: string, options: [string, string][]) =>
+  p(key, label, def, undefined, { kind: "select", options: options.map(([value, label]) => ({ value, label })) });
+
 const withUnit = (v: string | undefined, unit: string) => {
   const n = parseSpice(v ?? "");
   return Number.isNaN(n) ? (v ?? "") : eng(n, unit);
@@ -122,34 +125,6 @@ const potentiometer: PartDef = {
   },
 };
 
-const switchSym = (closed: boolean): Symbol => ({
-  paths: ["M-30 0H-14 M14 0H30", closed ? "M-12 -1 L13 -3" : "M-12 -1 L11 -13"],
-  circles: [
-    { cx: -14, cy: 0, r: 2.5 },
-    { cx: 14, cy: 0, r: 2.5 },
-  ],
-});
-
-const sw: PartDef = {
-  type: "switch",
-  title: "Switch (SPST)",
-  category: "Passive",
-  prefix: "R",
-  keywords: ["toggle", "button", "spst"],
-  description: "Single-pole single-throw switch, modelled as a very small or very large resistance. Double-click it on the canvas to toggle.",
-  pins: H2,
-  box: { x: -30, y: -14, w: 60, h: 18 },
-  symbol: switchSym(false),
-  params: [
-    p("state", "State", "open", undefined, { kind: "select", options: [{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }] }),
-    p("ron", "On resistance", "10m", "Ω"),
-    p("roff", "Off resistance", "1G", "Ω"),
-  ],
-  summary: (v) => (v.state === "closed" ? "closed" : "open"),
-  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${sv(i.params.state === "closed" ? i.params.ron : i.params.roff, "Ω")}`],
-  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
-};
-
 const transformer: PartDef = {
   type: "transformer",
   title: "Transformer",
@@ -240,9 +215,401 @@ const fuse: PartDef = {
     }),
   ],
   summary: (v) => (v.state === "blown" ? "blown" : withUnit(v.rating, "A")),
+  toggle: (v) => (v.state === "blown" ? { state: "intact" } : null),
   spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${i.params.state === "blown" ? "1G" : sv(i.params.r, "Ω")}`],
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
+
+const motor: PartDef = {
+  type: "motor",
+  title: "DC motor",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["dc motor", "brushed", "actuator", "rpm", "fan"],
+  description:
+    "Brushed DC motor with an electrical and a mechanical side. Electrically it is the armature resistance and inductance in series with a back-EMF of Ke × ω. Mechanically the torque Kt × I (Kt = Ke) spins up the rotor inertia against friction and the load torque. In live simulation it spins and shows its steady speed; a transient run shows the start-up current surge. Defaults are a small 12 V motor: about 6,000 rpm and 0.1 A with no load, and 6 A at stall.",
+  pins: V2,
+  box: { x: -16, y: -30, w: 32, h: 60 },
+  symbol: {
+    paths: ["M0 -30V-15 M0 15V30", "M-6 5V-5L0 1L6 -5V5", "M6 -22H12 M9 -25V-19"],
+    circles: [{ cx: 0, cy: 0, r: 15 }],
+  },
+  params: [
+    p("ra", "Armature resistance", "2", "Ω"),
+    p("la", "Armature inductance", "1m", "H"),
+    p("ke", "Back-EMF constant Ke", "19m", "V·s/rad", { help: "Also the torque constant Kt in N·m/A. Ke ≈ rated V ÷ no-load speed in rad/s." }),
+    p("j", "Rotor inertia", "10u", "kg·m²"),
+    p("b", "Friction", "3u", "N·m·s"),
+    p("tl", "Load torque", "0", "N·m"),
+    select("rest", "Transient start", "yes", [["yes", "From rest"], ["no", "Already running"]]),
+  ],
+  summary: (v) => `${withUnit(v.ra, "Ω")}`,
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const num = (k: string, d: number) => {
+      const x = parseSpice(i.params[k] ?? "");
+      return Number.isFinite(x) ? x : d;
+    };
+    const ke = num("ke", 0.019);
+    const fric = Math.max(num("b", 3e-6), 1e-12);
+    const w = motorNode(r);
+    // .ic only affects the transient's starting point: the motor starts at 0 rad/s and spins up
+    if (i.params.rest !== "no") c.model(`.ic v(${w})=0`);
+    return [
+      // electrical: Ra + La + back-EMF, with a 0 V source to sense the armature current
+      `${r} ${n[0]} ${r}_a ${sv(i.params.ra, "Ω")}`,
+      `L${r} ${r}_a ${r}_b ${sv(i.params.la, "H")}`,
+      `B${r}_e ${r}_b ${r}_c V=${ke}*V(${w})`,
+      `V${r}_s ${r}_c ${n[1]} 0`,
+      // mechanical: node voltage = angular speed (rad/s); C = inertia, 1/R = friction, current sources = torques
+      `C${r}_j ${w} 0 ${num("j", 1e-5)}`,
+      `R${r}_f ${w} 0 ${1 / fric}`,
+      `B${r}_t 0 ${w} I=${ke}*I(V${r}_s)`,
+      // load torque opposes the rotation and vanishes at standstill (a constant torque would spin an
+      // unpowered motor backwards); tanh smooths the sign change over about 1 rad/s for convergence
+      `B${r}_l ${w} 0 I=${num("tl", 0)}*tanh(V(${w}))`,
+    ];
+  },
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
+/** SPICE node whose voltage is a motor's angular speed in rad/s (r: the motor's SPICE name). */
+export const motorNode = (r: string) => `${r}_w`;
+
+/* ----------------------------- sensors & output ----------------------------- */
+
+export const BATTERIES: Record<string, { label: string; v: number; r: number }> = {
+  aa: { label: "AA alkaline (1.5 V, 0.15 Ω)", v: 1.5, r: 0.15 },
+  aaa: { label: "AAA alkaline (1.5 V, 0.3 Ω)", v: 1.5, r: 0.3 },
+  pp3: { label: "9 V PP3 (9 V, 1.5 Ω)", v: 9, r: 1.5 },
+  liion: { label: "Li-ion cell (3.7 V, 50 mΩ)", v: 3.7, r: 0.05 },
+  cr2032: { label: "CR2032 coin cell (3 V, 15 Ω)", v: 3, r: 15 },
+  lead12: { label: "12 V lead-acid (12.6 V, 10 mΩ)", v: 12.6, r: 0.01 },
+};
+
+/** Open-circuit voltage and internal resistance of a battery instance. */
+export function batteryVR(params: Record<string, string>): { v: number; r: number } {
+  const b = BATTERIES[params.type];
+  if (b) return { v: b.v, r: b.r };
+  return { v: parseSpice(params.V ?? "") || 0, r: Math.max(parseSpice(params.rint ?? "") || 0, 1e-6) };
+}
+
+const battery: PartDef = {
+  type: "battery",
+  title: "Battery",
+  category: "Sources",
+  prefix: "V",
+  keywords: ["cell", "aa", "9v", "li-ion", "lipo", "coin cell", "lead acid"],
+  description:
+    "A battery: its open-circuit voltage behind an internal resistance, so its terminal voltage sags under load. Pick a common type, or Custom to set the voltage and internal resistance yourself.",
+  pins: V2,
+  box: { x: -14, y: -30, w: 28, h: 60 },
+  symbol: { paths: ["M0 -30V-9 M0 9V30", "M-12 -9H12 M-6 -4H6 M-12 3H12 M-6 8H6", "M8 -20H14 M11 -23V-17"] },
+  params: [
+    select("type", "Type", "pp3", [...Object.entries(BATTERIES).map(([k, b]) => [k, b.label] as [string, string]), ["custom", "Custom"]]),
+    p("V", "Voltage (custom)", "9", "V", { help: "Used when Type is Custom" }),
+    p("rint", "Internal resistance (custom)", "1", "Ω", { help: "Used when Type is Custom" }),
+  ],
+  summary: (v) => withUnit(String(batteryVR(v).v), "V"),
+  spice: (i, n, c) => {
+    const { v, r } = batteryVR(i.params);
+    const nm = c.name("V");
+    return [`${nm} ${n[0]} ${nm}_m DC ${v}`, `R${nm}_i ${nm}_m ${n[1]} ${r}`];
+  },
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+};
+
+/** Light level (lux) from the LDR's 0–100 % slider: 0.1 lux (dark room) to 100,000 lux (sunlight), log scale. */
+export const ldrLux = (pct: string) => 10 ** (-1 + (6 * Math.min(100, Math.max(0, parseFloat(pct) || 0))) / 100);
+
+export function ldrResistance(params: Record<string, string>): number {
+  const r10 = parseSpice(params.r10) || 20e3;
+  const gamma = parseFloat(params.gamma) || 0.7;
+  const rdark = parseSpice(params.rdark) || 1e6;
+  return Math.min(rdark, r10 * (ldrLux(params.light) / 10) ** -gamma);
+}
+
+const ldr: PartDef = {
+  type: "ldr",
+  title: "Light-dependent resistor (LDR)",
+  category: "Sensors",
+  prefix: "R",
+  keywords: ["photoresistor", "photocell", "light sensor", "cds", "lux"],
+  description:
+    "Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10)^−γ, up to its dark resistance. Drag the light slider in the inspector with live simulation on to see the circuit respond.",
+  pins: H2,
+  box: { x: -30, y: -24, w: 60, h: 32 },
+  symbol: { paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", "M-16 -22L-8 -12 M-8 -12L-12 -13 M-8 -12L-9 -16", "M-4 -22L4 -12 M4 -12L0 -13 M4 -12L3 -16"] },
+  params: [
+    p("light", "Light level", "50", "%", { kind: "range", min: 0, max: 100, help: "0 % ≈ 0.1 lux (dark), 50 % ≈ 100 lux (indoors), 100 % ≈ 100,000 lux (sunlight)" }),
+    p("r10", "Resistance at 10 lux", "20k", "Ω"),
+    p("gamma", "Gamma (slope)", "0.7"),
+    p("rdark", "Dark resistance", "1Meg", "Ω"),
+  ],
+  summary: (v) => `${eng(ldrLux(v.light), "lux", 2)} · ${eng(ldrResistance(v), "Ω", 2)}`,
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${ldrResistance(i.params)}`],
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
+export function ntcResistance(params: Record<string, string>): number {
+  const r25 = parseSpice(params.r25) || 10e3;
+  const beta = parseSpice(params.beta) || 3950;
+  const t = (parseFloat(params.temp) || 0) + 273.15;
+  return r25 * Math.exp(beta * (1 / t - 1 / 298.15));
+}
+
+const thermistor: PartDef = {
+  type: "thermistor",
+  title: "Thermistor (NTC)",
+  category: "Sensors",
+  prefix: "R",
+  keywords: ["ntc", "temperature sensor", "thermal"],
+  description:
+    "NTC thermistor: its resistance falls as it gets hotter, R = R₂₅ × e^(β(1/T − 1/298.15 K)). Drag the temperature slider in the inspector with live simulation on to see the circuit respond.",
+  pins: H2,
+  box: { x: -30, y: -14, w: 60, h: 26 },
+  symbol: { paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", "M-18 10L14 -10H20"], texts: [{ x: -22, y: -9, t: "−t°", size: 6 }] },
+  params: [
+    p("temp", "Temperature", "25", "°C", { kind: "range", min: -40, max: 150 }),
+    p("r25", "Resistance at 25 °C", "10k", "Ω"),
+    p("beta", "Beta (β)", "3950", "K"),
+  ],
+  summary: (v) => `${v.temp}°C · ${eng(ntcResistance(v), "Ω", 2)}`,
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${ntcResistance(i.params)}`],
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
+/** Is an (active) buzzer sounding, given its live current? */
+export function buzzerOn(params: Record<string, string>, i: number | undefined): boolean {
+  if (i === undefined) return false;
+  const irated = parseSpice(params.irated) || 0.025;
+  return Math.abs(i) >= 0.5 * irated;
+}
+
+const buzzer: PartDef = {
+  type: "buzzer",
+  title: "Buzzer (active)",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["beeper", "piezo", "alarm", "sounder", "speaker"],
+  description:
+    "Active buzzer: it has its own oscillator, so it beeps whenever it gets enough DC voltage. Electrically it is a load drawing its rated current at its rated voltage. In live simulation it shows sound waves when it gets at least half its rated current, and can play a tone (turn Sound on in the inspector).",
+  pins: V2,
+  box: { x: -16, y: -30, w: 32, h: 60 },
+  symbol: {
+    paths: ["M0 -30V-12 M0 12V30", "M-12 -12H12V12H-12Z", "M-7 -4A9 9 0 0 1 7 -4 M-4 1A5 5 0 0 1 4 1", "M14 -22H20 M17 -25V-19"],
+    circles: [{ cx: 0, cy: 6, r: 1.6 }],
+  },
+  params: [
+    p("vrated", "Rated voltage", "5", "V"),
+    p("irated", "Rated current", "25m", "A"),
+    p("freq", "Tone", "2.3k", "Hz"),
+    select("sound", "Sound in live mode", "off", [["off", "Off"], ["on", "On"]]),
+  ],
+  summary: (v) => `${withUnit(v.vrated, "V")} ${withUnit(v.freq, "Hz")}`,
+  spice: (i, n, c) => {
+    const r = (parseSpice(i.params.vrated) || 5) / (parseSpice(i.params.irated) || 0.025);
+    return [`${c.name("R")} ${n[0]} ${n[1]} ${r}`];
+  },
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
+const rgbRow = (y: number) => [`M-30 ${y}H-6`, `M6 ${y}H8`];
+const rgbLed: PartDef = {
+  type: "rgbled",
+  title: "RGB LED (common cathode)",
+  category: "Semiconductors",
+  prefix: "D",
+  keywords: ["rgb", "colour", "color", "multicolor", "light"],
+  description:
+    "Red, green and blue LEDs in one package with a shared cathode (K). In live simulation it glows in the mix of colours set by each anode's current (full brightness at the rated current).",
+  pins: [
+    { name: "R", x: -30, y: -20 },
+    { name: "G", x: -30, y: 0 },
+    { name: "B", x: -30, y: 20 },
+    { name: "K", x: 30, y: 0 },
+  ],
+  box: { x: -30, y: -28, w: 60, h: 56 },
+  symbol: {
+    paths: [...rgbRow(-20), ...rgbRow(0), ...rgbRow(20), "M8 -26V26 M8 0H30", "M12 -24L18 -30 M15 -30H18V-27"],
+    fills: [-20, 0, 20].map((y) => `M-6 ${y - 6}L6 ${y}L-6 ${y + 6}Z`),
+    texts: [
+      { x: -24, y: -23, t: "R", size: 6 },
+      { x: -24, y: -3, t: "G", size: 6 },
+      { x: -24, y: 17, t: "B", size: 6 },
+    ],
+  },
+  params: [p("irated", "Rated current (each)", "20m", "A")],
+  spice: (_i, n, c) => {
+    const d = c.name("D");
+    return (["red", "green", "blue"] as const).map((col, k) => {
+      const name = `DLED_${col}`.toUpperCase();
+      c.model(`.model ${name} D(Is=${LED_COLORS[col].is} N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)`);
+      return `${d}_${col[0]} ${n[k]} ${n[3]} ${name}`;
+    });
+  },
+  channels: (s) => ["r", "g", "b"].map((k) => ({ save: `@${s.toLowerCase()}_${k}[id]`, vector: `i(@${s.toLowerCase()}_${k}[id])` })),
+  channelNames: ["R", "G", "B"],
+};
+
+/* ----------------------------- switches ----------------------------- */
+
+const LEAD_H2 = "M-30 0H-14 M14 0H30";
+const CONTACTS = [
+  { cx: -14, cy: 0, r: 2.5 },
+  { cx: 14, cy: 0, r: 2.5 },
+];
+const onOff = (on: boolean, p: Record<string, string>) => sv(on ? p.ron : p.roff, "Ω");
+const contactParams = [p("ron", "On resistance", "10m", "Ω"), p("roff", "Off resistance", "1G", "Ω")];
+const rCurrent = (s: string) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` });
+
+const switchSym = (closed: boolean): Symbol => ({
+  paths: [LEAD_H2, closed ? "M-12 -1 L13 -3" : "M-12 -1 L11 -13"],
+  circles: CONTACTS,
+});
+
+const sw: PartDef = {
+  type: "switch",
+  title: "Switch (SPST)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["toggle", "spst", "on off"],
+  description: "Single-pole single-throw switch, modelled as a very small or very large resistance. Double-click it on the canvas to toggle.",
+  pins: H2,
+  box: { x: -30, y: -14, w: 60, h: 18 },
+  symbol: switchSym(false),
+  params: [select("state", "State", "open", [["open", "Open"], ["closed", "Closed"]]), ...contactParams],
+  summary: (v) => (v.state === "closed" ? "closed" : "open"),
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${onOff(i.params.state === "closed", i.params)}`],
+  current: rCurrent,
+  toggle: (v) => ({ state: v.state === "closed" ? "open" : "closed" }),
+};
+
+const spdtSym = (pos: string): Symbol => ({
+  paths: ["M-30 0H-14 M14 -10H30 M14 10H30", pos === "B" ? "M-12 1 L12.5 8.5" : "M-12 -1 L12.5 -8.5"],
+  circles: [
+    { cx: -14, cy: 0, r: 2.5 },
+    { cx: 14, cy: -10, r: 2.5 },
+    { cx: 14, cy: 10, r: 2.5 },
+  ],
+  texts: [
+    { x: 22, y: -14, t: "A", size: 7 },
+    { x: 22, y: 19, t: "B", size: 7 },
+  ],
+});
+
+const spdt: PartDef = {
+  type: "spdt",
+  title: "Switch (SPDT)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["changeover", "toggle", "selector", "two way"],
+  description: "Single-pole double-throw (changeover) switch: the common pin connects to A or to B. Double-click it on the canvas to flip it.",
+  pins: [
+    { name: "COM", x: -30, y: 0 },
+    { name: "A", x: 30, y: -10 },
+    { name: "B", x: 30, y: 10 },
+  ],
+  box: { x: -30, y: -16, w: 60, h: 32 },
+  symbol: spdtSym("A"),
+  params: [select("pos", "Position", "A", [["A", "COM–A"], ["B", "COM–B"]]), ...contactParams],
+  summary: (v) => (v.pos === "B" ? "→ B" : "→ A"),
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    return [`${r} ${n[0]} ${n[1]} ${onOff(i.params.pos !== "B", i.params)}`, `${r}_b ${n[0]} ${n[2]} ${onOff(i.params.pos === "B", i.params)}`];
+  },
+  toggle: (v) => ({ pos: v.pos === "B" ? "A" : "B" }),
+};
+
+const buttonSym = (nc: boolean, pressed: boolean): Symbol => {
+  const bar = nc ? (pressed ? 10 : 3) : pressed ? -3 : -8;
+  const top = pressed ? -13 : -18;
+  return { paths: [LEAD_H2, `M-16 ${bar}H16 M0 ${bar}V${top} M-6 ${top}H6`], circles: CONTACTS };
+};
+
+const button = (nc: boolean): PartDef => ({
+  type: nc ? "button_nc" : "button_no",
+  title: nc ? "Push button (NC)" : "Push button (NO)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["push button", "pushbutton", "momentary", "tactile", nc ? "normally closed" : "normally open"],
+  description: nc
+    ? "Momentary push button, normally closed: it conducts until pressed. Press and hold it on the canvas to open it; it springs back when you let go."
+    : "Momentary push button, normally open: it conducts only while pressed. Press and hold it on the canvas to close it; it springs back when you let go.",
+  pins: H2,
+  box: { x: -30, y: -20, w: 60, h: nc ? 33 : 24 },
+  symbol: buttonSym(nc, false),
+  params: [select("pressed", "State", "no", [["no", "Released"], ["yes", "Pressed (held)"]]), ...contactParams],
+  summary: (v) => (v.pressed === "yes" ? "pressed" : ""),
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${onOff((i.params.pressed === "yes") !== nc, i.params)}`],
+  current: rCurrent,
+  press: { pressed: "yes" },
+});
+
+const relaySym = (on: boolean): Symbol => ({
+  paths: [
+    "M-30 -20H-15V-10 M-30 20H-15V10 M-22 -10H-8V10H-22Z M-22 10L-8 -10",
+    "M-5 0H-1 M3 0H7",
+    "M30 -20H18 M30 0H18 M30 20H10",
+    on ? "M10 18 L17 -17" : "M10 18 L17 3",
+  ],
+  circles: [
+    { cx: 18, cy: -20, r: 2.5 },
+    { cx: 18, cy: 0, r: 2.5 },
+    { cx: 10, cy: 20, r: 2.5 },
+  ],
+  texts: [
+    { x: 25, y: -24, t: "NO", size: 6 },
+    { x: 25, y: -4, t: "NC", size: 6 },
+  ],
+});
+
+const vNode = (n: string) => (n === "0" ? "0" : `V(${n})`);
+
+const relay: PartDef = {
+  type: "relay",
+  title: "Relay (SPDT)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["coil", "electromechanical", "contactor", "changeover"],
+  description:
+    "Electromechanical relay with one changeover contact. The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM switches from NC to NO. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.",
+  pins: [
+    { name: "A1", x: -30, y: -20 },
+    { name: "A2", x: -30, y: 20 },
+    { name: "NO", x: 30, y: -20 },
+    { name: "NC", x: 30, y: 0 },
+    { name: "COM", x: 30, y: 20 },
+  ],
+  box: { x: -30, y: -28, w: 60, h: 54 },
+  symbol: relaySym(false),
+  params: [p("rcoil", "Coil resistance", "100", "Ω"), p("vpull", "Pull-in voltage", "3.75", "V"), ...contactParams],
+  summary: (v) => `${withUnit(v.vpull, "V")} coil`,
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const vt = parseSpice(i.params.vpull) || 3.75;
+    const sw = (name: string, vtSigned: number) => `${name} SW(Ron=${onOff(true, i.params)} Roff=${onOff(false, i.params)} Vt=${vtSigned} Vh=0)`;
+    const mOn = `OC_RLY_ON_${vt}`.replace(/[^\w]/g, "_");
+    const mOff = `OC_RLY_OFF_${vt}`.replace(/[^\w]/g, "_");
+    c.model(`.model ${sw(mOn, vt)}`);
+    c.model(`.model ${sw(mOff, -vt)}`);
+    const ctl = `${r}_ctl`;
+    return [
+      `${r} ${n[0]} ${n[1]} ${sv(i.params.rcoil, "Ω")}`,
+      `B${r}_c ${ctl} 0 V=abs(${vNode(n[0])}-${vNode(n[1])})`,
+      `S${r}_no ${n[4]} ${n[2]} ${ctl} 0 ${mOn}`,
+      `S${r}_nc ${n[4]} ${n[3]} 0 ${ctl} ${mOff}`,
+    ];
+  },
+  current: rCurrent,
+};
+
+/** Is a relay pulled in, given its live coil current? */
+export function relayEnergized(params: Record<string, string>, coilI: number | undefined): boolean {
+  if (coilI === undefined) return false;
+  const vt = parseSpice(params.vpull) || 3.75;
+  return Math.abs(coilI) * (parseSpice(params.rcoil) || 100) >= vt;
+}
 
 /* ----------------------------- sources ----------------------------- */
 
@@ -768,6 +1135,285 @@ const nand = gate("nand", "NAND gate", 2, { paths: [NAND_SHAPE, IN2, "M18 0H30"]
 const or = gate("or", "OR gate", 2, { paths: [OR_SHAPE, IN2_OR, "M18 0H30"] }, (a, b) => `(1-(1-${a})*(1-${b}))`, []);
 const xor = gate("xor", "XOR gate", 2, { paths: [OR_SHAPE, "M-27 -18Q-17 0 -27 18", IN2_OR, "M18 0H30"] }, (a, b) => `(${a}+${b}-2*${a}*${b})`, ["exclusive"]);
 
+/* ----------------------------- ICs ----------------------------- */
+
+const box = (w: number, h: number) => `M${-w} ${-h}H${w}V${h}H${-w}Z`;
+
+/*
+ * Behavioural 555. Comparators at 2/3 and 1/3 of CTRL's divider set and reset a latch
+ * (q, with a 10 ns delay qd; between thresholds q snaps to whichever side qd is on, so the
+ * latch is regenerative and never rests half-way); a low RESET forces it off.
+ * Output: high ≈ VCC − 1.7 V, low ≈ GND. DIS shorts to GND (10 Ω) while the output is low.
+ * RESET has a weak internal pull-up here, so it may be left unconnected.
+ * (The ground port is "gx", not "gnd": ngspice treats a node called gnd as global ground.)
+ */
+const NE555_SUBCKT = `.subckt OC_NE555 gx trig out reset ctrl thr dis vcc
+R1 vcc ctrl 5k
+R2 ctrl n1 5k
+R3 n1 gx 5k
+Rrp vcc reset 100k
+Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ((V(trig) < V(n1)) ? 1 : ((V(thr) > V(ctrl)) ? 0 : ((V(qd) > 0.5) ? 1 : 0)))
+Rd q qd 1k
+Cd qd 0 10p
+* output stage: sources from VCC, sinks into GND, ~10 ohm (so supply current really flows through VCC)
+Bt t 0 V=V(gx)+V(qd)*max(V(vcc)-V(gx)-1.7,0)
+Bsrc vcc out I=max(0,V(t)-V(out))/10
+Bsnk out gx I=max(0,V(out)-V(t))/10
+Bdis dis gx I=(1-V(qd))*(V(dis)-V(gx))/10
+Rdl dis gx 1G
+Rq vcc gx 3k
+.ends OC_NE555`;
+
+const ne555: PartDef = {
+  type: "ne555",
+  title: "555 timer",
+  category: "ICs",
+  prefix: "X",
+  keywords: ["555", "ne555", "timer", "astable", "monostable", "oscillator", "blinker"],
+  description:
+    "The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a high THR (above 2/3 of VCC) sets it low and turns on DIS, which discharges the timing capacitor. RESET low forces the output low (here it is pulled up internally, so you can leave it open). Run a transient analysis to see it oscillate; in an astable, f ≈ 1.44 / ((R1 + 2·R2)·C).",
+  pins: [
+    { name: "GND", x: 0, y: 50 },
+    { name: "TRIG", x: -50, y: 20 },
+    { name: "OUT", x: 50, y: -20 },
+    { name: "RESET", x: 10, y: -50 },
+    { name: "CTRL", x: 50, y: 20 },
+    { name: "THR", x: -50, y: 0 },
+    { name: "DIS", x: -50, y: -20 },
+    { name: "VCC", x: -10, y: -50 },
+  ],
+  box: { x: -50, y: -50, w: 100, h: 100 },
+  symbol: {
+    paths: [box(30, 30), "M-50 -20H-30 M-50 0H-30 M-50 20H-30 M30 -20H50 M30 20H50 M-10 -50V-30 M10 -50V-30 M0 30V50"],
+    texts: [
+      { x: -27, y: -17, t: "DIS", size: 6 },
+      { x: -27, y: 3, t: "THR", size: 6 },
+      { x: -27, y: 23, t: "TRIG", size: 6 },
+      { x: 9, y: -17, t: "OUT", size: 6 },
+      { x: 5, y: 23, t: "CTRL", size: 6 },
+      { x: -16, y: -23, t: "VCC", size: 5 },
+      { x: 3, y: -23, t: "RST", size: 5 },
+      { x: -7, y: 27, t: "GND", size: 5 },
+      { x: -8, y: 15, t: "555", size: 8 },
+    ],
+  },
+  params: [],
+  spice: (_i, n, c) => {
+    c.model(NE555_SUBCKT);
+    return [`${c.name("X")} ${n.join(" ")} OC_NE555`];
+  },
+};
+
+const REG78: Record<string, number> = { "7805": 5, "7809": 9, "7812": 12, "7815": 15, "78L33": 3.3 };
+
+const regBox = (label: string, third: string): Symbol => ({
+  paths: [box(20, 14), "M-40 0H-20 M20 0H40 M0 14V30"],
+  texts: [
+    { x: -18, y: -4, t: "IN", size: 5 },
+    { x: 7, y: -4, t: "OUT", size: 5 },
+    { x: -5, y: 11, t: third, size: 5 },
+    { x: -13, y: 5, t: label, size: 7 },
+  ],
+});
+
+const reg78: PartDef = {
+  type: "reg78",
+  title: "Voltage regulator (78xx)",
+  category: "ICs",
+  prefix: "B",
+  keywords: ["7805", "7812", "lm7805", "linear regulator", "ldo", "power supply", "5v"],
+  description:
+    "Fixed linear regulator: holds OUT at its rated voltage above GND as long as IN is at least 2 V higher (the dropout), and limits the output current. It draws about 5 mA from IN for itself. The pass element only sources current, as in the real part.",
+  pins: [
+    { name: "IN", x: -40, y: 0 },
+    { name: "OUT", x: 40, y: 0 },
+    { name: "GND", x: 0, y: 30 },
+  ],
+  box: { x: -40, y: -16, w: 80, h: 46 },
+  symbol: regBox("7805", "GND"),
+  params: [
+    select("model", "Type", "7805", Object.entries(REG78).map(([k, v]) => [k, `${k} (${v} V)`] as [string, string])),
+    p("ilim", "Current limit", "1.5", "A"),
+  ],
+  summary: (v) => v.model,
+  spice: (i, n, c) => {
+    const vset = REG78[i.params.model] ?? 5;
+    const ilim = parseSpice(i.params.ilim) || 1.5;
+    const b = c.name("B");
+    const [vin, vout, g] = n;
+    return [
+      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(${vset}-(V(${vout})-V(${g})),V(${vin})-V(${vout})-2)))`,
+      `${b}_q ${vin} ${g} I=0.005*min(1,max(0,V(${vin})-V(${g}))/3)`,
+      `R${b}_l ${vout} ${g} 1Meg`,
+    ];
+  },
+};
+
+const lm317: PartDef = {
+  type: "lm317",
+  title: "Adjustable regulator (LM317)",
+  category: "ICs",
+  prefix: "B",
+  keywords: ["lm317", "adjustable regulator", "linear regulator", "power supply"],
+  description:
+    "Adjustable linear regulator: it keeps OUT 1.25 V above ADJ, so with R1 from OUT to ADJ and R2 from ADJ to ground, Vout = 1.25 V × (1 + R2/R1) + 50 µA × R2. It needs IN at least 1.5 V above OUT, and limits the output current.",
+  pins: [
+    { name: "IN", x: -40, y: 0 },
+    { name: "OUT", x: 40, y: 0 },
+    { name: "ADJ", x: 0, y: 30 },
+  ],
+  box: { x: -40, y: -16, w: 80, h: 46 },
+  symbol: regBox("LM317", "ADJ"),
+  params: [p("ilim", "Current limit", "1.5", "A")],
+  spice: (i, n, c) => {
+    const ilim = parseSpice(i.params.ilim) || 1.5;
+    const b = c.name("B");
+    const [vin, vout, adj] = n;
+    return [
+      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(1.25-(V(${vout})-V(${adj})),V(${vin})-V(${vout})-1.5)))`,
+      `I${b}_a ${vin} ${adj} 50u`,
+      `R${b}_l ${vout} ${adj} 1Meg`,
+    ];
+  },
+};
+
+/* ------ real op-amps: single pole (GBW), slew limit, output swing, offset, bias currents ------ */
+
+interface OpampModel {
+  label: string;
+  a: number;
+  gbw: number;
+  sr: number; // V/s
+  voh: number; // how far below V+ the output can go
+  vol: number; // how far above V− the output can go
+  vos: number;
+  ib: number;
+  iq: number;
+  rout: number;
+}
+
+export const OPAMPS: Record<string, OpampModel> = {
+  LM358: { label: "LM358 (single supply, 1 MHz)", a: 100e3, gbw: 1e6, sr: 0.3e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, iq: 0.5e-3, rout: 50 },
+  LM741: { label: "LM741 (classic, 1 MHz)", a: 200e3, gbw: 1e6, sr: 0.5e6, voh: 1, vol: 1, vos: 1e-3, ib: 80e-9, iq: 1.7e-3, rout: 75 },
+  TL072: { label: "TL072 (JFET, 3 MHz, fast)", a: 200e3, gbw: 3e6, sr: 13e6, voh: 1.5, vol: 1.5, vos: 3e-3, ib: 65e-12, iq: 1.4e-3, rout: 50 },
+  MCP6002: { label: "MCP6002 (rail-to-rail, low power)", a: 100e3, gbw: 1e6, sr: 0.6e6, voh: 0.025, vol: 0.025, vos: 2e-3, ib: 1e-12, iq: 0.1e-3, rout: 100 },
+};
+
+function opampSubckt(name: string, m: OpampModel): string {
+  const cc = 1e-9;
+  const gm = 2 * Math.PI * m.gbw * cc;
+  const isr = m.sr * cc;
+  return `.subckt OC_OP_${name} inp inn out vp vn
+Rin inp inn 10Meg
+Ibp inp vn ${m.ib}
+Ibn inn vn ${m.ib}
+Bg 0 x I=max(-${isr},min(${isr},${gm}*(V(inp)-V(inn)+${m.vos})))
+Cc x 0 ${cc}
+Rx x 0 ${m.a / gm}
+Bcl x 0 I=(V(x) > V(vp)) ? (V(x)-V(vp)) : ((V(x) < V(vn)) ? (V(x)-V(vn)) : 0)
+* output stage: sources from V+, sinks into V−, with output resistance ROUT
+Bt t 0 V=max(min(V(x),V(vp)-${m.voh}),V(vn)+${m.vol})
+Bsrc vp out I=max(0,V(t)-V(out))/${m.rout}
+Bsnk out vn I=max(0,V(out)-V(t))/${m.rout}
+Iq vp vn ${m.iq}
+.ends OC_OP_${name}`;
+}
+
+const OPAMP5_PINS = [
+  { name: "−", x: -30, y: -10 },
+  { name: "+", x: -30, y: 10 },
+  { name: "out", x: 30, y: 0 },
+  { name: "V+", x: 0, y: -30 },
+  { name: "V−", x: 0, y: 30 },
+];
+
+const opampIc: PartDef = {
+  type: "opamp_ic",
+  title: "Op-amp IC (LM358, LM741, TL072…)",
+  category: "Amplifiers",
+  prefix: "X",
+  keywords: ["lm358", "lm741", "741", "tl072", "tl082", "mcp6002", "operational amplifier", "opamp", "slew rate"],
+  description:
+    "A real op-amp, from its datasheet figures: open-loop gain, gain-bandwidth, slew rate, how close the output gets to each supply rail, input offset voltage, input bias current and supply current. Compare a slow LM741 with a fast TL072 on a square wave to see slew rate, or an LM358's output reaching ground on a single supply.",
+  pins: OPAMP5_PINS,
+  box: { x: -30, y: -30, w: 60, h: 60 },
+  symbol: { paths: [...OPAMP_PATHS, "M0 -30V-10 M0 30V10"] },
+  params: [select("model", "Model", "LM358", Object.entries(OPAMPS).map(([k, m]) => [k, m.label] as [string, string]))],
+  summary: (v) => v.model,
+  spice: (i, n, c) => {
+    const name = i.params.model in OPAMPS ? i.params.model : "LM358";
+    c.model(opampSubckt(name, OPAMPS[name]));
+    return [`${c.name("X")} ${n[1]} ${n[0]} ${n[2]} ${n[3]} ${n[4]} OC_OP_${name}`];
+  },
+};
+
+const comparator: PartDef = {
+  type: "comparator",
+  title: "Comparator",
+  category: "Amplifiers",
+  prefix: "B",
+  keywords: ["lm393", "lm339", "comparator", "open collector", "threshold"],
+  description:
+    "Voltage comparator: the output goes high when + is above −, and low otherwise. With an open-collector output (like the LM393) the output can only pull low, so it needs a pull-up resistor; a push-pull output drives both ways between V− and V+.",
+  pins: OPAMP5_PINS,
+  box: { x: -30, y: -30, w: 60, h: 60 },
+  symbol: { paths: [...OPAMP_PATHS, "M0 -30V-10 M0 30V10", "M-4 4H0V-4H4"] },
+  params: [select("output", "Output", "oc", [["oc", "Open collector (LM393)"], ["pp", "Push-pull"]])],
+  summary: (v) => (v.output === "pp" ? "push-pull" : "LM393"),
+  spice: (i, n, c) => {
+    const b = c.name("B");
+    const [inn, inp, out, vp, vn] = n;
+    const s = `(0.5+0.5*tanh(2000*(V(${inp})-V(${inn}))))`;
+    const lines = [`R${b}_i ${inp} ${inn} 10Meg`, `R${b}_q ${vp} ${vn} 5k`];
+    if (i.params.output === "pp") {
+      // push-pull: sources from V+ and sinks into V− (50 Ω)
+      const t = `(V(${vn})+${s}*(V(${vp})-V(${vn})))`;
+      lines.push(`${b}_u ${vp} ${out} I=max(0,${t}-V(${out}))/50`, `${b}_d ${out} ${vn} I=max(0,V(${out})-${t})/50`);
+    }
+    else lines.push(`${b}_o ${out} ${vn} I=(1-${s})*(V(${out})-V(${vn}))/15`, `R${b}_l ${out} ${vn} 1G`);
+    return lines;
+  },
+};
+
+/* Schmitt-trigger inverter: same latch idea as the 555 (q with a short delay holds the state between thresholds). */
+const schmitt: PartDef = {
+  type: "schmitt",
+  title: "Schmitt-trigger inverter",
+  category: "Logic",
+  prefix: "B",
+  keywords: ["schmitt", "74hc14", "hysteresis", "debounce", "inverter"],
+  description:
+    "Inverter with hysteresis (like one gate of a 74HC14): the output goes low when the input rises above VT+, and high only when it falls below VT−. Slow or noisy inputs give one clean edge each way.",
+  pins: [
+    { name: "in", x: -30, y: 0 },
+    { name: "out", x: 30, y: 0 },
+  ],
+  box: { x: -30, y: -14, w: 60, h: 28 },
+  symbol: {
+    paths: ["M-20 -14V14L10 0Z", "M-30 0H-20 M18 0H30", "M-15 3H-9V-3 M-12 3V-3H-6"],
+    circles: [{ cx: 14, cy: 0, r: 4 }],
+  },
+  params: [
+    p("vdd", "Logic high voltage", "5", "V"),
+    p("vtp", "Upper threshold VT+", "3", "V"),
+    p("vtn", "Lower threshold VT−", "2", "V"),
+  ],
+  spice: (i, n, c) => {
+    const vdd = parseSpice(i.params.vdd) || 5;
+    const vtp = parseSpice(i.params.vtp) || 0.6 * vdd;
+    const vtn = parseSpice(i.params.vtn) || 0.4 * vdd;
+    const b = c.name("B");
+    return [
+      `${b}_q ${b}_q 0 V=(V(${n[0]}) > ${vtp}) ? 0 : ((V(${n[0]}) < ${vtn}) ? 1 : ((V(${b}_d) > 0.5) ? 1 : 0))`,
+      `R${b}_d ${b}_q ${b}_d 1k`,
+      `C${b}_d ${b}_d 0 10p`,
+      `${b}_o ${b}_o 0 V=${vdd}*V(${b}_d)`,
+      `R${b}_o ${b}_o ${n[1]} 50`,
+      `R${b}_i ${n[0]} 0 1G`,
+    ];
+  },
+};
+
 /* ----------------------------- registry ----------------------------- */
 
 export const PARTS: PartDef[] = [
@@ -775,35 +1421,51 @@ export const PARTS: PartDef[] = [
   capacitor,
   inductor,
   potentiometer,
-  sw,
   transformer,
   lamp,
   fuse,
+  motor,
+  buzzer,
+  sw,
+  spdt,
+  button(false),
+  button(true),
+  relay,
   vdc,
+  battery,
   vsin,
   vpulse,
   vpwl,
   idc,
   isin,
+  ldr,
+  thermistor,
   diode,
   zener,
   schottky,
   led,
+  rgbLed,
   npn,
   pnp,
   nmos,
   pmos,
   opamp,
   opamp5,
+  opampIc,
+  comparator,
   vcvs,
   vccs,
   ccvs,
   cccs,
+  ne555,
+  reg78,
+  lm317,
   not,
   and,
   nand,
   or,
   xor,
+  schmitt,
   ground,
   label,
   vprobe,
@@ -823,6 +1485,10 @@ export function getDef(type: string): PartDef {
 /** Symbol for an instance (switches change shape with state). */
 export function symbolFor(type: string, params: Record<string, string>): Symbol {
   if (type === "switch") return switchSym(params.state === "closed");
+  if (type === "spdt") return spdtSym(params.pos);
+  if (type === "button_no" || type === "button_nc") return buttonSym(type === "button_nc", params.pressed === "yes");
+  if (type === "relay") return relaySym(params.energized === "1");
+  if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
   return getDef(type).symbol;
 }
@@ -858,7 +1524,22 @@ const DESIGNATORS: Record<string, string> = {
   or: "U",
   xor: "U",
   switch: "S",
+  spdt: "S",
+  button_no: "SW",
+  button_nc: "SW",
+  relay: "K",
   lamp: "LA",
+  battery: "BT",
+  ne555: "U",
+  reg78: "U",
+  lm317: "U",
+  opamp_ic: "U",
+  comparator: "U",
+  schmitt: "U",
+  ldr: "LDR",
+  thermistor: "TH",
+  buzzer: "BZ",
+  motor: "M",
   fuse: "F",
   potentiometer: "RV",
   vprobe: "P",

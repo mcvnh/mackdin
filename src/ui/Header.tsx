@@ -1,20 +1,18 @@
 import { useStore } from "../store/store";
-import { openFile, serialize, shareUrl } from "../io/persist";
-import { download } from "../results/data";
+import { shareUrl } from "../io/persist";
+import { useUnsaved } from "./LibraryModal";
 import { fitView } from "./shortcuts";
 import { emptyCircuit } from "../model/types";
 import { runMain } from "../sim/runner";
-import { LABEL, NEXT } from "./theme";
+import { LABEL, NEXT, type ThemePref } from "./theme";
+import { Icon, type IconName } from "./Icon";
 
-const THEME_ICON = {
-  light: <path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />,
-  dark: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />,
-  system: <path d="M3 5h18v11H3zM8 20h8M12 16v4" />,
-};
+const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
 export function Header() {
   const st = useStore();
   const { tool, past, future, circuit } = st;
+  const unsaved = useUnsaved();
 
   const share = async () => {
     const url = shareUrl(circuit);
@@ -36,62 +34,67 @@ export function Header() {
         </svg>
         <span>OpenCircuit</span>
       </div>
-      <div className="title-box" title="Circuit title">
-        {circuit.title}
+      <div className="title-box" title={unsaved ? "Unsaved changes" : "Circuit title"}>
+        <span className="title-text">{circuit.title}</span>
+        {unsaved && (
+          <span className="unsaved-dot" role="img" aria-label="unsaved changes">
+            •
+          </span>
+        )}
       </div>
       <nav className="toolbar" aria-label="Editor tools">
         <div className="group">
-          <button className="tbtn" onClick={() => confirm("Start a new, empty circuit? (You can undo.)") && st.loadCircuit(emptyCircuit(), { keepHistory: true })}>
-            New
+          <button className="tbtn labeled" onClick={() => confirm("Start a new, empty circuit? (You can undo.)") && st.loadCircuit(emptyCircuit(), { keepHistory: true })}>
+            <Icon name="new" />
+            <span className="tlabel">New</span>
           </button>
-          <button
-            className="tbtn"
-            onClick={() =>
-              openFile()
-                .then((c) => {
-                  st.loadCircuit(c, { keepHistory: true });
-                  requestAnimationFrame(fitView);
-                })
-                .catch((e) => e.message !== "No file" && st.showToast(`Could not open: ${e.message}`))
-            }
-          >
-            Open
+          <button className="tbtn labeled" title="My circuits: saved in this browser (Ctrl+O)" onClick={() => st.set({ modal: { kind: "library" } })}>
+            <Icon name="open" />
+            <span className="tlabel">Open</span>
           </button>
-          <button className="tbtn" title="Download as a file (Ctrl+S)" onClick={() => download(`${circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(circuit), "application/json")}>
-            Save
+          <button className="tbtn labeled" title={unsaved ? "Save to My circuits in this browser (Ctrl+S): unsaved changes" : "Saved in My circuits (Ctrl+S)"} onClick={() => st.saveToLibrary()}>
+            <Icon name="save" />
+            <span className="tlabel">Save</span>
           </button>
-          <button className="tbtn" onClick={() => st.set({ modal: { kind: "examples" } })}>
-            Examples
+          <button className="tbtn labeled" onClick={() => st.set({ modal: { kind: "examples" } })}>
+            <Icon name="examples" />
+            <span className="tlabel">Examples</span>
           </button>
         </div>
         <div className="group">
           <button className="tbtn icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={st.undo}>
-            ↶
+            <Icon name="undo" />
           </button>
           <button className="tbtn icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!future.length} onClick={st.redo}>
-            ↷
+            <Icon name="redo" />
           </button>
         </div>
         <div className="group">
-          <button className={`tbtn${tool.kind === "select" ? " on" : ""}`} title="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
-            Select
+          <button className={`tbtn labeled${tool.kind === "select" ? " on" : ""}`} title="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
+            <Icon name="select" />
+            <span className="tlabel">Select</span>
           </button>
-          <button className={`tbtn${tool.kind === "wire" ? " on" : ""}`} title="Wire (W)" onClick={() => st.set({ tool: { kind: "wire" } })}>
-            Wire
+          <button className={`tbtn labeled${tool.kind === "wire" ? " on" : ""}`} title="Wire (W)" onClick={() => st.set({ tool: { kind: "wire" } })}>
+            <Icon name="wire" />
+            <span className="tlabel">Wire</span>
           </button>
-          <button className="tbtn" title="Rotate (R)" onClick={st.rotateSelection}>
-            Rotate
+          <button className="tbtn labeled" title="Rotate (R)" onClick={st.rotateSelection}>
+            <Icon name="rotate" />
+            <span className="tlabel">Rotate</span>
           </button>
-          <button className="tbtn" title="Mirror (M)" onClick={st.mirrorSelection}>
-            Mirror
+          <button className="tbtn labeled" title="Mirror (M)" onClick={st.mirrorSelection}>
+            <Icon name="mirror" />
+            <span className="tlabel">Mirror</span>
           </button>
-          <button className="tbtn" title="Fit to view (F)" onClick={fitView}>
-            Fit
+          <button className="tbtn labeled" title="Fit to view (F)" onClick={fitView}>
+            <Icon name="fit" />
+            <span className="tlabel">Fit</span>
           </button>
         </div>
         <div className="group right">
-          <button className="tbtn" onClick={share} title="Copy a link containing this circuit">
-            Share
+          <button className="tbtn labeled" onClick={share} title="Copy a link containing this circuit">
+            <Icon name="share" />
+            <span className="tlabel">Share</span>
           </button>
           <button
             className="tbtn icon"
@@ -99,15 +102,14 @@ export function Header() {
             aria-label={`${LABEL[st.themePref]}. Switch to ${LABEL[NEXT[st.themePref]].toLowerCase()}`}
             onClick={() => st.setTheme(NEXT[st.themePref])}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              {THEME_ICON[st.themePref]}
-            </svg>
+            <Icon name={THEME_ICON[st.themePref]} />
           </button>
           <button className="tbtn icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => st.set({ modal: { kind: "shortcuts" } })}>
-            ?
+            <Icon name="help" />
           </button>
           <button className="btn primary" onClick={() => runMain()} title="Run simulation (Ctrl+Enter)">
-            Run ▶
+            <Icon name="run" size={14} filled />
+            Run
           </button>
         </div>
       </nav>

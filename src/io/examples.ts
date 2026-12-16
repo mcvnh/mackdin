@@ -166,6 +166,233 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "button-relay",
+    title: "Push button and relay",
+    blurb: "Press and hold the button: 5 V reaches the relay coil, the contact changes over, and the 12 V lamp moves from the NC side to the NO side.",
+    build() {
+      const b = new CircuitBuilder("Push button and relay");
+      const v1 = b.add("vdc", 80, 220, { params: { V: "5" } });
+      const sw = b.add("button_no", 180, 160);
+      const k = b.add("relay", 300, 200);
+      const v2 = b.add("vdc", 400, 300, { params: { V: "12" } });
+      const lno = b.add("lamp", 440, 130, { rot: 1 });
+      const lnc = b.add("lamp", 540, 170, { rot: 1 });
+      const g = [
+        b.add("ground", 80, 290),
+        b.add("ground", 250, 290),
+        b.add("ground", 440, 200),
+        b.add("ground", 540, 240),
+        b.add("ground", 400, 370),
+      ];
+      b.wire([v1, 0], [sw, 0]).wire([sw, 1], [k, 0]).wire([k, 1], [g[1], 0]).wire([v1, 1], [g[0], 0]);
+      b.wire([k, 2], [lno, 0]).wire([k, 3], [lnc, 0]).wire([k, 4], [v2, 0]).wire([v2, 1], [g[4], 0]);
+      b.wire([lno, 1], [g[2], 0]).wire([lnc, 1], [g[3], 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "dc-motor",
+    title: "DC motor start-up",
+    blurb: "A 12 V supply drives a small DC motor through a switch. Live, it spins at about 5,900 rpm and draws 0.1 A. The transient run shows the start-up surge: about 6 A at first, settling as the back-EMF builds. Try a load torque in the inspector.",
+    build() {
+      const b = new CircuitBuilder("DC motor start-up");
+      const v = b.add("vdc", 100, 200, { params: { V: "12" } });
+      const s = b.add("switch", 200, 140, { params: { state: "closed" } });
+      const m = b.add("motor", 300, 200);
+      const g1 = b.add("ground", 100, 270);
+      const g2 = b.add("ground", 300, 270);
+      b.wire([v, 0], [s, 0]).wire([s, 1], [m, 0]).wire([v, 1], [g1, 0]).wire([m, 1], [g2, 0]);
+      return b.analysis({ kind: "tran", tran: { step: "100u", stop: "300m", start: "0" } }).c;
+    },
+  },
+  {
+    id: "relay-fan",
+    title: "Relay-controlled cooling fan",
+    blurb:
+      "How a car switches its radiator fan: a small dashboard switch carries only the relay coil's 0.14 A, and the relay contact switches the motor's 4 A straight from the fused battery feed. Double-click S1 to start the fan (about 3,500 rpm). D1 clamps the coil's voltage spike at switch-off. Switch to Transient with S1 closed to see the start-up surge.",
+    build() {
+      const b = new CircuitBuilder("Relay-controlled cooling fan");
+      const bat = b.add("battery", 80, 250, { params: { type: "lead12" } });
+      const f = b.add("fuse", 170, 140, { params: { rating: "25" } });
+      const s = b.add("switch", 300, 140, { name: "S1" });
+      const d = b.add("diode", 370, 220, { rot: 3, params: { model: "D1N4001" } });
+      const k = b.add("relay", 440, 220, { params: { rcoil: "90", vpull: "7", ron: "5m" } });
+      // a radiator fan: low-resistance armature, the blades' drag as load torque
+      const m = b.add("motor", 580, 280, { params: { ra: "0.4", la: "0.5m", ke: "30m", j: "0.5m", b: "20u", tl: "0.12" } });
+      const g = [b.add("ground", 80, 330), b.add("ground", 410, 290), b.add("ground", 580, 370)];
+      b.wire([bat, 0], [f, 0]).wire([bat, 1], [g[0], 0]);
+      b.wire([f, 1], [s, 0]); // fused feed to the dashboard switch
+      b.wire([s, 1], [k, 0]).wire([k, 1], [g[1], 0]); // switch → coil → ground
+      b.wire([d, 1], [k, 0]).wire([d, 0], [k, 1]); // flyback diode across the coil, cathode to A1
+      // heavy feed for the relay contact: from the fused line, under the coil, up into COM
+      const com = b.pin([k, 4]);
+      b.c.wires.push({ id: uid("w"), points: [{ x: 230, y: 140 }, { x: 230, y: 340 }, { x: com.x + 30, y: 340 }, { x: com.x + 30, y: com.y }, com] });
+      b.wire([k, 2], [m, 0]).wire([m, 1], [g[2], 0]); // NO → fan motor → ground
+      return b.analysis({ kind: "op", tran: { step: "1m", stop: "1", start: "0" } }).c;
+    },
+  },
+  {
+    id: "night-light",
+    title: "Night light (LDR)",
+    blurb: "A light-dependent resistor and a 47 kΩ resistor form a divider that drives a transistor. Select the LDR and drag its light slider down: in the dark the transistor turns on and the LED lights.",
+    build() {
+      const b = new CircuitBuilder("Night light (LDR)");
+      const bt = b.add("battery", 80, 240, { params: { type: "pp3" } });
+      const r1 = b.add("resistor", 200, 180, { rot: 1, params: { R: "47k" } });
+      const ldr = b.add("ldr", 200, 270, { rot: 1, params: { light: "70" } });
+      const rb = b.add("resistor", 260, 210, { name: "Rb", params: { R: "10k" } });
+      const q = b.add("npn", 320, 210);
+      const led = b.add("led", 330, 120, { rot: 1, params: { color: "yellow" } });
+      const rl = b.add("resistor", 330, 40, { rot: 1, params: { R: "470" } });
+      for (const [x, y] of [[80, 160], [200, 150], [330, 10]]) b.add("label", x, y, { params: { net: "vcc" } });
+      b.wire([bt, 0], { x: 80, y: 160 }).wire([bt, 1], [b.add("ground", 80, 310), 0]);
+      b.wire([r1, 1], [ldr, 0]).wire([ldr, 1], [b.add("ground", 200, 340), 0]).wire([r1, 1], [rb, 0]).wire([rb, 1], [q, 1]);
+      b.wire([q, 2], [b.add("ground", 330, 290), 0]).wire([led, 1], [q, 0]).wire([rl, 1], [led, 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "temp-alarm",
+    title: "Temperature alarm",
+    blurb: "An NTC thermistor divider is compared with a fixed reference by an LM393 comparator, whose open-collector output switches a buzzer. Drag the thermistor's temperature above about 40 °C to sound the alarm (turn on the buzzer's Sound to hear it).",
+    build() {
+      const b = new CircuitBuilder("Temperature alarm");
+      const v = b.add("vdc", 60, 240, { params: { V: "5" } });
+      const r1 = b.add("resistor", 180, 170, { rot: 1, params: { R: "10k" } });
+      const ntc = b.add("thermistor", 180, 260, { rot: 1 });
+      const r3 = b.add("resistor", 280, 170, { rot: 1, params: { R: "10k" } });
+      const r4 = b.add("resistor", 280, 260, { rot: 1, params: { R: "5.6k" } });
+      const cmp = b.add("comparator", 400, 220);
+      const bz = b.add("buzzer", 480, 150);
+      for (const [x, y] of [[60, 180], [180, 140], [280, 140], [400, 160], [480, 90]]) b.add("label", x, y, { params: { net: "vcc" } });
+      b.wire([v, 0], { x: 60, y: 180 }).wire([v, 1], [b.add("ground", 60, 300), 0]);
+      b.wire([r1, 1], [ntc, 0]).wire([ntc, 1], [b.add("ground", 180, 330), 0]);
+      b.wire([r3, 1], [r4, 0]).wire([r4, 1], [b.add("ground", 280, 330), 0]);
+      b.wire([r1, 1], [cmp, 1]).wire([r3, 1], [cmp, 0]);
+      b.wire([cmp, 3], { x: 400, y: 160 }).wire([cmp, 4], [b.add("ground", 400, 290), 0]);
+      b.wire([bz, 0], { x: 480, y: 90 }).wire([bz, 1], [cmp, 2]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "555-blinker",
+    title: "555 LED blinker",
+    blurb: "A 555 timer in astable mode blinks an LED at f ≈ 1.44 / ((R1 + 2·R2)·C) ≈ 2 Hz. The transient run shows the capacitor charging between 1/3 and 2/3 of the supply and the square-wave output.",
+    build() {
+      const b = new CircuitBuilder("555 LED blinker");
+      const bt = b.add("battery", 80, 240, { params: { type: "pp3" } });
+      const u = b.add("ne555", 340, 240);
+      const r1 = b.add("resistor", 220, 160, { rot: 1, params: { R: "1k" } });
+      const r2 = b.add("resistor", 220, 240, { rot: 1, params: { R: "33k" } });
+      const c1 = b.add("capacitor", 220, 330, { rot: 1, params: { C: "10u" } });
+      const cc = b.add("capacitor", 440, 300, { rot: 1, params: { C: "10n" } });
+      const r3 = b.add("resistor", 450, 220, { params: { R: "470" } });
+      const led = b.add("led", 510, 260, { rot: 1, params: { color: "red" } });
+      b.wire([bt, 0], [r1, 0]).wire([r1, 0], [u, 7]).wire([u, 7], [u, 3]).wire([r1, 1], [r2, 0]).wire([r1, 1], [u, 6]);
+      b.wire([r2, 1], [u, 5]).wire([u, 5], [u, 1]).wire([r2, 1], [c1, 0]).wire([c1, 1], [b.add("ground", 220, 400), 0]);
+      b.wire([u, 4], [cc, 0]).wire([cc, 1], [b.add("ground", 440, 370), 0]).wire([u, 0], [b.add("ground", 340, 330), 0]);
+      b.wire([u, 2], [r3, 0]).wire([r3, 1], [led, 0]).wire([led, 1], [b.add("ground", 510, 330), 0]).wire([bt, 1], [b.add("ground", 80, 330), 0]);
+      b.add("vprobe", 390, 220, { name: "out" });
+      b.add("vprobe", 290, 260, { name: "cap" });
+      return b.analysis({ kind: "tran", tran: { step: "1m", stop: "2", start: "0" } }).c;
+    },
+  },
+  {
+    id: "regulators",
+    title: "Regulated supplies: 7805 and LM317",
+    blurb: "A 9 V battery feeds a 7805 (fixed 5 V) and an LM317 set to 1.25 V × (1 + 390/240) ≈ 3.3 V. Note how the battery sags under the load, but both outputs hold steady.",
+    build() {
+      const b = new CircuitBuilder("Regulated supplies");
+      const bt = b.add("battery", 60, 250, { params: { type: "pp3" } });
+      const u1 = b.add("reg78", 200, 180, { params: { model: "7805" } });
+      const u2 = b.add("lm317", 200, 330);
+      const rl1 = b.add("resistor", 300, 220, { rot: 1, name: "RL1", params: { R: "100" } });
+      const ra = b.add("resistor", 300, 360, { rot: 1, params: { R: "240" } });
+      const rb = b.add("resistor", 300, 440, { rot: 1, params: { R: "390" } });
+      const rl2 = b.add("resistor", 380, 380, { rot: 1, name: "RL2", params: { R: "330" } });
+      b.wire([bt, 0], [u1, 0]).wire([u1, 0], [u2, 0]).wire([bt, 1], [b.add("ground", 60, 320), 0]);
+      b.wire([u1, 2], [b.add("ground", 200, 250), 0]).wire([u1, 1], [rl1, 0]).wire([rl1, 1], [b.add("ground", 300, 290), 0]);
+      b.wire([u2, 1], [ra, 0]).wire([ra, 1], [rb, 0]).wire([u2, 2], [ra, 1]).wire([rb, 1], [b.add("ground", 300, 510), 0]);
+      b.wire([u2, 1], [rl2, 0]).wire([rl2, 1], [b.add("ground", 380, 450), 0]);
+      b.add("vprobe", 300, 190, { name: "5V" });
+      b.add("vprobe", 380, 350, { name: "3V3" });
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "slew-rate",
+    title: "Slew rate: LM741 vs TL072",
+    blurb: "The same ±5 V square wave drives two voltage followers. The TL072 follows almost instantly (13 V/µs); the LM741's output ramps at about 0.5 V/µs, taking some 20 µs to swing 10 V.",
+    build() {
+      const b = new CircuitBuilder("Slew rate: LM741 vs TL072");
+      const vp = b.add("vdc", 60, 150, { name: "VCC", params: { V: "12" } });
+      const vn = b.add("vdc", 60, 330, { name: "VEE", params: { V: "12" } });
+      const vin = b.add("vpulse", 160, 260, { name: "Vin", params: { v1: "-5", v2: "5", delay: "10u", rise: "10n", fall: "10n", width: "50u", period: "100u" } });
+      const u1 = b.add("opamp_ic", 300, 180, { params: { model: "LM741" } });
+      const u2 = b.add("opamp_ic", 300, 340, { params: { model: "TL072" } });
+      for (const [x, y, net] of [[60, 110, "vcc"], [300, 120, "vcc"], [300, 280, "vcc"], [60, 380, "vee"], [300, 240, "vee"], [300, 400, "vee"]] as const)
+        b.add("label", x, y, { params: { net } });
+      b.wire([vp, 0], { x: 60, y: 110 }).wire([vp, 1], [b.add("ground", 60, 200), 0]);
+      b.wire([vn, 1], { x: 60, y: 380 }).wire([vn, 0], { x: 60, y: 290 }).wire({ x: 60, y: 290 }, [b.add("ground", 60, 250), 0]);
+      b.wire([vin, 1], [b.add("ground", 160, 320), 0]);
+      b.add("label", 160, 200, { params: { net: "vin" } });
+      b.wire([vin, 0], { x: 160, y: 200 });
+      for (const u of [u1, u2]) {
+        const ip = b.pin([u, 1]);
+        b.add("label", ip.x - 30, ip.y, { params: { net: "vin" } });
+        b.wire([u, 1], { x: ip.x - 30, y: ip.y }).wire([u, 2], [u, 0]);
+        b.wire([u, 3], { x: 300, y: b.pin([u, 3]).y - 30 }).wire([u, 4], { x: 300, y: b.pin([u, 4]).y + 30 });
+      }
+      b.add("vprobe", 160, 230, { name: "in" });
+      b.add("vprobe", 330, 180, { name: "LM741" });
+      b.add("vprobe", 330, 340, { name: "TL072" });
+      return b.analysis({ kind: "tran", tran: { step: "50n", stop: "200u", start: "0" } }).c;
+    },
+  },
+  {
+    id: "rgb-mix",
+    title: "RGB colour mixing",
+    blurb: "Three potentiometers set the current into the red, green and blue LEDs of a common-cathode RGB LED. Drag the wiper sliders with live simulation on and watch the colour change.",
+    build() {
+      const b = new CircuitBuilder("RGB colour mixing");
+      const v = b.add("vdc", 60, 220, { params: { V: "5" } });
+      b.add("label", 60, 160, { params: { net: "vcc" } });
+      b.wire([v, 0], { x: 60, y: 160 }).wire([v, 1], [b.add("ground", 60, 290), 0]);
+      const led = b.add("rgbled", 400, 220);
+      [["10", 100], ["60", 220], ["25", 340]].forEach(([pos, y], k) => {
+        const pot = b.add("potentiometer", 160, y as number, { rot: 1, params: { R: "1k", pos: pos as string } });
+        b.add("label", 160, (y as number) - 40, { params: { net: "vcc" } });
+        b.wire([pot, 0], { x: 160, y: (y as number) - 40 }).wire([pot, 1], [b.add("ground", 160, (y as number) + 50), 0]);
+        const r = b.add("resistor", 260, y as number, { params: { R: "100" } });
+        b.wire([pot, 2], [r, 0]).wire([r, 1], [led, k]);
+      });
+      b.wire([led, 3], [b.add("ground", 430, 280), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "schmitt",
+    title: "Schmitt trigger vs plain inverter",
+    blurb: "A slow 100 Hz sine with 3 kHz noise on top feeds a plain NOT gate and a Schmitt-trigger inverter. The plain gate chatters at every crossing; the Schmitt trigger's hysteresis (2 V to 3 V) gives one clean edge each way.",
+    build() {
+      const b = new CircuitBuilder("Schmitt trigger vs plain inverter");
+      const vs1 = b.add("vsin", 80, 260, { params: { offset: "2.5", amp: "2.4", freq: "100" } });
+      const vs2 = b.add("vsin", 80, 170, { name: "Vnoise", params: { offset: "0", amp: "0.4", freq: "3k" } });
+      const st = b.add("schmitt", 240, 140);
+      const nt = b.add("not", 240, 240);
+      b.wire([vs1, 0], [vs2, 1]).wire([vs1, 1], [b.add("ground", 80, 330), 0]);
+      b.wire([vs2, 0], [st, 0]).wire([vs2, 0], [nt, 0]);
+      const l1 = b.add("resistor", 310, 170, { rot: 1, name: "RL1", params: { R: "10k" } });
+      const l2 = b.add("resistor", 310, 270, { rot: 1, name: "RL2", params: { R: "10k" } });
+      b.wire([st, 1], [l1, 0]).wire([l1, 1], [b.add("ground", 310, 220), 0]);
+      b.wire([nt, 1], [l2, 0]).wire([l2, 1], [b.add("ground", 310, 320), 0]);
+      b.add("vprobe", 80, 140, { name: "in" });
+      b.add("vprobe", 270, 140, { name: "schmitt" });
+      b.add("vprobe", 270, 240, { name: "plain" });
+      return b.analysis({ kind: "tran", tran: { step: "5u", stop: "20m", start: "0" } }).c;
+    },
+  },
+  {
     id: "opamp-inverting",
     title: "Inverting amplifier",
     blurb: "An ideal op-amp with gain −Rf/Rin = −10. The 0.2 V input becomes a 2 V inverted output.",

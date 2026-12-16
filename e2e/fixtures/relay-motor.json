@@ -1,0 +1,324 @@
+{
+ "format": "opencircuit/1",
+ "circuit": {
+  "title": "Untitled circuit",
+  "parts": [
+   {
+    "id": "p_mxpuc9mf9chjz",
+    "type": "fuse",
+    "name": "F1",
+    "x": 20,
+    "y": 140,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "rating": "25",
+     "r": "10m",
+     "state": "intact"
+    }
+   },
+   {
+    "id": "p_mxpuctrmafoa4",
+    "type": "switch",
+    "name": "S1",
+    "x": 70,
+    "y": 70,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "state": "open",
+     "ron": "10m",
+     "roff": "1G"
+    }
+   },
+   {
+    "id": "p_mxpud1uxct750",
+    "type": "relay",
+    "name": "K1",
+    "x": 170,
+    "y": 90,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "rcoil": "100",
+     "vpull": "3.75",
+     "ron": "1",
+     "roff": "1G"
+    }
+   },
+   {
+    "id": "p_mxpuezi1i5djs",
+    "type": "motor",
+    "name": "M1",
+    "x": 280,
+    "y": 110,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "ra": "2",
+     "la": "1m",
+     "ke": "19m",
+     "j": "10u",
+     "b": "3u",
+     "tl": "0",
+     "rest": "yes"
+    }
+   },
+   {
+    "id": "p_mxpuh56hl4u53",
+    "type": "ground",
+    "name": "GND1",
+    "x": -230,
+    "y": 300,
+    "rot": 1,
+    "mirror": false,
+    "params": {}
+   },
+   {
+    "id": "p_mxpuhq1znwb4c",
+    "type": "vdc",
+    "name": "V1",
+    "x": -270,
+    "y": -20,
+    "rot": 1,
+    "mirror": false,
+    "params": {
+     "V": "5",
+     "ac": ""
+    }
+   }
+  ],
+  "wires": [
+   {
+    "id": "w_mxpuba5c6otl9",
+    "points": [
+     {
+      "x": -100,
+      "y": 160
+     },
+     {
+      "x": -100,
+      "y": 140
+     },
+     {
+      "x": -10,
+      "y": 140
+     }
+    ]
+   },
+   {
+    "id": "w_mxpucx8nbx1d9",
+    "points": [
+     {
+      "x": 40,
+      "y": 70
+     },
+     {
+      "x": 40,
+      "y": 90
+     },
+     {
+      "x": -10,
+      "y": 90
+     }
+    ]
+   },
+   {
+    "id": "w_mxpue2ugeyt1a",
+    "points": [
+     {
+      "x": -10,
+      "y": 90
+     },
+     {
+      "x": -100,
+      "y": 90
+     },
+     {
+      "x": -100,
+      "y": 140
+     }
+    ]
+   },
+   {
+    "id": "w_mxpueek1fq9dm",
+    "points": [
+     {
+      "x": 140,
+      "y": 70
+     },
+     {
+      "x": 100,
+      "y": 70
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuehw3ghzsv",
+    "points": [
+     {
+      "x": 140,
+      "y": 110
+     },
+     {
+      "x": 140,
+      "y": 240
+     },
+     {
+      "x": -100,
+      "y": 240
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuem8nhl9vy",
+    "points": [
+     {
+      "x": 50,
+      "y": 140
+     },
+     {
+      "x": 200,
+      "y": 140
+     },
+     {
+      "x": 200,
+      "y": 110
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuf7hxj31qj",
+    "points": [
+     {
+      "x": 200,
+      "y": 70
+     },
+     {
+      "x": 280,
+      "y": 70
+     },
+     {
+      "x": 280,
+      "y": 80
+     }
+    ]
+   },
+   {
+    "id": "w_mxpufa69kbkee",
+    "points": [
+     {
+      "x": 280,
+      "y": 140
+     },
+     {
+      "x": 280,
+      "y": 240
+     },
+     {
+      "x": 140,
+      "y": 240
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuh9bmmqcf6",
+    "points": [
+     {
+      "x": -230,
+      "y": 300
+     },
+     {
+      "x": 410,
+      "y": 300
+     }
+    ]
+   },
+   {
+    "id": "w_mxpui2pfpb887",
+    "points": [
+     {
+      "x": -240,
+      "y": -20
+     },
+     {
+      "x": 380,
+      "y": -20
+     }
+    ]
+   },
+   {
+    "id": "w_mxpui8cjqn2fz",
+    "points": [
+     {
+      "x": -100,
+      "y": -20
+     },
+     {
+      "x": -100,
+      "y": 90
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuigsgrltln",
+    "points": [
+     {
+      "x": -300,
+      "y": -20
+     },
+     {
+      "x": -310,
+      "y": -20
+     },
+     {
+      "x": -310,
+      "y": 280
+     },
+     {
+      "x": -220,
+      "y": 280
+     },
+     {
+      "x": -220,
+      "y": 300
+     }
+    ]
+   },
+   {
+    "id": "w_mxpuiqj5srx60",
+    "points": [
+     {
+      "x": -100,
+      "y": 240
+     },
+     {
+      "x": -100,
+      "y": 300
+     }
+    ]
+   }
+  ],
+  "analysis": {
+   "kind": "op",
+   "tran": {
+    "step": "10u",
+    "stop": "10m",
+    "start": "0"
+   },
+   "ac": {
+    "sweep": "dec",
+    "points": "20",
+    "fstart": "1",
+    "fstop": "1Meg"
+   },
+   "dc": {
+    "source": "",
+    "start": "0",
+    "stop": "5",
+    "step": "0.05"
+   },
+   "extra": ""
+  }
+ }
+}

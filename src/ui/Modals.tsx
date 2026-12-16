@@ -7,8 +7,9 @@ import { EXAMPLES } from "../io/examples";
 import { generateNetlist } from "../model/netlist";
 import { CircuitBuilder } from "../io/examples";
 import { runMain } from "../sim/runner";
+import { LibraryModal } from "./LibraryModal";
 
-function Modal({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
   const set = useStore((s) => s.set);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), []);
@@ -34,6 +35,7 @@ export function Modals() {
   if (modal.kind === "part") return PART_MAP[modal.type] ? <PartModal type={modal.type} /> : null;
   if (modal.kind === "examples") return <ExamplesModal />;
   if (modal.kind === "search") return <SearchPalette />;
+  if (modal.kind === "library") return <LibraryModal />;
   return null;
 }
 

@@ -5,6 +5,7 @@ import { emptyCircuit, eq, snap, toWorld, uid, type Circuit, type PartInstance, 
 import { routeWire } from "../editor/router";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
+import { fingerprint, saveCircuit } from "../io/library";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
 
 export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean };
@@ -23,8 +24,22 @@ export interface TraceStyle {
 export interface LiveOp {
   nodeV: Record<string, number>;
   partI: Record<string, number>;
+  /** current into each part at each pin (only when the current-flow view is on) */
+  pinI?: Record<string, number[]>;
+  /** extra per-part currents (PartDef.channels), e.g. an RGB LED's three colours */
+  partCh?: Record<string, number[]>;
+  /** the circuit these values were computed for (wire geometry for the flow view) */
+  circuit?: Circuit;
   ok: boolean;
 }
+
+/** Current-flow animation on wires: electrons (−) or conventional current (+). */
+export type FlowMode = "off" | "electron" | "conventional";
+const FLOW_KEY = "opencircuit:flow";
+const loadFlow = (): FlowMode => {
+  const v = typeof localStorage === "undefined" ? null : localStorage.getItem(FLOW_KEY);
+  return v === "off" || v === "conventional" ? v : "electron";
+};
 
 export type SimStatus = "idle" | "loading" | "running" | "done" | "error";
 
@@ -45,6 +60,7 @@ interface State {
   resultNetlist: NetlistResult | null;
   simError: string | null;
   live: boolean;
+  flow: FlowMode;
   liveOp: LiveOp | null;
   netlistMode: "schematic" | "custom";
   customNetlist: string;
@@ -53,7 +69,9 @@ interface State {
   bottomTab: "plot" | "netlist" | "log";
   bottomOpen: boolean;
   bottomH: number;
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" };
+  /** The saved library entry being edited, and its canonical saved form (for the unsaved-changes dot). */
+  doc: { id: string; saved: string } | null;
   toast: string | null;
   themePref: ThemePref;
   theme: Theme;
@@ -69,7 +87,9 @@ interface Actions {
   cancelGesture(): void;
   undo(): void;
   redo(): void;
-  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean }): void;
+  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; docId?: string }): void;
+  /** Save the circuit to "My circuits" in browser storage (overwrites the open entry). */
+  saveToLibrary(opts?: { asNew?: boolean }): boolean;
 
   select(parts: string[], wires: string[], additive?: boolean): void;
   clearSelection(): void;
@@ -87,6 +107,7 @@ interface Actions {
   toggleSwitch(partId: string): void;
   showToast(msg: string): void;
   setTheme(pref: ThemePref): void;
+  setFlow(mode: FlowMode): void;
 }
 
 export type Store = State & Actions;
@@ -159,6 +180,7 @@ export const useStore = create<Store>()((set, get) => ({
   resultNetlist: null,
   simError: null,
   live: true,
+  flow: loadFlow(),
   liveOp: null,
   netlistMode: "schematic",
   customNetlist: "",
@@ -168,6 +190,7 @@ export const useStore = create<Store>()((set, get) => ({
   bottomOpen: true,
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
   modal: null,
+  doc: null,
   toast: null,
   themePref: loadPref(),
   theme: resolveTheme(loadPref()),
@@ -218,7 +241,20 @@ export const useStore = create<Store>()((set, get) => ({
       liveOp: null,
       netlistMode: "schematic",
       tool: { kind: "select" },
+      doc: opts?.docId ? { id: opts.docId, saved: fingerprint(c) } : null,
     });
+  },
+  saveToLibrary(opts) {
+    const { circuit, doc, showToast } = get();
+    try {
+      const e = saveCircuit(circuit, opts?.asNew ? null : (doc?.id ?? null));
+      set({ doc: { id: e.id, saved: fingerprint(circuit) } });
+      showToast(`Saved “${e.title}” to My circuits (this browser).`);
+      return true;
+    } catch (err) {
+      showToast((err as Error).message);
+      return false;
+    }
   },
 
   select(parts, wires, additive) {
@@ -364,9 +400,13 @@ export const useStore = create<Store>()((set, get) => ({
   toggleSwitch(partId) {
     get().commit((d) => {
       const p = d.parts.find((x) => x.id === partId);
-      if (p && p.type === "switch") p.params.state = p.params.state === "closed" ? "open" : "closed";
-      if (p && p.type === "fuse") p.params.state = "intact";
+      const patch = p && getDef(p.type).toggle?.(p.params);
+      if (p && patch) Object.assign(p.params, patch);
     });
+  },
+  setFlow(mode) {
+    localStorage.setItem(FLOW_KEY, mode);
+    set({ flow: mode });
   },
   setTheme(pref) {
     set({ themePref: pref, theme: applyTheme(pref, true) });

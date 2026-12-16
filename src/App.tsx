@@ -9,6 +9,7 @@ import { Modals } from "./ui/Modals";
 import { useShortcuts, fitView } from "./ui/shortcuts";
 import { useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
+import { fingerprint, getSaved } from "./io/library";
 import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
@@ -22,7 +23,15 @@ function boot() {
   const partMatch = /^#\/parts\/([\w-]+)/.exec(location.hash);
   const shared = fromShareHash(location.hash);
   if (shared) st.loadCircuit(shared);
-  else st.loadCircuit(loadAutosave() ?? EXAMPLES[0].build());
+  else {
+    const auto = loadAutosave();
+    if (auto) {
+      // keep the link to its saved entry (if it still exists), and compare against what was saved there
+      const saved = auto.docId ? getSaved(auto.docId) : null;
+      st.loadCircuit(auto.circuit, saved ? { docId: saved.id } : undefined);
+      if (saved) useStore.setState({ doc: { id: saved.id, saved: fingerprint(saved.circuit) } });
+    } else st.loadCircuit(EXAMPLES[0].build());
+  }
   if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
@@ -40,12 +49,22 @@ function boot() {
     }
   });
   let t: ReturnType<typeof setTimeout>;
+  const flush = () => {
+    clearTimeout(t);
+    const { circuit, doc } = useStore.getState();
+    autosave(circuit, doc?.id ?? null);
+  };
   useStore.subscribe((s, p) => {
-    if (s.circuit !== p.circuit) {
+    // a different circuit was opened (or its entry changed): write at once; edits are batched
+    if (s.doc?.id !== p.doc?.id) flush();
+    else if (s.circuit !== p.circuit) {
       clearTimeout(t);
-      t = setTimeout(() => autosave(useStore.getState().circuit), 400);
+      t = setTimeout(flush, 400);
     }
   });
+  // never lose the last edit to a reload or closed tab
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
   requestAnimationFrame(fitView);
 }
 

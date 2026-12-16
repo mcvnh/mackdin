@@ -14,12 +14,18 @@ export interface NetlistResult {
   currents: Map<string, string>;
   /** part id -> SPICE element name */
   spiceNames: Map<string, string>;
+  /** with pinCurrents: part id -> per-pin vector of the current flowing INTO the part at that pin */
+  pinVectors: Map<string, string[]>;
+  /** part id -> extra live currents (PartDef.channels) */
+  channelVectors: Map<string, string[]>;
 }
 
 export interface NetlistOptions {
   /** which analysis line(s) to emit */
   analysis: "main" | "op" | "none";
   saveCurrents?: boolean;
+  /** put a 0 V sense source in series with every pin, to measure each pin's current (for the current-flow view) */
+  pinCurrents?: boolean;
 }
 
 const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
@@ -57,6 +63,9 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const spiceNames = new Map<string, string>();
   const probes: NetlistResult["probes"] = [];
   const used = new Map<string, string>();
+  const pinVectors = new Map<string, string[]>();
+  const channelVectors = new Map<string, string[]>();
+  let senseCount = 0;
 
   const elements = c.parts.filter((p) => getDef(p.type).spice);
   if (!elements.length) errors.push("The circuit is empty: add some components.");
@@ -80,7 +89,19 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       include: (f: string) => includes.add(f),
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
     };
-    const out = def.spice(inst, pinNets, ctx);
+    let emitNets = pinNets;
+    if (opts.pinCurrents) {
+      // net --[V 0]--> private pin node --> part; i(V) is the current into the part at that pin
+      const vecs: string[] = [];
+      emitNets = pinNets.map((net) => {
+        const k = ++senseCount;
+        lines.push(`Vocp${k} ${net} ocp${k} 0`);
+        vecs.push(`i(vocp${k})`);
+        return `ocp${k}`;
+      });
+      pinVectors.set(inst.id, vecs);
+    }
+    const out = def.spice(inst, emitNets, ctx);
     for (const l of out) {
       const el = l.split(/\s+/)[0].toUpperCase();
       if (used.has(el)) errors.push(`Duplicate name ${el} (${used.get(el)} and ${inst.name}). Rename one of them.`);
@@ -94,6 +115,12 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
       if (cur.save && (kind === "op" || kind === "tran" || (kind === "dc" && inst.type !== "capacitor"))) saves.push(cur.save);
       if (inst.type === "ammeter") probes.push({ label: inst.name, vector: cur.vector });
+    }
+    if (def.channels) {
+      const chs = def.channels(primary);
+      channelVectors.set(inst.id, chs.map((ch) => ch.vector));
+      const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
+      if (kind === "op" || kind === "tran" || kind === "dc") for (const ch of chs) if (ch.save) saves.push(ch.save);
     }
   }
 
@@ -120,5 +147,5 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ".end",
   ].join("\n");
 
-  return { text, nets, errors, warnings, probes, currents, spiceNames };
+  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors };
 }

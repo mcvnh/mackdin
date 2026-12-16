@@ -3,3 +3,5 @@ dist
 test-results
 .DS_Store
 *.tsbuildinfo
+playwright-report
+blob-report
