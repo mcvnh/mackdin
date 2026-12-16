@@ -7,6 +7,10 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
 - **Keep** your work in *My circuits* in browser storage, export it all to a file, or share a circuit as a link.
 
+![OpenCircuit running the relay-controlled cooling fan example: live voltages and moving current dots on the schematic (4.24 A through the fan, 139 mA through the switch and relay coil), the motor at 3,436 rpm, and a transient plot of the start-up current surge as the fan spins up](docs/screenshot.png)
+
+*The **Relay-controlled cooling fan** example. Closing S1 energises the relay. Its contact sends 4.2 A to the fan while the switch carries only the coil's 139 mA. The plot shows the start-up surge falling as the fan reaches speed.*
+
 ## Quick start
 
 ```bash

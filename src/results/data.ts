@@ -7,7 +7,11 @@ export interface Series {
   values: number[];
 }
 
-export const unitOf = (v: Vector) => (v.type === "current" ? "A" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "");
+/** A motor's speed node (`v(<motor>_w)`, see motorNode) holds rad/s, not volts. */
+const isMotorSpeed = (name: string) => /^v\(r[^()]*_w\)$/i.test(name);
+
+export const unitOf = (v: Vector) =>
+  v.type === "current" ? "A" : isMotorSpeed(v.name) ? "rad/s" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
 
 export const magDb = (v: Vector) => v.re.map((re, i) => 20 * Math.log10(Math.hypot(re, v.im?.[i] ?? 0) || 1e-300));
 

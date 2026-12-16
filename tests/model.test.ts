@@ -123,3 +123,13 @@ describe("lamp and fuse", () => {
     expect(fusesToBlow(b.c.parts, { [a]: -0.9, [c]: -0.6, [d]: 5 }).map((x) => x.id)).toEqual([c]);
   });
 });
+
+describe("result units", () => {
+  it("motor speed is rad/s, other node vectors are volts", async () => {
+    const { unitOf } = await import("../src/results/data");
+    const vec = (name: string, type: string) => ({ name, type, re: [] }) as never;
+    expect(unitOf(vec("v(rm1_w)", "voltage"))).toBe("rad/s");
+    expect(unitOf(vec("v(n001)", "voltage"))).toBe("V");
+    expect(unitOf(vec("i(@rm1[i])", "current"))).toBe("A");
+  });
+});

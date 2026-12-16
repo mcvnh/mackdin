@@ -249,7 +249,9 @@ function Charts({ r }: { r: SimResult }) {
       unit: unitOf(v),
       axis: v.type === "current" ? 1 : 0,
     });
-    const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : "V", "A"];
+    // the left axis carries everything but currents; label it with their unit when they share one
+    const left = [...new Set(visible.filter((v) => v.type !== "current").map(unitOf))];
+    const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : left.length === 1 ? left[0] : left.length ? "" : "V", "A"];
     plots =
       plotMode === "stack" ? (
         visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} />)
