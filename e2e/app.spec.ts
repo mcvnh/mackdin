@@ -426,3 +426,10 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
   expect(requests.filter((u) => !u.startsWith("http://localhost:5181/") && !u.startsWith("blob:") && !u.startsWith("data:"))).toEqual([]);
   expect(requests.filter((u) => /library|save|upload/i.test(u) && u.startsWith("http"))).toEqual([]);
 });
+
+test("header links to the source code on GitHub in a new tab", async ({ page }) => {
+  const link = page.getByRole("link", { name: /Source code on GitHub/ });
+  await expect(link).toHaveAttribute("href", "https://github.com/mcvnh/open-circuits");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+});
