@@ -11,6 +11,7 @@ import { useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
 import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
+import { applyTheme, onSystemThemeChange } from "./ui/theme";
 
 let booted = false;
 
@@ -24,6 +25,11 @@ function boot() {
   else st.loadCircuit(loadAutosave() ?? EXAMPLES[0].build());
   if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
   initSimulation();
+  useStore.setState({ theme: applyTheme(st.themePref) });
+  onSystemThemeChange(() => {
+    const { themePref } = useStore.getState();
+    if (themePref === "system") useStore.setState({ theme: applyTheme("system", true) });
+  });
   window.addEventListener("hashchange", () => {
     const part = /^#\/parts\/([\w-]+)/.exec(location.hash);
     if (part) return useStore.getState().set({ modal: { kind: "part", type: part[1] } });

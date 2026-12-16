@@ -29,6 +29,7 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
   { group: "File", keys: "Ctrl S", what: "Download circuit file" },
+  { group: "View", keys: "Shift T", what: "Switch theme: system, light, dark" },
   { group: "Help", keys: "?", what: "This list" },
 ];
 
@@ -88,6 +89,10 @@ export function useShortcuts() {
       if (k === "?") return st.set({ modal: { kind: "shortcuts" } });
       if (e.shiftKey && SHIFT_QUICK[k]) return place(SHIFT_QUICK[k]);
       if (e.shiftKey && k === "L") return st.set({ live: !st.live });
+      if (e.shiftKey && k === "T") {
+        const order = { system: "light", light: "dark", dark: "system" } as const;
+        return st.setTheme(order[st.themePref]);
+      }
       if (e.shiftKey) return;
       if (k === "r") return st.rotateSelection();
       if (k === "m") return st.mirrorSelection();

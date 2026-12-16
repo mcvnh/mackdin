@@ -4,6 +4,13 @@ import { download } from "../results/data";
 import { fitView } from "./shortcuts";
 import { emptyCircuit } from "../model/types";
 import { runMain } from "../sim/runner";
+import { LABEL, NEXT } from "./theme";
+
+const THEME_ICON = {
+  light: <path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z" />,
+  dark: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />,
+  system: <path d="M3 5h18v11H3zM8 20h8M12 16v4" />,
+};
 
 export function Header() {
   const st = useStore();
@@ -85,6 +92,16 @@ export function Header() {
         <div className="group right">
           <button className="tbtn" onClick={share} title="Copy a link containing this circuit">
             Share
+          </button>
+          <button
+            className="tbtn icon"
+            title={`${LABEL[st.themePref]}: click for ${LABEL[NEXT[st.themePref]].toLowerCase()} (Shift+T)`}
+            aria-label={`${LABEL[st.themePref]}. Switch to ${LABEL[NEXT[st.themePref]].toLowerCase()}`}
+            onClick={() => st.setTheme(NEXT[st.themePref])}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              {THEME_ICON[st.themePref]}
+            </svg>
           </button>
           <button className="tbtn icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => st.set({ modal: { kind: "shortcuts" } })}>
             ?

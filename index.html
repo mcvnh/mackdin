@@ -6,6 +6,14 @@
     <meta name="description" content="OpenCircuit: a free circuit simulator in your browser with a real SPICE engine." />
     <link rel="icon" href="/favicon.svg" />
     <title>OpenCircuit — circuit simulator in your browser</title>
+    <script>
+      // apply the saved theme before first paint to avoid a flash
+      try {
+        var t = localStorage.getItem("opencircuit:theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

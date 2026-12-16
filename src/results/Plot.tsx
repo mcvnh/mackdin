@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { eng } from "../model/units";
+import { useStore } from "../store/store";
 
 export interface PlotSeries {
   key: string;
@@ -39,7 +40,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   cur.current = cursors;
   onCur.current = onCursor;
 
-  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title]);
+  const theme = useStore((s) => s.theme);
+  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme]);
 
   useEffect(() => {
     const host = el.current!;

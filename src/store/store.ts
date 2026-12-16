@@ -5,6 +5,7 @@ import { emptyCircuit, eq, snap, toWorld, uid, type Circuit, type PartInstance, 
 import { routeWire } from "../editor/router";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
+import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
 
 export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean };
 
@@ -54,6 +55,8 @@ interface State {
   bottomH: number;
   modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" };
   toast: string | null;
+  themePref: ThemePref;
+  theme: Theme;
 }
 
 interface Actions {
@@ -83,6 +86,7 @@ interface Actions {
   rename(partId: string, name: string): void;
   toggleSwitch(partId: string): void;
   showToast(msg: string): void;
+  setTheme(pref: ThemePref): void;
 }
 
 export type Store = State & Actions;
@@ -165,6 +169,8 @@ export const useStore = create<Store>()((set, get) => ({
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
   modal: null,
   toast: null,
+  themePref: loadPref(),
+  theme: resolveTheme(loadPref()),
 
   set: (p) => set(p),
 
@@ -361,6 +367,9 @@ export const useStore = create<Store>()((set, get) => ({
       if (p && p.type === "switch") p.params.state = p.params.state === "closed" ? "open" : "closed";
       if (p && p.type === "fuse") p.params.state = "intact";
     });
+  },
+  setTheme(pref) {
+    set({ themePref: pref, theme: applyTheme(pref, true) });
   },
   showToast(msg) {
     set({ toast: msg });

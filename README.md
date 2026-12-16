@@ -11,6 +11,7 @@ A free circuit simulator that runs entirely in the browser: a schematic editor, 
 - **Results**: overlay or stacked plots, two cursors (click / Shift+click) with a readout table, zoom by dragging, per-signal colours, CSV export.
 - **Netlist editor**: view the generated netlist or write your own, with SPICE highlighting and autocomplete.
 - **Save and share**: autosaves locally; download/open `.json` files; **Share** puts the whole circuit in the link (compressed into the URL fragment, never sent to a server).
+- **Dark mode**: follows your system setting by default; the header button (or Shift+T) cycles system, light and dark.
 
 ## Development
 

@@ -24,6 +24,7 @@
   --cm-string: #be185d;
   --cm-attr: #0369a1;
   --radius: 8px;
+  --badge: #0369a1;
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-size: 13px;
@@ -31,35 +32,39 @@
   background: var(--bg);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0e1116;
-    --panel: #151920;
-    --panel-2: #1c212a;
-    --border: #2a303b;
-    --text: #e6e9ef;
-    --muted: #8d96a7;
-    --accent: #14b8a6;
-    --accent-2: #2dd4bf;
-    --accent-soft: #134e4a;
-    --wire: #cbd5e1;
-    --sym: #e2e8f0;
-    --canvas: #11151b;
-    --grid: #2d3440;
-    --plot-grid: #262c36;
-    --cm-comment: #6b7385;
-    --cm-keyword: #c4b5fd;
-    --cm-def: #5eead4;
-    --cm-number: #fbbf24;
-    --cm-atom: #93c5fd;
-    --cm-string: #f9a8d4;
-    --cm-attr: #7dd3fc;
-    color-scheme: dark;
-  }
+:root[data-theme="dark"] {
+  --bg: #0e1116;
+  --panel: #151920;
+  --panel-2: #1c212a;
+  --border: #2a303b;
+  --text: #e6e9ef;
+  --muted: #8d96a7;
+  --accent: #14b8a6;
+  --accent-2: #2dd4bf;
+  --accent-soft: #134e4a;
+  --wire: #cbd5e1;
+  --sym: #e2e8f0;
+  --canvas: #11151b;
+  --grid: #2d3440;
+  --plot-grid: #262c36;
+  --cm-comment: #6b7385;
+  --cm-keyword: #c4b5fd;
+  --cm-def: #5eead4;
+  --cm-number: #fbbf24;
+  --cm-atom: #93c5fd;
+  --cm-string: #f9a8d4;
+  --cm-attr: #7dd3fc;
+  --badge: #7dd3fc;
+  color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+/* smooth switch between themes, but not on first paint */
+.theme-anim,
+.theme-anim * {
+  transition: background-color 0.2s, border-color 0.2s, color 0.2s, fill 0.2s, stroke 0.2s !important;
 }
 html,
 body,
@@ -560,16 +565,12 @@ kbd {
   font-family: var(--mono);
   font-size: 8.5px;
   font-weight: 600;
-  fill: #0369a1;
+  fill: var(--badge);
   paint-order: stroke;
   stroke: var(--canvas);
   stroke-width: 3px;
 }
-@media (prefers-color-scheme: dark) {
-  .v-badge text {
-    fill: #7dd3fc;
-  }
-}
+
 .led-glow {
   filter: blur(5px);
   transition: opacity 0.25s;
