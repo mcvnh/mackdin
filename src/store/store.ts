@@ -1,0 +1,370 @@
+import { create } from "zustand";
+import { produce, type Draft } from "immer";
+import { defaultParams, designator, getDef } from "../parts/library";
+import { emptyCircuit, eq, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
+import { routeWire } from "../editor/router";
+import type { SimResult } from "../sim/engine";
+import type { NetlistResult } from "../model/netlist";
+
+export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean };
+
+export interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+
+export interface TraceStyle {
+  color: string;
+  visible: boolean;
+}
+
+export interface LiveOp {
+  nodeV: Record<string, number>;
+  partI: Record<string, number>;
+  ok: boolean;
+}
+
+export type SimStatus = "idle" | "loading" | "running" | "done" | "error";
+
+interface State {
+  circuit: Circuit;
+  past: Circuit[];
+  future: Circuit[];
+  selParts: string[];
+  selWires: string[];
+  tool: Tool;
+  view: View;
+  clipboard: { parts: PartInstance[]; wires: Wire[] } | null;
+  gestureBase: Circuit | null;
+
+  engineReady: boolean;
+  status: SimStatus;
+  result: SimResult | null;
+  resultNetlist: NetlistResult | null;
+  simError: string | null;
+  live: boolean;
+  liveOp: LiveOp | null;
+  netlistMode: "schematic" | "custom";
+  customNetlist: string;
+  traces: Record<string, TraceStyle>;
+  plotMode: "overlay" | "stack";
+  bottomTab: "plot" | "netlist" | "log";
+  bottomOpen: boolean;
+  bottomH: number;
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" };
+  toast: string | null;
+}
+
+interface Actions {
+  set(p: Partial<State>): void;
+  commit(fn: (d: Draft<Circuit>) => void): void;
+  /** change the circuit without recording history (use inside a gesture) */
+  mutate(fn: (d: Draft<Circuit>) => void): void;
+  beginGesture(): void;
+  endGesture(): void;
+  cancelGesture(): void;
+  undo(): void;
+  redo(): void;
+  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean }): void;
+
+  select(parts: string[], wires: string[], additive?: boolean): void;
+  clearSelection(): void;
+  addPart(type: string, at: Pt, rot?: Rot, mirror?: boolean): string;
+  addWire(points: Pt[]): void;
+  deleteSelection(): void;
+  rotateSelection(): void;
+  mirrorSelection(): void;
+  copy(): void;
+  cut(): void;
+  paste(): void;
+  duplicate(): void;
+  setParam(partId: string, key: string, value: string, coalesce?: boolean): void;
+  rename(partId: string, name: string): void;
+  toggleSwitch(partId: string): void;
+  showToast(msg: string): void;
+}
+
+export type Store = State & Actions;
+
+const HISTORY_LIMIT = 200;
+
+export const PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777", "#65a30d", "#4f46e5", "#ca8a04"];
+
+/** Next free reference designator, e.g. R3. */
+export function nextName(c: Circuit, type: string): string {
+  const d = designator(type);
+  const used = new Set(c.parts.map((p) => p.name.toUpperCase()));
+  for (let i = 1; ; i++) if (!used.has(`${d}${i}`.toUpperCase())) return `${d}${i}`;
+}
+
+export const pinPositions = (p: PartInstance) => getDef(p.type).pins.map((pin) => toWorld(pin, p));
+
+/**
+ * After parts move, keep attached wires connected: wires whose both ends moved
+ * are translated, the others are re-routed from their fixed end.
+ */
+export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires: Set<string>, delta: Pt | null, budget?: number) {
+  const moves: { from: Pt; to: Pt }[] = [];
+  for (const p of d.parts) {
+    const old = before.get(p.id);
+    if (!old) continue;
+    const now = pinPositions(p);
+    old.forEach((o, i) => {
+      if (!eq(o, now[i])) moves.push({ from: o, to: now[i] });
+    });
+  }
+  if (!moves.length) return;
+  for (const w of d.wires) {
+    if (movedWires.has(w.id) || w.points.length < 2) continue;
+    const a = w.points[0];
+    const b = w.points[w.points.length - 1];
+    const ma = moves.find((m) => eq(m.from, a));
+    const mb = moves.find((m) => eq(m.from, b));
+    if (!ma && !mb) continue;
+    if (ma && mb && delta && eq({ x: ma.to.x - ma.from.x, y: ma.to.y - ma.from.y }, delta) && eq({ x: mb.to.x - mb.from.x, y: mb.to.y - mb.from.y }, delta)) {
+      w.points = w.points.map((p) => ({ x: p.x + delta.x, y: p.y + delta.y }));
+      continue;
+    }
+    const start = ma ? ma.to : a;
+    const end = mb ? mb.to : b;
+    w.points = routeWire(d, start, end, { ignoreWires: new Set([w.id]), budget });
+  }
+}
+
+function centerOf(parts: PartInstance[]): Pt {
+  const xs = parts.map((p) => p.x);
+  const ys = parts.map((p) => p.y);
+  return { x: snap((Math.min(...xs) + Math.max(...xs)) / 2), y: snap((Math.min(...ys) + Math.max(...ys)) / 2) };
+}
+
+export const useStore = create<Store>()((set, get) => ({
+  circuit: emptyCircuit(),
+  past: [],
+  future: [],
+  selParts: [],
+  selWires: [],
+  tool: { kind: "select" },
+  view: { x: 300, y: 150, k: 1.4 },
+  clipboard: null,
+  gestureBase: null,
+
+  engineReady: false,
+  status: "idle",
+  result: null,
+  resultNetlist: null,
+  simError: null,
+  live: true,
+  liveOp: null,
+  netlistMode: "schematic",
+  customNetlist: "",
+  traces: {},
+  plotMode: "overlay",
+  bottomTab: "plot",
+  bottomOpen: true,
+  bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
+  modal: null,
+  toast: null,
+
+  set: (p) => set(p),
+
+  commit(fn) {
+    const { circuit, past } = get();
+    const next = produce(circuit, fn);
+    if (next === circuit) return;
+    set({ circuit: next, past: [...past, circuit].slice(-HISTORY_LIMIT), future: [] });
+  },
+  mutate(fn) {
+    set({ circuit: produce(get().circuit, fn) });
+  },
+  beginGesture() {
+    set({ gestureBase: get().circuit });
+  },
+  endGesture() {
+    const { gestureBase, circuit, past } = get();
+    if (gestureBase && gestureBase !== circuit) set({ past: [...past, gestureBase].slice(-HISTORY_LIMIT), future: [] });
+    set({ gestureBase: null });
+  },
+  cancelGesture() {
+    const { gestureBase } = get();
+    if (gestureBase) set({ circuit: gestureBase, gestureBase: null });
+  },
+  undo() {
+    const { past, circuit, future } = get();
+    if (!past.length) return;
+    set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [circuit, ...future], selParts: [], selWires: [] });
+  },
+  redo() {
+    const { past, circuit, future } = get();
+    if (!future.length) return;
+    set({ circuit: future[0], future: future.slice(1), past: [...past, circuit], selParts: [], selWires: [] });
+  },
+  loadCircuit(c, opts) {
+    const { past, circuit } = get();
+    set({
+      circuit: c,
+      past: opts?.keepHistory ? [...past, circuit] : [],
+      future: [],
+      selParts: [],
+      selWires: [],
+      result: null,
+      resultNetlist: null,
+      liveOp: null,
+      netlistMode: "schematic",
+      tool: { kind: "select" },
+    });
+  },
+
+  select(parts, wires, additive) {
+    if (!additive) return set({ selParts: parts, selWires: wires });
+    const { selParts, selWires } = get();
+    const toggle = (cur: string[], ids: string[]) => {
+      const s = new Set(cur);
+      ids.forEach((id) => (s.has(id) ? s.delete(id) : s.add(id)));
+      return [...s];
+    };
+    set({ selParts: toggle(selParts, parts), selWires: toggle(selWires, wires) });
+  },
+  clearSelection: () => set({ selParts: [], selWires: [] }),
+
+  addPart(type, at, rot = 0, mirror = false) {
+    const def = getDef(type);
+    const id = uid("p");
+    get().commit((d) => {
+      d.parts.push({ id, type, name: nextName(d as Circuit, type), x: snap(at.x), y: snap(at.y), rot, mirror, params: defaultParams(def) });
+    });
+    set({ selParts: [id], selWires: [] });
+    return id;
+  },
+  addWire(points) {
+    if (points.length < 2) return;
+    get().commit((d) => {
+      d.wires.push({ id: uid("w"), points });
+    });
+  },
+  deleteSelection() {
+    const { selParts, selWires } = get();
+    if (!selParts.length && !selWires.length) return;
+    const ps = new Set(selParts);
+    const ws = new Set(selWires);
+    get().commit((d) => {
+      d.parts = d.parts.filter((p) => !ps.has(p.id));
+      d.wires = d.wires.filter((w) => !ws.has(w.id));
+    });
+    set({ selParts: [], selWires: [] });
+  },
+  rotateSelection() {
+    const { selParts, circuit, tool } = get();
+    if (tool.kind === "place") return set({ tool: { ...tool, rot: ((tool.rot + 1) % 4) as Rot } });
+    const parts = circuit.parts.filter((p) => selParts.includes(p.id));
+    if (!parts.length) return;
+    const c = centerOf(parts);
+    const before = new Map(parts.map((p) => [p.id, pinPositions(p)]));
+    get().commit((d) => {
+      for (const p of d.parts) {
+        if (!selParts.includes(p.id)) continue;
+        const dx = p.x - c.x;
+        const dy = p.y - c.y;
+        p.x = c.x - dy;
+        p.y = c.y + dx;
+        p.rot = ((p.rot + 1) % 4) as Rot;
+      }
+      reattachWires(d as Circuit, before, new Set(), null);
+    });
+  },
+  mirrorSelection() {
+    const { selParts, circuit, tool } = get();
+    if (tool.kind === "place") return set({ tool: { ...tool, mirror: !tool.mirror } });
+    const parts = circuit.parts.filter((p) => selParts.includes(p.id));
+    if (!parts.length) return;
+    const c = centerOf(parts);
+    const before = new Map(parts.map((p) => [p.id, pinPositions(p)]));
+    get().commit((d) => {
+      for (const p of d.parts) {
+        if (!selParts.includes(p.id)) continue;
+        p.x = 2 * c.x - p.x;
+        // mirroring in world-x means: flip local x and keep orientation consistent
+        if (p.rot % 2 === 1) p.rot = ((p.rot + 2) % 4) as Rot;
+        p.mirror = !p.mirror;
+      }
+      reattachWires(d as Circuit, before, new Set(), null);
+    });
+  },
+  copy() {
+    const { selParts, selWires, circuit } = get();
+    if (!selParts.length && !selWires.length) return;
+    const parts = circuit.parts.filter((p) => selParts.includes(p.id));
+    const pinKeys = new Set(parts.flatMap((p) => pinPositions(p)).map((p) => `${p.x},${p.y}`));
+    // include wires between copied parts even if not explicitly selected
+    const wires = circuit.wires.filter(
+      (w) =>
+        selWires.includes(w.id) ||
+        (w.points.length > 1 && pinKeys.has(`${w.points[0].x},${w.points[0].y}`) && pinKeys.has(`${w.points.at(-1)!.x},${w.points.at(-1)!.y}`)),
+    );
+    set({ clipboard: { parts: structuredClone(parts), wires: structuredClone(wires) } });
+  },
+  cut() {
+    get().copy();
+    get().deleteSelection();
+  },
+  paste() {
+    const { clipboard } = get();
+    if (!clipboard) return;
+    const off = 40;
+    const partIds: string[] = [];
+    const wireIds: string[] = [];
+    get().commit((d) => {
+      for (const p of clipboard.parts) {
+        const id = uid("p");
+        partIds.push(id);
+        d.parts.push({ ...structuredClone(p), id, x: p.x + off, y: p.y + off, name: nextName(d as Circuit, p.type) });
+      }
+      for (const w of clipboard.wires) {
+        const id = uid("w");
+        wireIds.push(id);
+        d.wires.push({ id, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) });
+      }
+    });
+    // shift the clipboard so repeated pastes cascade
+    set({
+      selParts: partIds,
+      selWires: wireIds,
+      clipboard: {
+        parts: clipboard.parts.map((p) => ({ ...p, x: p.x + off, y: p.y + off })),
+        wires: clipboard.wires.map((w) => ({ ...w, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) })),
+      },
+    });
+  },
+  duplicate() {
+    const saved = get().clipboard;
+    get().copy();
+    get().paste();
+    set({ clipboard: saved });
+  },
+  setParam(partId, key, value, coalesce) {
+    const fn = (d: Draft<Circuit>) => {
+      const p = d.parts.find((x) => x.id === partId);
+      if (p) p.params[key] = value;
+    };
+    if (coalesce) get().mutate(fn);
+    else get().commit(fn);
+  },
+  rename(partId, name) {
+    get().commit((d) => {
+      const p = d.parts.find((x) => x.id === partId);
+      if (p) p.name = name.replace(/\s+/g, "");
+    });
+  },
+  toggleSwitch(partId) {
+    get().commit((d) => {
+      const p = d.parts.find((x) => x.id === partId);
+      if (p && p.type === "switch") p.params.state = p.params.state === "closed" ? "open" : "closed";
+    });
+  },
+  showToast(msg) {
+    set({ toast: msg });
+    setTimeout(() => {
+      if (get().toast === msg) set({ toast: null });
+    }, 2600);
+  },
+}));

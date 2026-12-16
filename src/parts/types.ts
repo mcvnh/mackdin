@@ -1,0 +1,52 @@
+import type { PartInstance, Pt } from "../model/types";
+
+export interface ParamDef {
+  key: string;
+  label: string;
+  default: string;
+  unit?: string;
+  kind?: "text" | "select" | "range";
+  options?: { value: string; label: string }[];
+  min?: number;
+  max?: number;
+  help?: string;
+}
+
+export interface Symbol {
+  /** stroked SVG path data, local coords, y down */
+  paths: string[];
+  /** filled SVG path data */
+  fills?: string[];
+  circles?: { cx: number; cy: number; r: number; fill?: boolean }[];
+  texts?: { x: number; y: number; t: string; size?: number }[];
+}
+
+export interface EmitCtx {
+  /** register a .model / .subckt block (deduplicated by exact text) */
+  model(text: string): void;
+  include(file: string): void;
+  /** the instance's SPICE element name with the given prefix letter, e.g. "R1" or "EU1" */
+  name(prefix?: string): string;
+}
+
+export interface PartDef {
+  type: string;
+  title: string;
+  category: "Passive" | "Sources" | "Semiconductors" | "Amplifiers" | "Controlled sources" | "Logic" | "Probes & wiring";
+  prefix: string;
+  description: string;
+  pins: { name: string; x: number; y: number }[];
+  /** body box (should enclose pins); used for hit-testing and wire routing */
+  box: { x: number; y: number; w: number; h: number };
+  symbol: Symbol;
+  params: ParamDef[];
+  /** short value text shown next to the symbol */
+  summary?(p: Record<string, string>): string;
+  /** SPICE lines; nets are indexed like pins */
+  spice?(inst: PartInstance, nets: string[], ctx: EmitCtx): string[];
+  /** vector name to read the main device current in .op, plus optional .save expression */
+  current?(spiceName: string): { save?: string; vector: string };
+  keywords?: string[];
+  /** label position in local coords (default above box) */
+  labelAt?: Pt;
+}

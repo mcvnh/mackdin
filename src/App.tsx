@@ -1,0 +1,90 @@
+import { useEffect } from "react";
+import { Header } from "./ui/Header";
+import { PartsPanel } from "./ui/PartsPanel";
+import { Canvas } from "./editor/Canvas";
+import { Inspector } from "./ui/Inspector";
+import { AnalysisPanel } from "./ui/AnalysisPanel";
+import { BottomPanel } from "./results/Results";
+import { Modals } from "./ui/Modals";
+import { useShortcuts, fitView } from "./ui/shortcuts";
+import { useStore } from "./store/store";
+import { autosave, fromShareHash, loadAutosave } from "./io/persist";
+import { EXAMPLES } from "./io/examples";
+import { initSimulation } from "./sim/runner";
+
+let booted = false;
+
+function boot() {
+  if (booted) return;
+  booted = true;
+  const st = useStore.getState();
+  const partMatch = /^#\/parts\/([\w-]+)/.exec(location.hash);
+  const shared = fromShareHash(location.hash);
+  if (shared) st.loadCircuit(shared);
+  else st.loadCircuit(loadAutosave() ?? EXAMPLES[0].build());
+  if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
+  initSimulation();
+  window.addEventListener("hashchange", () => {
+    const part = /^#\/parts\/([\w-]+)/.exec(location.hash);
+    if (part) return useStore.getState().set({ modal: { kind: "part", type: part[1] } });
+    const c = fromShareHash(location.hash);
+    if (c) {
+      useStore.getState().loadCircuit(c, { keepHistory: true });
+      requestAnimationFrame(fitView);
+    }
+  });
+  let t: ReturnType<typeof setTimeout>;
+  useStore.subscribe((s, p) => {
+    if (s.circuit !== p.circuit) {
+      clearTimeout(t);
+      t = setTimeout(() => autosave(useStore.getState().circuit), 400);
+    }
+  });
+  requestAnimationFrame(fitView);
+}
+
+export function App() {
+  useEffect(boot, []);
+  useShortcuts();
+  const tool = useStore((s) => s.tool);
+  const toast = useStore((s) => s.toast);
+  const bottomOpen = useStore((s) => s.bottomOpen);
+  const bottomH = useStore((s) => s.bottomH);
+  return (
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+      <Header />
+      <PartsPanel />
+      <main className="stage">
+        <Canvas />
+        <div className="status-bar" aria-live="polite">
+          {tool.kind === "place" && (
+            <span>
+              Placing <b>{tool.type}</b>: click to place · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Esc</kbd> done
+            </span>
+          )}
+          {tool.kind === "wire" && (
+            <span>
+              Wire: click a start point, click to bend or finish (ends on a pin or wire) · <kbd>Esc</kbd> stop
+            </span>
+          )}
+          {tool.kind === "select" && (
+            <span className="muted">
+              Drag from a pin to wire · <kbd>/</kbd> find parts · <kbd>?</kbd> shortcuts
+            </span>
+          )}
+        </div>
+      </main>
+      <aside className="side">
+        <Inspector />
+        <AnalysisPanel />
+      </aside>
+      <BottomPanel />
+      <Modals />
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

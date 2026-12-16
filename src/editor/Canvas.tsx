@@ -1,0 +1,554 @@
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { produce } from "immer";
+import { useStore, reattachWires, pinPositions } from "../store/store";
+import { extractNets } from "../model/nets";
+import { getDef } from "../parts/library";
+import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
+import { routeWire, partBox } from "./router";
+import { hitPart, hitPin, hitWire, rectHits } from "./hit";
+import { SymbolShapes } from "./PartSymbol";
+import { LED_COLORS } from "../parts/models";
+import { eng, parseSpice } from "../model/units";
+
+type Gesture =
+  | { kind: "none" }
+  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+  | { kind: "drag"; start: Pt; base: Circuit; before: Map<string, Pt[]>; moved: boolean; last: Pt }
+  | { kind: "marquee"; start: Pt; additive: boolean }
+  | { kind: "pinwire"; start: Pt };
+
+
+export function Canvas() {
+  const circuit = useStore((s) => s.circuit);
+  const view = useStore((s) => s.view);
+  const tool = useStore((s) => s.tool);
+  const selParts = useStore((s) => s.selParts);
+  const selWires = useStore((s) => s.selWires);
+  const liveOp = useStore((s) => s.liveOp);
+  const live = useStore((s) => s.live);
+  const traces = useStore((s) => s.traces);
+  const resultNetlist = useStore((s) => s.resultNetlist);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const gesture = useRef<Gesture>({ kind: "none" });
+  const spaceDown = useRef(false);
+  const [cursor, setCursor] = useState<Pt | null>(null);
+  const [hoverPin, setHoverPin] = useState<Pt | null>(null);
+  const [hoverPart, setHoverPart] = useState<string | null>(null);
+  const [marquee, setMarquee] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [wireStart, setWireStart] = useState<Pt | null>(null);
+  const [wirePreview, setWirePreview] = useState<Pt[] | null>(null);
+  const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
+
+  const nets = useMemo(() => extractNets(circuit), [circuit]);
+  const selP = useMemo(() => new Set(selParts), [selParts]);
+  const selW = useMemo(() => new Set(selWires), [selWires]);
+
+  const toWorldPt = useCallback(
+    (e: { clientX: number; clientY: number }): Pt => {
+      const r = svgRef.current!.getBoundingClientRect();
+      return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k };
+    },
+    [view],
+  );
+  const tol = 7 / view.k;
+
+  /** snap target: a nearby pin, a nearby wire point, or the grid */
+  const target = useCallback(
+    (w: Pt): { pt: Pt; connects: boolean } => {
+      const s = useStore.getState().circuit;
+      const pin = hitPin(s, w, tol);
+      if (pin) return { pt: pin.pos, connects: true };
+      const wire = hitWire(s, w, tol * 0.8);
+      if (wire) return { pt: wire.at, connects: true };
+      return { pt: { x: snap(w.x), y: snap(w.y) }, connects: false };
+    },
+    [tol],
+  );
+
+  // keyboard state for space-pan and Esc in wire mode
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !(e.target as HTMLElement).closest("input,textarea,.cm-editor,select")) {
+        spaceDown.current = true;
+      }
+      if (e.key === "Escape") {
+        setWireStart(null);
+        setWirePreview(null);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space") spaceDown.current = false;
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tool.kind !== "wire") {
+      setWireStart(null);
+      setWirePreview(null);
+    }
+  }, [tool.kind]);
+
+  // wheel: pan, ctrl/cmd+wheel (and trackpad pinch): zoom at cursor
+  useEffect(() => {
+    const el = svgRef.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const { view: v, set } = useStore.getState();
+      if (e.ctrlKey || e.metaKey) {
+        const r = el.getBoundingClientRect();
+        const mx = e.clientX - r.left;
+        const my = e.clientY - r.top;
+        const k = Math.min(6, Math.max(0.2, v.k * Math.exp(-e.deltaY * 0.01)));
+        set({ view: { k, x: mx - ((mx - v.x) / v.k) * k, y: my - ((my - v.y) / v.k) * k } });
+      } else {
+        set({ view: { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY } });
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const finishWire = (pts: Pt[]) => {
+    if (pts.length >= 2) useStore.getState().addWire(pts);
+  };
+
+  const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    setHoverPart(null);
+    const st = useStore.getState();
+    const w = toWorldPt(e);
+    if (e.button === 1 || e.button === 2 || spaceDown.current) {
+      gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
+      return;
+    }
+    if (e.button !== 0) return;
+
+    if (tool.kind === "place") {
+      // stays in place mode for repeated placement; Esc returns to select
+      st.addPart(tool.type, { x: snap(w.x), y: snap(w.y) }, tool.rot, tool.mirror);
+      return;
+    }
+
+    if (tool.kind === "wire") {
+      const t = target(w);
+      if (!wireStart) {
+        setWireStart(t.pt);
+        return;
+      }
+      const pts = routeWire(st.circuit, wireStart, t.pt);
+      finishWire(pts);
+      if (t.connects || eq(t.pt, wireStart)) {
+        setWireStart(null);
+        setWirePreview(null);
+      } else setWireStart(t.pt);
+      return;
+    }
+
+    // select tool
+    const pin = hitPin(st.circuit, w, tol);
+    const part = hitPart(st.circuit, w);
+    if (pin && !(part && st.selParts.includes(part.id) && st.selParts.length > 1)) {
+      gesture.current = { kind: "pinwire", start: pin.pos };
+      setWireStart(pin.pos);
+      return;
+    }
+    const wire = part ? null : hitWire(st.circuit, w, tol);
+    if (part || wire) {
+      const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      const isSel = part ? st.selParts.includes(part.id) : st.selWires.includes(wire!.wireId);
+      if (additive) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], true);
+      else if (!isSel) st.select(part ? [part.id] : [], wire ? [wire.wireId] : []);
+      const cur = useStore.getState();
+      const before = new Map(cur.circuit.parts.filter((p) => cur.selParts.includes(p.id)).map((p) => [p.id, pinPositions(p)]));
+      gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
+      return;
+    }
+    gesture.current = { kind: "marquee", start: w, additive: e.shiftKey };
+    if (!e.shiftKey) st.clearSelection();
+  };
+
+  const onPointerMove = (e: RPointerEvent<SVGSVGElement>) => {
+    const w = toWorldPt(e);
+    const st = useStore.getState();
+    const r = svgRef.current!.getBoundingClientRect();
+    setScreenPos({ x: e.clientX - r.left, y: e.clientY - r.top });
+    const g = gesture.current;
+    if (g.kind === "pan") {
+      st.set({ view: { ...st.view, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy } });
+      return;
+    }
+    if (g.kind === "drag") {
+      const delta = { x: snap(w.x) - g.start.x, y: snap(w.y) - g.start.y };
+      if (eq(delta, g.last)) return;
+      g.last = delta;
+      g.moved = true;
+      const sp = new Set(st.selParts);
+      const sw = new Set(st.selWires);
+      const next = produce(g.base, (d) => {
+        for (const p of d.parts)
+          if (sp.has(p.id)) {
+            p.x += delta.x;
+            p.y += delta.y;
+          }
+        for (const wi of d.wires) if (sw.has(wi.id)) wi.points = wi.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
+        reattachWires(d as Circuit, g.before, sw, delta, 15000);
+      });
+      st.set({ circuit: next });
+      return;
+    }
+    if (g.kind === "marquee") {
+      setMarquee({ x1: Math.min(g.start.x, w.x), y1: Math.min(g.start.y, w.y), x2: Math.max(g.start.x, w.x), y2: Math.max(g.start.y, w.y) });
+      return;
+    }
+    const t = target(w);
+    setCursor(t.pt);
+    setHoverPin(hitPin(st.circuit, w, tol)?.pos ?? null);
+    setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, w)?.id ?? null) : null);
+    if (wireStart && (tool.kind === "wire" || g.kind === "pinwire")) {
+      setWirePreview(routeWire(st.circuit, wireStart, t.pt, { budget: 30000 }));
+    }
+  };
+
+  const onPointerUp = (e: RPointerEvent<SVGSVGElement>) => {
+    const g = gesture.current;
+    gesture.current = { kind: "none" };
+    const st = useStore.getState();
+    setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
+    if (g.kind === "drag") {
+      if (!g.moved || eq(g.last, { x: 0, y: 0 })) {
+        st.set({ circuit: g.base });
+        return;
+      }
+      // final, full-quality reroute
+      const sp = new Set(st.selParts);
+      const sw = new Set(st.selWires);
+      const delta = g.last;
+      const next = produce(g.base, (d) => {
+        for (const p of d.parts)
+          if (sp.has(p.id)) {
+            p.x += delta.x;
+            p.y += delta.y;
+          }
+        for (const wi of d.wires) if (sw.has(wi.id)) wi.points = wi.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
+        reattachWires(d as Circuit, g.before, sw, delta);
+      });
+      st.set({ circuit: next, past: [...st.past, g.base].slice(-200), future: [] });
+      return;
+    }
+    if (g.kind === "marquee") {
+      if (marquee) {
+        const h = rectHits(st.circuit, marquee);
+        st.select(h.parts, h.wires, g.additive);
+      }
+      setMarquee(null);
+      return;
+    }
+    if (g.kind === "pinwire") {
+      const t = target(toWorldPt(e));
+      if (!eq(t.pt, g.start)) {
+        finishWire(routeWire(st.circuit, g.start, t.pt));
+      } else {
+        // a click on a pin without dragging: select its part
+        const part = hitPart(st.circuit, g.start, 4);
+        if (part) st.select([part.id], []);
+      }
+      setWireStart(null);
+      setWirePreview(null);
+    }
+  };
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const st = useStore.getState();
+    const part = hitPart(st.circuit, toWorldPt(e));
+    if (part?.type === "switch") st.toggleSwitch(part.id);
+    if (tool.kind === "wire") {
+      setWireStart(null);
+      setWirePreview(null);
+    }
+  };
+
+  const onDrop = (e: React.DragEvent) => {
+    const type = e.dataTransfer.getData("application/x-opencircuit-part");
+    if (!type) return;
+    e.preventDefault();
+    const w = toWorldPt(e);
+    useStore.getState().addPart(type, { x: snap(w.x), y: snap(w.y) });
+    useStore.getState().set({ tool: { kind: "select" } });
+  };
+
+  // voltage colouring
+  const vmax = useMemo(() => {
+    if (!liveOp) return 1;
+    return Math.max(1e-9, ...Object.values(liveOp.nodeV).map((v) => Math.abs(v)));
+  }, [liveOp]);
+  const netColor = (net: string | undefined) => {
+    if (!live || !liveOp || !net) return undefined;
+    const v = net === "0" ? 0 : liveOp.nodeV[net.toLowerCase()];
+    if (v === undefined) return undefined;
+    const t = Math.max(-1, Math.min(1, v / vmax));
+    return t >= 0 ? `color-mix(in srgb, #dc2626 ${Math.round(t * 85)}%, var(--wire))` : `color-mix(in srgb, #2563eb ${Math.round(-t * 85)}%, var(--wire))`;
+  };
+
+  const probeColor = (label: string) => {
+    const v = resultNetlist?.probes.find((p) => p.label === label)?.vector;
+    return v ? traces[v]?.color : undefined;
+  };
+
+  const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: {} } : null;
+
+  const badgeNets = useMemo(() => {
+    if (!live || !liveOp) return [];
+    const out: { net: string; at: Pt; v: number }[] = [];
+    const seen = new Set<string>();
+    for (const w of circuit.wires) {
+      const net = nets.wireNets.get(w.id);
+      if (!net || net === "0" || seen.has(net)) continue;
+      const v = liveOp.nodeV[net.toLowerCase()];
+      if (v === undefined) continue;
+      let best = 0;
+      let at = w.points[0];
+      for (let i = 1; i < w.points.length; i++) {
+        const a = w.points[i - 1];
+        const b = w.points[i];
+        const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+        if (len > best) {
+          best = len;
+          at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        }
+      }
+      seen.add(net);
+      out.push({ net, at, v });
+    }
+    return out;
+  }, [live, liveOp, circuit.wires, nets]);
+
+  const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
+
+  return (
+    <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+      <svg
+        ref={svgRef}
+        className={`canvas tool-${tool.kind}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={() => {
+          setCursor(null);
+          setScreenPos(null);
+          setHoverPart(null);
+        }}
+        onDoubleClick={onDoubleClick}
+        onContextMenu={(e) => e.preventDefault()}
+        role="application"
+        aria-label="Schematic editor"
+        data-testid="canvas"
+      >
+        <defs>
+          <pattern id="grid-minor" width={GRID * view.k} height={GRID * view.k} patternUnits="userSpaceOnUse" x={view.x} y={view.y}>
+            <circle cx={0.5} cy={0.5} r={view.k > 0.7 ? 0.7 : 0} className="grid-dot" />
+          </pattern>
+          <pattern id="grid-major" width={GRID * 10 * view.k} height={GRID * 10 * view.k} patternUnits="userSpaceOnUse" x={view.x} y={view.y}>
+            <circle cx={0.75} cy={0.75} r={1.1} className="grid-dot major" />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#grid-minor)" />
+        <rect width="100%" height="100%" fill="url(#grid-major)" />
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+          {circuit.wires.map((w) => (
+            <polyline
+              key={w.id}
+              points={w.points.map((p) => `${p.x},${p.y}`).join(" ")}
+              className={`wire${selW.has(w.id) ? " selected" : ""}`}
+              style={selW.has(w.id) ? undefined : { stroke: netColor(nets.wireNets.get(w.id)) }}
+            />
+          ))}
+          {nets.junctions.map((j) => (
+            <circle key={`j${j.x},${j.y}`} cx={j.x} cy={j.y} r={3} className="junction" />
+          ))}
+          {circuit.parts.map((p) => (
+            <PartView
+              key={p.id}
+              part={p}
+              selected={selP.has(p.id)}
+              ledI={p.type === "led" && live ? liveOp?.partI[p.id] : undefined}
+              probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
+              pinNets={nets.pinNets.get(p.id)}
+              dangling={nets.dangling}
+            />
+          ))}
+          {ghost && (
+            <g opacity={0.5} pointerEvents="none">
+              <PartView part={ghost} selected={false} />
+            </g>
+          )}
+          {wirePreview && <polyline points={wirePreview.map((p) => `${p.x},${p.y}`).join(" ")} className="wire preview" />}
+          {hoverPin && <circle cx={hoverPin.x} cy={hoverPin.y} r={5} className="pin-hover" />}
+          {tool.kind === "wire" && cursor && !hoverPin && <circle cx={cursor.x} cy={cursor.y} r={2.5} className="cursor-dot" />}
+          {badgeNets.map((b) => (
+            <g key={b.net} transform={`translate(${b.at.x} ${b.at.y})`} className="v-badge" pointerEvents="none">
+              <text y={-5} textAnchor="middle">
+                {eng(b.v, "V")}
+              </text>
+            </g>
+          ))}
+          {marquee && <rect x={marquee.x1} y={marquee.y1} width={marquee.x2 - marquee.x1} height={marquee.y2 - marquee.y1} className="marquee" />}
+        </g>
+      </svg>
+      {hovered && screenPos && (
+        <HoverCard part={hovered} pos={screenPos} pinNets={nets.pinNets.get(hovered.id) ?? []} />
+      )}
+      {circuit.parts.length === 0 && <EmptyHint />}
+    </div>
+  );
+}
+
+function EmptyHint() {
+  const set = useStore((s) => s.set);
+  return (
+    <div className="empty-hint">
+      <h2>Start a circuit</h2>
+      <p>
+        Drag parts from the left panel or press <kbd>/</kbd> to search, then drag from one pin to another to wire them.
+      </p>
+      <button className="btn primary" onClick={() => set({ modal: { kind: "examples" } })}>
+        Open an example
+      </button>
+    </div>
+  );
+}
+
+function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: number; y: number }; pinNets: string[] }) {
+  const liveOp = useStore((s) => s.liveOp);
+  const live = useStore((s) => s.live);
+  const def = getDef(part.type);
+  if (part.type === "ground" || part.type === "label") return null;
+  const v = (n: string) => (n === "0" ? 0 : liveOp?.nodeV[n.toLowerCase()]);
+  const i = liveOp?.partI[part.id];
+  const va = pinNets.length >= 2 ? v(pinNets[0]) : undefined;
+  const vb = pinNets.length >= 2 ? v(pinNets[1]) : undefined;
+  const vd = va !== undefined && vb !== undefined ? va - vb : undefined;
+  return (
+    <div className="hover-card" style={{ left: pos.x + 16, top: pos.y + 16 }}>
+      <div className="hc-title">
+        <b>{part.name}</b> <span>{def.title}</span>
+      </div>
+      {def.summary && <div>{def.summary(part.params)}</div>}
+      {live && liveOp?.ok && (
+        <div className="hc-vals">
+          {part.type === "vprobe" && v(pinNets[0]) !== undefined && <div>V = {eng(v(pinNets[0])!, "V")}</div>}
+          {vd !== undefined && pinNets.length === 2 && <div>V = {eng(vd, "V")}</div>}
+          {i !== undefined && <div>I = {eng(i, "A")}</div>}
+          {i !== undefined && vd !== undefined && pinNets.length === 2 && <div>P = {eng(Math.abs(i * vd), "W")}</div>}
+          {pinNets.length > 2 &&
+            def.pins.map((pin, k) => (
+              <div key={k}>
+                V({pin.name}) = {v(pinNets[k]) !== undefined ? eng(v(pinNets[k])!, "V") : "—"}
+              </div>
+            ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const PartView = memo(function PartView({
+  part,
+  selected,
+  ledI,
+  probeColor,
+  pinNets,
+  dangling,
+}: {
+  part: PartInstance;
+  selected: boolean;
+  ledI?: number;
+  probeColor?: string;
+  pinNets?: string[];
+  dangling?: Set<string>;
+}) {
+  const def = getDef(part.type);
+  const b = partBox(part);
+  const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
+  const horizontal = b.x2 - b.x1 >= b.y2 - b.y1;
+  const summary = def.summary?.(part.params);
+  const showName = part.type !== "ground" && part.type !== "label";
+  const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
+
+  let labelEl = null;
+  if (part.type === "label") {
+    const dir = toWorld({ x: 1, y: 0 }, { ...part, x: 0, y: 0 });
+    const text = part.params.net || "net";
+    const w = text.length * 6.6 + 10;
+    const lx = dir.x < 0 ? part.x - 6 - w : dir.x > 0 ? part.x + 6 : part.x - w / 2;
+    const ly = dir.y < 0 ? part.y - 22 : dir.y > 0 ? part.y + 8 : part.y - 7;
+    labelEl = (
+      <g className={`net-label${selected ? " selected" : ""}`}>
+        <rect x={lx} y={ly} width={w} height={14} rx={3} />
+        <text x={lx + w / 2} y={ly + 10.5} textAnchor="middle">
+          {text}
+        </text>
+      </g>
+    );
+  }
+
+  return (
+    <g className={`part${selected ? " selected" : ""}`} data-part={part.type}>
+      {ledI !== undefined && ledI > 1e-6 && (
+        <circle
+          cx={center.x}
+          cy={center.y}
+          r={16}
+          fill={(LED_COLORS[part.params.color] ?? LED_COLORS.red).color}
+          opacity={Math.min(0.85, 0.15 + (ledI / (parseSpice(part.params.irated) || 0.02)) * 0.7)}
+          className="led-glow"
+        />
+      )}
+      {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={4} className="sel-box" />}
+      <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>
+        <SymbolShapes type={part.type} params={part.params} />
+      </g>
+      {labelEl}
+      {showName &&
+        (horizontal ? (
+          <>
+            <text x={(b.x1 + b.x2) / 2} y={b.y1 - 5} textAnchor="middle" className="part-name">
+              {part.name}
+            </text>
+            {summary && (
+              <text x={(b.x1 + b.x2) / 2} y={b.y2 + 12} textAnchor="middle" className="part-value">
+                {summary}
+              </text>
+            )}
+          </>
+        ) : (
+          <>
+            <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 - 2} className="part-name">
+              {part.name}
+            </text>
+            {summary && (
+              <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 + 10} className="part-value">
+                {summary}
+              </text>
+            )}
+          </>
+        ))}
+      {pinNets &&
+        dangling &&
+        def.pins.map((pin, i) =>
+          dangling.has(pinNets[i]) && part.type !== "vprobe" ? (
+            <circle key={i} {...(() => {
+              const w = toWorld(pin, part);
+              return { cx: w.x, cy: w.y };
+            })()} r={2.5} className="pin-open" />
+          ) : null,
+        )}
+    </g>
+  );
+});

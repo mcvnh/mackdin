@@ -1,0 +1,103 @@
+import { useEffect } from "react";
+import { useStore } from "../store/store";
+import { runMain } from "../sim/runner";
+import { circuitBounds } from "../editor/hit";
+import { download } from "../results/data";
+import { serialize } from "../io/persist";
+
+export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
+  { group: "Editing", keys: "/  or  Ctrl K", what: "Search parts and place one" },
+  { group: "Editing", keys: "W", what: "Wire tool (click to start, click to bend/finish)" },
+  { group: "Editing", keys: "drag from a pin", what: "Draw an auto-routed wire" },
+  { group: "Editing", keys: "R", what: "Rotate selection (or the part being placed)" },
+  { group: "Editing", keys: "M", what: "Mirror selection" },
+  { group: "Editing", keys: "Delete / Backspace", what: "Delete selection" },
+  { group: "Editing", keys: "Ctrl C / X / V", what: "Copy, cut, paste" },
+  { group: "Editing", keys: "Ctrl D", what: "Duplicate" },
+  { group: "Editing", keys: "Ctrl A", what: "Select all" },
+  { group: "Editing", keys: "Ctrl Z / Ctrl Shift Z / Ctrl Y", what: "Undo, redo" },
+  { group: "Editing", keys: "Esc", what: "Cancel tool, clear selection" },
+  { group: "Editing", keys: "double-click switch", what: "Toggle a switch" },
+  { group: "Quick place", keys: "G", what: "Ground" },
+  { group: "Quick place", keys: "L", what: "Net label" },
+  { group: "Quick place", keys: "P", what: "Voltage probe" },
+  { group: "Quick place", keys: "Shift R / C / I / V / D", what: "Resistor, capacitor, inductor, DC source, diode" },
+  { group: "View", keys: "F", what: "Fit circuit to view" },
+  { group: "View", keys: "+ / −", what: "Zoom in / out" },
+  { group: "View", keys: "Space + drag, middle drag, scroll", what: "Pan" },
+  { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
+  { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
+  { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
+  { group: "File", keys: "Ctrl S", what: "Download circuit file" },
+  { group: "Help", keys: "?", what: "This list" },
+];
+
+export function fitView() {
+  const st = useStore.getState();
+  const b = circuitBounds(st.circuit);
+  const el = document.querySelector<SVGSVGElement>("svg.canvas");
+  if (!b || !el) return;
+  const pad = 60;
+  const W = el.clientWidth;
+  const H = el.clientHeight;
+  const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));
+  st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: H / 2 - ((b.y1 + b.y2) / 2) * k } });
+}
+
+export function zoomBy(f: number) {
+  const st = useStore.getState();
+  const el = document.querySelector<SVGSVGElement>("svg.canvas");
+  const W = el?.clientWidth ?? 800;
+  const H = el?.clientHeight ?? 600;
+  const v = st.view;
+  const k = Math.min(6, Math.max(0.2, v.k * f));
+  st.set({ view: { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k } });
+}
+
+const QUICK: Record<string, string> = { g: "ground", l: "label", p: "vprobe" };
+const SHIFT_QUICK: Record<string, string> = { R: "resistor", C: "capacitor", I: "inductor", V: "vdc", D: "diode" };
+
+export function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]")) return;
+      const st = useStore.getState();
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key;
+      const place = (type: string) => st.set({ tool: { kind: "place", type, rot: 0, mirror: false }, selParts: [], selWires: [] });
+
+      if (mod && k === "Enter") return e.preventDefault(), void runMain();
+      if (mod && k.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? st.redo() : st.undo();
+      if (mod && k.toLowerCase() === "y") return e.preventDefault(), st.redo();
+      if (mod && k.toLowerCase() === "c") return st.copy();
+      if (mod && k.toLowerCase() === "x") return st.cut();
+      if (mod && k.toLowerCase() === "v") return st.paste();
+      if (mod && k.toLowerCase() === "d") return e.preventDefault(), st.duplicate();
+      if (mod && k.toLowerCase() === "a") return e.preventDefault(), st.select(st.circuit.parts.map((p) => p.id), st.circuit.wires.map((w) => w.id));
+      if (mod && k.toLowerCase() === "k") return e.preventDefault(), st.set({ modal: { kind: "search" } });
+      if (mod && k.toLowerCase() === "s") return e.preventDefault(), download(`${st.circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(st.circuit), "application/json");
+      if (mod || e.altKey) return;
+
+      if (k === "Escape") {
+        if (st.modal) return st.set({ modal: null });
+        return st.set({ tool: { kind: "select" }, selParts: [], selWires: [] });
+      }
+      if (k === "Delete" || k === "Backspace") return e.preventDefault(), st.deleteSelection();
+      if (k === "/") return e.preventDefault(), st.set({ modal: { kind: "search" } });
+      if (k === "?") return st.set({ modal: { kind: "shortcuts" } });
+      if (e.shiftKey && SHIFT_QUICK[k]) return place(SHIFT_QUICK[k]);
+      if (e.shiftKey && k === "L") return st.set({ live: !st.live });
+      if (e.shiftKey) return;
+      if (k === "r") return st.rotateSelection();
+      if (k === "m") return st.mirrorSelection();
+      if (k === "w") return st.set({ tool: st.tool.kind === "wire" ? { kind: "select" } : { kind: "wire" } });
+      if (k === "f") return fitView();
+      if (k === "+" || k === "=") return zoomBy(1.25);
+      if (k === "-") return zoomBy(0.8);
+      if (QUICK[k]) return place(QUICK[k]);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+}

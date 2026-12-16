@@ -1,0 +1,210 @@
+import { useEffect, useState } from "react";
+import { useStore } from "../store/store";
+import { getDef } from "../parts/library";
+import type { ParamDef } from "../parts/types";
+import { eng, parseSpice } from "../model/units";
+import { extractNets } from "../model/nets";
+import { PartIcon } from "../editor/PartSymbol";
+
+/** Text field that commits on blur/Enter (one undo step per edit). */
+function CommitInput({ value, onCommit, label, unit, invalid }: { value: string; onCommit(v: string): void; label: string; unit?: string; invalid?: (v: string) => boolean }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const bad = invalid?.(v);
+  return (
+    <div className={`field${bad ? " bad" : ""}`}>
+      <input
+        className="input"
+        aria-label={label}
+        value={v}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => v !== value && onCommit(v)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") setV(value);
+        }}
+        spellCheck={false}
+      />
+      {unit && <span className="unit">{unit}</span>}
+    </div>
+  );
+}
+
+const numeric = (u?: string) => !!u && u !== "°";
+
+export function Inspector() {
+  const selParts = useStore((s) => s.selParts);
+  const selWires = useStore((s) => s.selWires);
+  const circuit = useStore((s) => s.circuit);
+  const st = useStore();
+
+  if (selParts.length === 1) {
+    const part = circuit.parts.find((p) => p.id === selParts[0]);
+    if (part) return <PartInspector partId={part.id} />;
+  }
+  if (selParts.length + selWires.length > 1) {
+    return (
+      <section className="inspector">
+        <h2 className="panel-title">{selParts.length + selWires.length} items selected</h2>
+        <div className="btn-row">
+          <button className="btn" onClick={st.rotateSelection}>
+            Rotate (R)
+          </button>
+          <button className="btn" onClick={st.mirrorSelection}>
+            Mirror (M)
+          </button>
+          <button className="btn danger" onClick={st.deleteSelection}>
+            Delete
+          </button>
+        </div>
+      </section>
+    );
+  }
+  if (selWires.length === 1) {
+    const net = extractNets(circuit).wireNets.get(selWires[0]);
+    const v = net && net !== "0" ? st.liveOp?.nodeV[net.toLowerCase()] : net === "0" ? 0 : undefined;
+    return (
+      <section className="inspector">
+        <h2 className="panel-title">Wire</h2>
+        <dl className="kv">
+          <dt>Net</dt>
+          <dd>{net === "0" ? "0 (ground)" : net}</dd>
+          {v !== undefined && st.live && (
+            <>
+              <dt>Voltage</dt>
+              <dd>{eng(v, "V", 5)}</dd>
+            </>
+          )}
+        </dl>
+        <p className="muted small">Add a net label (L) to give this net a name.</p>
+        <button className="btn danger" onClick={st.deleteSelection}>
+          Delete wire
+        </button>
+      </section>
+    );
+  }
+  return <CircuitInfo />;
+}
+
+function CircuitInfo() {
+  const circuit = useStore((s) => s.circuit);
+  const commit = useStore((s) => s.commit);
+  return (
+    <section className="inspector">
+      <h2 className="panel-title">Circuit</h2>
+      <label className="lbl">Title</label>
+      <CommitInput
+        label="Circuit title"
+        value={circuit.title}
+        onCommit={(v) =>
+          commit((d) => {
+            d.title = v;
+          })
+        }
+      />
+      <p className="muted small">
+        {circuit.parts.length} parts · {circuit.wires.length} wires. Select a part to edit its values.
+      </p>
+    </section>
+  );
+}
+
+function PartInspector({ partId }: { partId: string }) {
+  const part = useStore((s) => s.circuit.parts.find((p) => p.id === partId))!;
+  const st = useStore();
+  const def = getDef(part.type);
+  const i = st.liveOp?.partI[part.id];
+
+  const field = (q: ParamDef) => {
+    const val = part.params[q.key] ?? q.default;
+    if (q.kind === "select")
+      return (
+        <select className="input" aria-label={q.label} value={val} onChange={(e) => st.setParam(part.id, q.key, e.target.value)}>
+          {q.options!.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      );
+    if (q.kind === "range")
+      return (
+        <div className="range-row">
+          <input
+            type="range"
+            aria-label={q.label}
+            min={q.min ?? 0}
+            max={q.max ?? 100}
+            value={parseFloat(val) || 0}
+            onPointerDown={() => st.beginGesture()}
+            onPointerUp={() => st.endGesture()}
+            onChange={(e) => st.setParam(part.id, q.key, e.target.value, !!useStore.getState().gestureBase)}
+          />
+          <span className="num">
+            {val}
+            {q.unit}
+          </span>
+        </div>
+      );
+    return (
+      <CommitInput
+        label={q.label}
+        value={val}
+        unit={q.unit}
+        onCommit={(v) => st.setParam(part.id, q.key, v)}
+        invalid={(v) => numeric(q.unit) && v.trim() !== "" && Number.isNaN(parseSpice(v)) && !v.trim().startsWith("{")}
+      />
+    );
+  };
+
+  return (
+    <section className="inspector">
+      <div className="insp-head">
+        <PartIcon type={part.type} size={36} params={part.params} />
+        <div>
+          <h2 className="panel-title">{def.title}</h2>
+          <button className="link small" onClick={() => st.set({ modal: { kind: "part", type: part.type } })}>
+            Part details
+          </button>
+        </div>
+      </div>
+      {part.type !== "ground" && part.type !== "label" && (
+        <>
+          <label className="lbl">Name</label>
+          <CommitInput label="Name" value={part.name} onCommit={(v) => st.rename(part.id, v)} />
+        </>
+      )}
+      {def.params.map((q) => (
+        <div key={q.key}>
+          <label className="lbl" title={q.help}>
+            {q.label}
+            {q.help && <span className="muted"> · {q.help}</span>}
+          </label>
+          {field(q)}
+        </div>
+      ))}
+      {part.type === "switch" && (
+        <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
+          Toggle switch
+        </button>
+      )}
+      {st.live && i !== undefined && (
+        <dl className="kv live-vals">
+          <dt>Current</dt>
+          <dd>{eng(i, "A", 4)}</dd>
+        </dl>
+      )}
+      <div className="btn-row">
+        <button className="btn" onClick={st.rotateSelection} title="Rotate (R)">
+          ⟳ Rotate
+        </button>
+        <button className="btn" onClick={st.mirrorSelection} title="Mirror (M)">
+          ⇋ Mirror
+        </button>
+        <button className="btn danger" onClick={st.deleteSelection} title="Delete">
+          Delete
+        </button>
+      </div>
+    </section>
+  );
+}

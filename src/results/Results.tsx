@@ -1,0 +1,380 @@
+import { useMemo, useState } from "react";
+import { useStore } from "../store/store";
+import { vectorLabels } from "../sim/runner";
+import { Plot, type Cursors, type PlotSeries } from "./Plot";
+import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
+import { eng } from "../model/units";
+import { NetlistEditor } from "../netlist/NetlistEditor";
+import type { SimResult } from "../sim/engine";
+
+export function BottomPanel() {
+  const tab = useStore((s) => s.bottomTab);
+  const set = useStore((s) => s.set);
+  const open = useStore((s) => s.bottomOpen);
+  const status = useStore((s) => s.status);
+  const simError = useStore((s) => s.simError);
+  const result = useStore((s) => s.result);
+  return (
+    <section className={`bottom${open ? "" : " collapsed"}`} aria-label="Results">
+      {open && <ResizeHandle />}
+      <div className="tabs" role="tablist">
+        {(["plot", "netlist", "log"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => set({ bottomTab: t, bottomOpen: true })}>
+            {t === "plot" ? "Results" : t === "netlist" ? "Netlist" : "Log"}
+            {t === "log" && simError && <span className="dot-err" aria-label="has errors" />}
+          </button>
+        ))}
+        <div className="tabs-right">
+          {result && (
+            <span className="muted small">
+              {result.plotName} · {result.points} pts · {result.ms.toFixed(0)} ms
+            </span>
+          )}
+          <StatusPill status={status} />
+          <button className="icon-btn" title={open ? "Collapse panel" : "Expand panel"} onClick={() => set({ bottomOpen: !open })}>
+            {open ? "▾" : "▴"}
+          </button>
+        </div>
+      </div>
+      {open && (
+        <div className="tab-body">
+          {tab === "plot" && <ResultsView />}
+          {tab === "netlist" && <NetlistEditor />}
+          {tab === "log" && <LogView />}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ResizeHandle() {
+  const set = useStore((s) => s.set);
+  return (
+    <div
+      className="resize-handle"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize results panel"
+      onPointerDown={(e) => {
+        const startY = e.clientY;
+        const startH = useStore.getState().bottomH;
+        const move = (ev: PointerEvent) => set({ bottomH: Math.min(window.innerHeight - 200, Math.max(140, startH + startY - ev.clientY)) });
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          localStorage.setItem("opencircuit:bottomH", String(useStore.getState().bottomH));
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+      }}
+    />
+  );
+}
+
+function StatusPill({ status }: { status: string }) {
+  const label = { idle: "Ready", loading: "Loading engine…", running: "Simulating…", done: "Done", error: "Error" }[status] ?? status;
+  return <span className={`pill pill-${status}`}>{label}</span>;
+}
+
+function LogView() {
+  const simError = useStore((s) => s.simError);
+  const result = useStore((s) => s.result);
+  const nl = useStore((s) => s.resultNetlist);
+  return (
+    <div className="log">
+      {simError && (
+        <div className="log-block err">
+          <h4>Errors</h4>
+          <pre>{simError}</pre>
+        </div>
+      )}
+      {!!nl?.warnings.length && (
+        <div className="log-block warn">
+          <h4>Schematic warnings</h4>
+          <pre>{nl.warnings.join("\n")}</pre>
+        </div>
+      )}
+      {!!result?.warnings.length && (
+        <div className="log-block warn">
+          <h4>Simulator messages</h4>
+          <pre>{result.warnings.join("\n")}</pre>
+        </div>
+      )}
+      {!simError && !nl?.warnings.length && !result?.warnings.length && <p className="muted">No messages.</p>}
+    </div>
+  );
+}
+
+function ResultsView() {
+  const result = useStore((s) => s.result);
+  const simError = useStore((s) => s.simError);
+  const status = useStore((s) => s.status);
+  if (!result) {
+    return (
+      <div className="results-empty">
+        {simError ? (
+          <ErrorBox msg={simError} />
+        ) : status === "loading" ? (
+          <p className="muted">Loading the SPICE engine…</p>
+        ) : (
+          <p className="muted">
+            Run a simulation with <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, or turn on <b>Live</b> to simulate as you edit.
+          </p>
+        )}
+      </div>
+    );
+  }
+  return (
+    <>
+      {simError && <ErrorBox msg={simError} compact />}
+      {result.kind === "op" ? <OpTable r={result} /> : <Charts r={result} />}
+    </>
+  );
+}
+
+function ErrorBox({ msg, compact }: { msg: string; compact?: boolean }) {
+  const set = useStore((s) => s.set);
+  const first = msg.split("\n").slice(0, compact ? 1 : 4).join("\n");
+  return (
+    <div className={`error-box${compact ? " compact" : ""}`} role="alert">
+      <pre>{first}</pre>
+      {compact && <span className="muted small"> (showing last good result)</span>}
+      <button className="link" onClick={() => set({ bottomTab: "log" })}>
+        Details
+      </button>
+    </div>
+  );
+}
+
+function OpTable({ r }: { r: SimResult }) {
+  const nl = useStore((s) => s.resultNetlist);
+  const circuit = useStore((s) => s.circuit);
+  const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
+  const volts = r.vectors.filter((v) => v.type === "voltage");
+  const amps = r.vectors.filter((v) => v.type === "current");
+  const name = (n: string) => labels[n] ?? n;
+  const csv = () => download("operating-point.csv", ["name,value,unit", ...r.vectors.map((v) => `${name(v.name)},${v.re[0]},${unitOf(v)}`)].join("\n"), "text/csv");
+  return (
+    <div className="op-wrap">
+      <div className="op-toolbar">
+        <h4>DC operating point</h4>
+        <button className="btn small" onClick={csv}>
+          Export CSV
+        </button>
+      </div>
+      <div className="op-grid">
+        <table className="op-table">
+          <thead>
+            <tr>
+              <th>Node</th>
+              <th>Voltage</th>
+            </tr>
+          </thead>
+          <tbody>
+            {volts.map((v) => (
+              <tr key={v.name}>
+                <td>{name(v.name)}</td>
+                <td className="num">{eng(v.re[0], "V", 5)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <table className="op-table">
+          <thead>
+            <tr>
+              <th>Branch</th>
+              <th>Current</th>
+            </tr>
+          </thead>
+          <tbody>
+            {amps.map((v) => (
+              <tr key={v.name}>
+                <td>{name(v.name)}</td>
+                <td className="num">{eng(v.re[0], "A", 5)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function Charts({ r }: { r: SimResult }) {
+  const traces = useStore((s) => s.traces);
+  const set = useStore((s) => s.set);
+  const plotMode = useStore((s) => s.plotMode);
+  const nl = useStore((s) => s.resultNetlist);
+  const circuit = useStore((s) => s.circuit);
+  const [cursors, setCursors] = useState<Cursors>({});
+  const [filter, setFilter] = useState("");
+  const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
+  const xi = xInfo(r);
+  const x = r.x?.re ?? [];
+
+  const derived = useMemo(() => {
+    const m = new Map<string, { mag?: number[]; phase?: number[] }>();
+    if (r.complex) for (const v of r.vectors) m.set(v.name, { mag: magDb(v), phase: phaseDeg(v) });
+    return m;
+  }, [r]);
+
+  const visible = r.vectors.filter((v) => traces[v.name]?.visible);
+  const label = (n: string) => labels[n] ?? n;
+  const color = (n: string) => traces[n]?.color ?? "#888";
+
+  const onCursor = (k: "a" | "b", v: number) => setCursors((c) => ({ ...c, [k]: v }));
+
+  const setTrace = (name: string, p: Partial<{ visible: boolean; color: string }>) => set({ traces: { ...traces, [name]: { ...traces[name], ...p } } });
+
+  let plots: React.ReactNode;
+  if (!visible.length) {
+    plots = <p className="muted pad">Select signals on the left to plot them.</p>;
+  } else if (r.complex) {
+    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: "dB", axis: 0 }));
+    const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0 }));
+    plots = (
+      <>
+        <Plot x={x} series={mag} xLog xUnit="Hz" yUnits={["dB"]} cursors={cursors} onCursor={onCursor} title="Magnitude" />
+        <Plot x={x} series={ph} xLog xUnit="Hz" yUnits={["°"]} cursors={cursors} onCursor={onCursor} title="Phase" />
+      </>
+    );
+  } else {
+    const toSeries = (v: (typeof visible)[number]): PlotSeries => ({
+      key: v.name,
+      label: label(v.name),
+      color: color(v.name),
+      values: v.re,
+      unit: unitOf(v),
+      axis: v.type === "current" ? 1 : 0,
+    });
+    const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : "V", "A"];
+    plots =
+      plotMode === "stack" ? (
+        visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} />)
+      ) : (
+        <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} />
+      );
+  }
+
+  const filtered = r.vectors.filter((v) => !filter || label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()));
+
+  return (
+    <div className="charts">
+      <aside className="trace-list" aria-label="Signals">
+        <input className="input small" placeholder="Filter signals" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <div className="trace-actions">
+          <button className="link" onClick={() => set({ traces: Object.fromEntries(Object.entries(traces).map(([k, t]) => [k, { ...t, visible: filtered.some((v) => v.name === k) || t.visible }])) })}>
+            All
+          </button>
+          <button className="link" onClick={() => set({ traces: Object.fromEntries(Object.entries(traces).map(([k, t]) => [k, { ...t, visible: false }])) })}>
+            None
+          </button>
+        </div>
+        <ul>
+          {filtered.map((v) => (
+            <li key={v.name} className="trace">
+              <label>
+                <input type="checkbox" checked={!!traces[v.name]?.visible} onChange={(e) => setTrace(v.name, { visible: e.target.checked })} />
+                <span className="trace-name" title={v.name}>
+                  {label(v.name)}
+                </span>
+              </label>
+              <input type="color" aria-label={`Color of ${label(v.name)}`} value={color(v.name)} onChange={(e) => setTrace(v.name, { color: e.target.value })} />
+            </li>
+          ))}
+        </ul>
+      </aside>
+      <div className="chart-main">
+        <div className="chart-toolbar">
+          {!r.complex && (
+            <div className="seg" role="group" aria-label="Plot layout">
+              <button className={plotMode === "overlay" ? "on" : ""} onClick={() => set({ plotMode: "overlay" })}>
+                Overlay
+              </button>
+              <button className={plotMode === "stack" ? "on" : ""} onClick={() => set({ plotMode: "stack" })}>
+                Stack
+              </button>
+            </div>
+          )}
+          <span className="muted small hint">Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset</span>
+          {(cursors.a != null || cursors.b != null) && (
+            <button className="btn small" onClick={() => setCursors({})}>
+              Clear cursors
+            </button>
+          )}
+          <button className="btn small" onClick={() => download(`${r.kind}-results.csv`, toCSV(r, labels), "text/csv")}>
+            Export CSV
+          </button>
+        </div>
+        <div className={`plots n${r.complex ? 2 : plotMode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
+        {(cursors.a != null || cursors.b != null) && visible.length > 0 && (
+          <div className="cursor-wrap">
+            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CursorTable({
+  r,
+  cursors,
+  visible,
+  label,
+  color,
+  derived,
+  xUnit,
+}: {
+  r: SimResult;
+  cursors: Cursors;
+  visible: string[];
+  label(n: string): string;
+  color(n: string): string;
+  derived: Map<string, { mag?: number[]; phase?: number[] }>;
+  xUnit: string;
+}) {
+  const x = r.x?.re ?? [];
+  const at = (vals: number[], c?: number) => (c == null ? undefined : interp(x, vals, c));
+  const f = (v: number | undefined, u: string) => (v == null || Number.isNaN(v) ? "—" : eng(v, u, 4));
+  const dx = cursors.a != null && cursors.b != null ? cursors.b - cursors.a : undefined;
+  const rows: { name: string; color: string; unit: string; vals: number[] }[] = [];
+  for (const n of visible) {
+    const v = r.vectors.find((q) => q.name === n)!;
+    if (r.complex) {
+      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: "dB", vals: derived.get(n)!.mag! });
+      rows.push({ name: `${label(n)} phase`, color: color(n), unit: "°", vals: derived.get(n)!.phase! });
+    } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
+  }
+  return (
+    <table className="cursor-table">
+      <thead>
+        <tr>
+          <th />
+          <th className="ca">A = {f(cursors.a, xUnit)}</th>
+          <th className="cb">B = {f(cursors.b, xUnit)}</th>
+          <th>
+            Δ = {f(dx, xUnit)}
+            {dx && xUnit === "s" ? ` (1/Δ = ${eng(1 / Math.abs(dx), "Hz", 4)})` : ""}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((row) => {
+          const a = at(row.vals, cursors.a);
+          const b = at(row.vals, cursors.b);
+          return (
+            <tr key={row.name}>
+              <td>
+                <span className="swatch" style={{ background: row.color }} /> {row.name}
+              </td>
+              <td className="num">{f(a, row.unit)}</td>
+              <td className="num">{f(b, row.unit)}</td>
+              <td className="num">{a != null && b != null ? f(b - a, row.unit) : "—"}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}

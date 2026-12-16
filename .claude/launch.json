@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "opencircuit", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev", "--port", "5179", "--strictPort"], "port": 5179 },
+    { "name": "opencircuit-prod", "runtimeExecutable": "pnpm", "runtimeArgs": ["preview", "--port", "5180", "--strictPort"], "port": 5180 }
+  ]
+}

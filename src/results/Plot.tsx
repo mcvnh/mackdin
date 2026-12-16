@@ -1,0 +1,175 @@
+import { useEffect, useRef } from "react";
+import uPlot from "uplot";
+import "uplot/dist/uPlot.min.css";
+import { eng } from "../model/units";
+
+export interface PlotSeries {
+  key: string;
+  label: string;
+  color: string;
+  values: number[];
+  unit: string;
+  axis: 0 | 1;
+}
+
+export interface Cursors {
+  a?: number;
+  b?: number;
+}
+
+interface Props {
+  x: number[];
+  series: PlotSeries[];
+  xLog: boolean;
+  xUnit: string;
+  yUnits: [string, string?];
+  cursors: Cursors;
+  onCursor(which: "a" | "b", x: number): void;
+  sync?: string;
+  title?: string;
+}
+
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+
+export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title }: Props) {
+  const el = useRef<HTMLDivElement>(null);
+  const plot = useRef<uPlot | null>(null);
+  const cur = useRef(cursors);
+  const onCur = useRef(onCursor);
+  cur.current = cursors;
+  onCur.current = onCursor;
+
+  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title]);
+
+  useEffect(() => {
+    const host = el.current!;
+    const grid = css("--plot-grid");
+    const text = css("--muted");
+    const axisBase = { stroke: text, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 }, font: "11px Inter, system-ui, sans-serif", space: 24 };
+    const twoAxes = series.some((s) => s.axis === 1) && series.some((s) => s.axis === 0);
+    const onlyRight = series.length > 0 && series.every((s) => s.axis === 1);
+    const opts: uPlot.Options = {
+      width: host.clientWidth || 400,
+      height: host.clientHeight || 200,
+      title,
+      legend: { show: true, live: true },
+      cursor: { sync: { key: sync }, drag: { x: true, y: false, setScale: true }, points: { size: 6 } },
+      scales: { x: { time: false, distr: xLog ? 3 : 1 }, V: { auto: true }, A: { auto: true } },
+      axes: [
+        {
+          ...axisBase,
+          space: 60,
+          // on log axes only label decades (1, 10, 100...) to avoid clutter
+          values: (_u, vals) => vals.map((v) => (v == null || (xLog && Math.abs(Math.log10(Math.abs(v)) % 1) > 1e-6) ? "" : eng(v, xUnit, 3))),
+          size: 30,
+        },
+        {
+          ...axisBase,
+          scale: onlyRight ? "A" : "V",
+          values: (_u, vals) => vals.map((v) => (v == null ? "" : eng(v, onlyRight ? (yUnits[1] ?? "") : yUnits[0], 3))),
+          size: 62,
+        },
+        ...(twoAxes
+          ? [
+              {
+                ...axisBase,
+                scale: "A",
+                side: 1 as const,
+                grid: { show: false },
+                values: (_u: uPlot, vals: number[]) => vals.map((v) => (v == null ? "" : eng(v, yUnits[1] ?? "", 3))),
+                size: 62,
+              },
+            ]
+          : []),
+      ],
+      series: [
+        { label: xUnit === "s" ? "time" : xUnit === "Hz" ? "freq" : "sweep", value: (_u, v) => (v == null ? "—" : eng(v, xUnit, 4)) },
+        ...series.map((s) => ({
+          label: s.label,
+          stroke: s.color,
+          width: 1.75,
+          scale: s.axis === 1 ? "A" : "V",
+          value: (_u: uPlot, v: number | null) => (v == null ? "—" : eng(v, s.unit, 4)),
+          points: { show: false },
+        })),
+      ],
+      hooks: {
+        draw: [
+          (u) => {
+            const ctx = u.ctx;
+            const { top, height } = u.bbox;
+            for (const [k, colr] of [
+              ["a", "#f59e0b"],
+              ["b", "#8b5cf6"],
+            ] as const) {
+              const v = cur.current[k];
+              if (v == null) continue;
+              const px = u.valToPos(v, "x", true);
+              if (px < u.bbox.left || px > u.bbox.left + u.bbox.width) continue;
+              ctx.save();
+              ctx.strokeStyle = colr;
+              ctx.lineWidth = 1.5 * devicePixelRatio;
+              ctx.setLineDash([5 * devicePixelRatio, 4 * devicePixelRatio]);
+              ctx.beginPath();
+              ctx.moveTo(px, top);
+              ctx.lineTo(px, top + height);
+              ctx.stroke();
+              ctx.fillStyle = colr;
+              ctx.font = `${11 * devicePixelRatio}px Inter, sans-serif`;
+              ctx.fillText(k.toUpperCase(), px + 4 * devicePixelRatio, top + 12 * devicePixelRatio);
+              ctx.restore();
+            }
+          },
+        ],
+      },
+    };
+    const data: uPlot.AlignedData = [x, ...series.map((s) => s.values)];
+    const u = new uPlot(opts, data, host);
+    plot.current = u;
+
+    let down: { x: number; y: number } | null = null;
+    const md = (e: MouseEvent) => (down = { x: e.clientX, y: e.clientY });
+    const click = (e: MouseEvent) => {
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 3) return;
+      const left = e.clientX - u.over.getBoundingClientRect().left;
+      if (left < 0 || left > u.over.clientWidth) return;
+      onCur.current(e.shiftKey || e.altKey ? "b" : "a", u.posToVal(left, "x"));
+    };
+    u.over.addEventListener("mousedown", md);
+    u.over.addEventListener("click", click);
+
+    // fit the chart (plus its title and legend) inside the host element
+    const fit = () => {
+      if (!host.clientWidth || !host.clientHeight) return;
+      const extra = (u.root.querySelector(".u-legend") as HTMLElement | null)?.offsetHeight ?? 0;
+      const titleH = (u.root.querySelector(".u-title") as HTMLElement | null)?.offsetHeight ?? 0;
+      u.setSize({ width: host.clientWidth - 16, height: Math.max(70, host.clientHeight - extra - titleH - 4) });
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(host);
+    return () => {
+      ro.disconnect();
+      u.destroy();
+      plot.current = null;
+    };
+    // structure changes rebuild the chart; data changes are applied below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [structure, sync]);
+
+  // push new data (same structure) without rebuilding the chart
+  const lastData = useRef<unknown[]>([]);
+  useEffect(() => {
+    const arr = [x, ...series.map((s) => s.values)];
+    const prev = lastData.current;
+    if (arr.length === prev.length && arr.every((a, i) => a === prev[i])) return;
+    lastData.current = arr;
+    plot.current?.setData(arr as uPlot.AlignedData, true);
+  });
+
+  useEffect(() => {
+    plot.current?.redraw(false);
+  }, [cursors.a, cursors.b]);
+
+  return <div ref={el} className="plot" />;
+}

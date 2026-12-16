@@ -1,0 +1,97 @@
+export const GRID = 10;
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export type Rot = 0 | 1 | 2 | 3;
+
+export interface PartInstance {
+  id: string;
+  type: string;
+  name: string;
+  x: number;
+  y: number;
+  rot: Rot;
+  mirror: boolean;
+  params: Record<string, string>;
+}
+
+export interface Wire {
+  id: string;
+  points: Pt[];
+}
+
+export type AnalysisKind = "op" | "dc" | "ac" | "tran";
+
+export interface AnalysisConfig {
+  kind: AnalysisKind;
+  tran: { step: string; stop: string; start: string };
+  ac: { sweep: "dec" | "oct" | "lin"; points: string; fstart: string; fstop: string };
+  dc: { source: string; start: string; stop: string; step: string };
+  extra: string;
+}
+
+export interface Circuit {
+  title: string;
+  parts: PartInstance[];
+  wires: Wire[];
+  analysis: AnalysisConfig;
+}
+
+export const defaultAnalysis = (): AnalysisConfig => ({
+  kind: "tran",
+  tran: { step: "10u", stop: "10m", start: "0" },
+  ac: { sweep: "dec", points: "20", fstart: "1", fstop: "1Meg" },
+  dc: { source: "", start: "0", stop: "5", step: "0.05" },
+  extra: "",
+});
+
+export const emptyCircuit = (): Circuit => ({
+  title: "Untitled circuit",
+  parts: [],
+  wires: [],
+  analysis: defaultAnalysis(),
+});
+
+let counter = 0;
+export const uid = (p = "id") =>
+  `${p}_${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export const snap = (v: number) => Math.round(v / GRID) * GRID;
+export const key = (p: Pt) => `${p.x},${p.y}`;
+export const eq = (a: Pt, b: Pt) => a.x === b.x && a.y === b.y;
+
+/** Transform a local symbol point into world coords: mirror (x), then rotate clockwise in 90° steps, then translate. */
+export function toWorld(p: Pt, part: Pick<PartInstance, "x" | "y" | "rot" | "mirror">): Pt {
+  let x = part.mirror ? -p.x : p.x;
+  let y = p.y;
+  for (let i = 0; i < part.rot; i++) [x, y] = [-y, x];
+  return { x: x + part.x + 0, y: y + part.y + 0 };
+}
+
+/** True if point p lies on the axis-aligned segment a-b (endpoints included). */
+export function onSegment(p: Pt, a: Pt, b: Pt): boolean {
+  if (a.x === b.x) return p.x === a.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
+  if (a.y === b.y) return p.y === a.y && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x);
+  return false;
+}
+
+/** Remove duplicate consecutive points and collinear middle points. */
+export function simplify(pts: Pt[]): Pt[] {
+  const out: Pt[] = [];
+  for (const p of pts) {
+    if (out.length && eq(out[out.length - 1], p)) continue;
+    if (out.length >= 2) {
+      const a = out[out.length - 2];
+      const b = out[out.length - 1];
+      if ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y)) {
+        out[out.length - 1] = p;
+        continue;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
