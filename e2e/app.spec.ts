@@ -433,3 +433,12 @@ test("header links to the source code on GitHub in a new tab", async ({ page }) 
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", /noopener/);
 });
+
+test("Request feature opens a prefilled GitHub issue in a new tab", async ({ page }) => {
+  const link = page.getByRole("link", { name: /Request a feature/ });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const url = new URL((await link.getAttribute("href"))!);
+  expect(url.origin + url.pathname).toBe("https://github.com/mcvnh/open-circuits/issues/new");
+  expect(url.searchParams.get("labels")).toBe("enhancement");
+  expect(url.searchParams.get("title")).toBe("Feature request: ");
+});

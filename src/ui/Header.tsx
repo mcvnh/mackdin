@@ -10,6 +10,10 @@ import { Icon, type IconName } from "./Icon";
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
 const REPO_URL = "https://github.com/mcvnh/open-circuits";
+// New GitHub issue, prefilled as a feature request (the "enhancement" label exists in every new repo).
+const FEATURE_URL =
+  `${REPO_URL}/issues/new?labels=enhancement&title=${encodeURIComponent("Feature request: ")}` +
+  `&body=${encodeURIComponent("**What would you like OpenCircuits to do?**\n\n\n**Why would it help?** (what you're building, what's missing today)\n\n")}`;
 
 export function Header() {
   const st = useStore();
@@ -94,6 +98,17 @@ export function Header() {
           </button>
         </div>
         <div className="group right">
+          <a
+            className="tbtn labeled feature-req"
+            href={FEATURE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Request a feature on GitHub"
+            aria-label="Request a feature on GitHub (opens in a new tab)"
+          >
+            <Icon name="idea" />
+            <span className="tlabel">Request feature</span>
+          </a>
           <button className="tbtn labeled" onClick={share} title="Copy a link containing this circuit">
             <Icon name="share" />
             <span className="tlabel">Share</span>
