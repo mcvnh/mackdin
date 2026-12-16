@@ -183,6 +183,11 @@ function PartInspector({ partId }: { partId: string }) {
           {field(q)}
         </div>
       ))}
+      {part.type === "fuse" && part.params.state === "blown" && (
+        <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
+          Replace fuse
+        </button>
+      )}
       {part.type === "switch" && (
         <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
           Toggle switch

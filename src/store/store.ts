@@ -359,6 +359,7 @@ export const useStore = create<Store>()((set, get) => ({
     get().commit((d) => {
       const p = d.parts.find((x) => x.id === partId);
       if (p && p.type === "switch") p.params.state = p.params.state === "closed" ? "open" : "closed";
+      if (p && p.type === "fuse") p.params.state = "intact";
     });
   },
   showToast(msg) {

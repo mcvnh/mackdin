@@ -81,3 +81,24 @@ describe("ngspice engine", () => {
     }
   });
 });
+
+describe("lamps and fuse example", () => {
+  it("draws 0.83 A with the switch open and 1.25 A with it closed", async () => {
+    const { fusesToBlow } = await import("../src/model/fuse");
+    const c = EXAMPLES.find((e) => e.id === "lamps-fuse")!.build();
+    const fuseCurrent = async () => {
+      const nl = generateNetlist(c, { analysis: "op", saveCurrents: true });
+      const r = await runNetlist(nl.text);
+      const id = c.parts.find((p) => p.type === "fuse")!.id;
+      const i = r.vectors.find((v) => v.name === nl.currents.get(id))!.re[0];
+      return { i: Math.abs(i), blow: fusesToBlow(c.parts, { [id]: i }) };
+    };
+    const open = await fuseCurrent();
+    expect(open.i).toBeCloseTo(10 / 12, 2);
+    expect(open.blow).toEqual([]);
+    c.parts.find((p) => p.type === "switch")!.params.state = "closed";
+    const closed = await fuseCurrent();
+    expect(closed.i).toBeCloseTo(15 / 12, 2);
+    expect(closed.blow.length).toBe(1);
+  });
+});

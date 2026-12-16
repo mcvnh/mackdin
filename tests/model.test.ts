@@ -105,3 +105,18 @@ describe("netlist", () => {
     expect(nl.warnings).toEqual([]);
   });
 });
+
+describe("lamp and fuse", () => {
+  it("lamp resistance is V²/P", async () => {
+    const { lampResistance } = await import("../src/parts/library");
+    expect(lampResistance({ V: "12", P: "5" })).toBeCloseTo(28.8);
+  });
+  it("blows only intact fuses above their rating", async () => {
+    const { fusesToBlow } = await import("../src/model/fuse");
+    const b = new CircuitBuilder("f");
+    const a = b.add("fuse", 0, 0, { params: { rating: "1" } });
+    const c = b.add("fuse", 0, 100, { params: { rating: "500m" } });
+    const d = b.add("fuse", 0, 200, { params: { rating: "1", state: "blown" } });
+    expect(fusesToBlow(b.c.parts, { [a]: -0.9, [c]: -0.6, [d]: 5 }).map((x) => x.id)).toEqual([c]);
+  });
+});

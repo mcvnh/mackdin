@@ -5,9 +5,9 @@ A free circuit simulator that runs entirely in the browser: a schematic editor, 
 ## Features
 
 - **Schematic editor**: drag parts from the library (or press `/` to search), drag from a pin to draw an auto-routed wire, rotate (`R`), mirror (`M`), multi-select, copy/paste, undo/redo. Wires re-route when you move parts. Press `?` for every shortcut.
-- **35 parts**: passives, transformer, switch and potentiometer, DC/sine/pulse/PWL sources, diodes, Zener, Schottky, LEDs, BJTs and MOSFETs with real vendor models, ideal and rail-limited op-amps, controlled sources, logic gates, probes and net labels. Every part has a detail page (`#/parts/<type>`).
+- **37 parts**: passives, transformer, switch and potentiometer, lamp and fuse, DC/sine/pulse/PWL sources, diodes, Zener, Schottky, LEDs, BJTs and MOSFETs with real vendor models, ideal and rail-limited op-amps, controlled sources, logic gates, probes and net labels. Every part has a detail page (`#/parts/<type>`).
 - **Real SPICE**: DC operating point, DC sweep, AC (Bode magnitude and phase) and transient from the panel; anything else ngspice supports (noise, distortion, `.four`, `.meas`, your own `.model`s) from the netlist editor.
-- **Live simulation**: on every edit, node voltages appear on the schematic, wires are coloured by voltage, LEDs glow, and plots refresh. Double-click a switch or drag a potentiometer's slider and watch the circuit respond.
+- **Live simulation**: on every edit, node voltages appear on the schematic, wires are coloured by voltage, LEDs and lamps glow, fuses blow when overloaded, and plots refresh. Double-click a switch (or a blown fuse to replace it) or drag a potentiometer's slider and watch the circuit respond.
 - **Results**: overlay or stacked plots, two cursors (click / Shift+click) with a readout table, zoom by dragging, per-signal colours, CSV export.
 - **Netlist editor**: view the generated netlist or write your own, with SPICE highlighting and autocomplete.
 - **Save and share**: autosaves locally; download/open `.json` files; **Share** puts the whole circuit in the link (compressed into the URL fragment, never sent to a server).

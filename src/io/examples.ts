@@ -148,6 +148,24 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "lamps-fuse",
+    title: "Lamps and a fuse",
+    blurb: "Two 12 V, 5 W lamps draw 0.83 A through a 1 A fuse. Close the switch to add a third lamp and the fuse blows. Double-click the fuse to replace it.",
+    build() {
+      const b = new CircuitBuilder("Lamps and a fuse");
+      const v = b.add("vdc", 100, 200, { params: { V: "12" } });
+      const f = b.add("fuse", 170, 140, { params: { rating: "1" } });
+      const l1 = b.add("lamp", 260, 200, { rot: 1 });
+      const l2 = b.add("lamp", 340, 200, { rot: 1 });
+      const s = b.add("switch", 420, 140);
+      const l3 = b.add("lamp", 500, 200, { rot: 1 });
+      const gs = [100, 260, 340, 500].map((x) => b.add("ground", x, 260));
+      b.wire([v, 0], [f, 0]).wire([f, 1], [l1, 0]).wire([l1, 0], [l2, 0]).wire([l2, 0], [s, 0]).wire([s, 1], [l3, 0]);
+      b.wire([v, 1], [gs[0], 0]).wire([l1, 1], [gs[1], 0]).wire([l2, 1], [gs[2], 0]).wire([l3, 1], [gs[3], 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
     id: "opamp-inverting",
     title: "Inverting amplifier",
     blurb: "An ideal op-amp with gain −Rf/Rin = −10. The 0.2 V input becomes a 2 V inverted output.",

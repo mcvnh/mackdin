@@ -189,6 +189,61 @@ const transformer: PartDef = {
   },
 };
 
+const lamp: PartDef = {
+  type: "lamp",
+  title: "Lamp",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["bulb", "light", "incandescent", "indicator"],
+  description:
+    "Incandescent lamp, modelled as its hot resistance R = V²/P from the rated voltage and power. In live simulation it glows in proportion to the power it dissipates (full brightness at rated power).",
+  pins: H2,
+  box: { x: -30, y: -12, w: 60, h: 24 },
+  symbol: { paths: ["M-30 0H-12 M12 0H30", "M-8.5 -8.5L8.5 8.5 M8.5 -8.5L-8.5 8.5"], circles: [{ cx: 0, cy: 0, r: 12 }] },
+  params: [p("V", "Rated voltage", "12", "V"), p("P", "Rated power", "5", "W")],
+  summary: (v) => `${withUnit(v.V, "V")} ${withUnit(v.P, "W")}`,
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${lampResistance(i.params)}`],
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
+/** Hot resistance of a lamp, R = V²/P. */
+export function lampResistance(params: Record<string, string>): number {
+  const v = parseSpice(params.V) || 12;
+  const pw = parseSpice(params.P) || 5;
+  return (v * v) / pw;
+}
+
+const fuseSym = (blown: boolean): Symbol => ({
+  paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", blown ? "M-14 0H-5 L-2 -3 M14 0H5 L2 3" : "M-14 0H14"],
+});
+
+const fuse: PartDef = {
+  type: "fuse",
+  title: "Fuse",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["protection", "overcurrent", "breaker"],
+  description:
+    "Overcurrent protection. In live simulation the fuse blows (opens) when the DC operating-point current exceeds its rating. Double-click it, or use Replace fuse in the inspector, to put a new one in. It does not blow during a transient run.",
+  pins: H2,
+  box: { x: -30, y: -7, w: 60, h: 14 },
+  symbol: fuseSym(false),
+  params: [
+    p("rating", "Current rating", "1", "A"),
+    p("r", "Resistance", "10m", "Ω"),
+    p("state", "State", "intact", undefined, {
+      kind: "select",
+      options: [
+        { value: "intact", label: "Intact" },
+        { value: "blown", label: "Blown" },
+      ],
+    }),
+  ],
+  summary: (v) => (v.state === "blown" ? "blown" : withUnit(v.rating, "A")),
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${i.params.state === "blown" ? "1G" : sv(i.params.r, "Ω")}`],
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
 /* ----------------------------- sources ----------------------------- */
 
 const acPart = (ac?: string) => (ac?.trim() ? ` AC ${sv(ac, "V")}` : "");
@@ -722,6 +777,8 @@ export const PARTS: PartDef[] = [
   potentiometer,
   sw,
   transformer,
+  lamp,
+  fuse,
   vdc,
   vsin,
   vpulse,
@@ -766,6 +823,7 @@ export function getDef(type: string): PartDef {
 /** Symbol for an instance (switches change shape with state). */
 export function symbolFor(type: string, params: Record<string, string>): Symbol {
   if (type === "switch") return switchSym(params.state === "closed");
+  if (type === "fuse") return fuseSym(params.state === "blown");
   return getDef(type).symbol;
 }
 
@@ -800,6 +858,8 @@ const DESIGNATORS: Record<string, string> = {
   or: "U",
   xor: "U",
   switch: "S",
+  lamp: "LA",
+  fuse: "F",
   potentiometer: "RV",
   vprobe: "P",
   ammeter: "AM",

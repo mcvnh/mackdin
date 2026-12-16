@@ -2,6 +2,8 @@ import { useStore, PALETTE, type TraceStyle } from "../store/store";
 import { generateNetlist, type NetlistResult } from "../model/netlist";
 import { simulate, warm } from "./client";
 import type { SimResult } from "./engine";
+import { fusesToBlow } from "../model/fuse";
+import { eng } from "../model/units";
 
 let seq = 0;
 let liveSeq = 0;
@@ -145,6 +147,17 @@ export function initSimulation() {
     })
     .catch((e) => useStore.setState({ status: "error", simError: `Engine failed to load: ${(e as Error).message}` }));
   useStore.subscribe((s, prev) => {
+    // a fuse carrying more than its rating opens; the change re-runs the simulation
+    if (s.live && s.liveOp && s.liveOp !== prev.liveOp && !s.gestureBase) {
+      const blow = fusesToBlow(s.circuit.parts, s.liveOp.partI);
+      if (blow.length) {
+        const ids = new Set(blow.map((b) => b.id));
+        s.commit((d) => {
+          for (const p of d.parts) if (ids.has(p.id)) p.params.state = "blown";
+        });
+        s.showToast(blow.map((b) => `${b.name} blew: ${eng(b.current, "A")} > ${eng(b.rating, "A")} rating`).join(" · "));
+      }
+    }
     if (s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });

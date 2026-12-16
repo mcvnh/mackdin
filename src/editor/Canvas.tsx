@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { produce } from "immer";
 import { useStore, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
-import { getDef } from "../parts/library";
+import { getDef, lampResistance } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -267,7 +267,7 @@ export function Canvas() {
   const onDoubleClick = (e: React.MouseEvent) => {
     const st = useStore.getState();
     const part = hitPart(st.circuit, toWorldPt(e));
-    if (part?.type === "switch") st.toggleSwitch(part.id);
+    if (part?.type === "switch" || part?.type === "fuse") st.toggleSwitch(part.id);
     if (tool.kind === "wire") {
       setWireStart(null);
       setWirePreview(null);
@@ -377,7 +377,7 @@ export function Canvas() {
               key={p.id}
               part={p}
               selected={selP.has(p.id)}
-              ledI={p.type === "led" && live ? liveOp?.partI[p.id] : undefined}
+              glow={live ? glowOf(p, liveOp?.partI[p.id]) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
               dangling={nets.dangling}
@@ -458,17 +458,25 @@ function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: numbe
   );
 }
 
+/** Brightness (0..1+) of light-emitting parts from their live current. */
+function glowOf(p: PartInstance, i: number | undefined): { color: string; level: number } | undefined {
+  if (i === undefined) return undefined;
+  if (p.type === "led") return { color: (LED_COLORS[p.params.color] ?? LED_COLORS.red).color, level: i / (parseSpice(p.params.irated) || 0.02) };
+  if (p.type === "lamp") return { color: "#fbbf24", level: (i * i * lampResistance(p.params)) / (parseSpice(p.params.P) || 5) };
+  return undefined;
+}
+
 const PartView = memo(function PartView({
   part,
   selected,
-  ledI,
+  glow,
   probeColor,
   pinNets,
   dangling,
 }: {
   part: PartInstance;
   selected: boolean;
-  ledI?: number;
+  glow?: { color: string; level: number };
   probeColor?: string;
   pinNets?: string[];
   dangling?: Set<string>;
@@ -500,15 +508,8 @@ const PartView = memo(function PartView({
 
   return (
     <g className={`part${selected ? " selected" : ""}`} data-part={part.type}>
-      {ledI !== undefined && ledI > 1e-6 && (
-        <circle
-          cx={center.x}
-          cy={center.y}
-          r={16}
-          fill={(LED_COLORS[part.params.color] ?? LED_COLORS.red).color}
-          opacity={Math.min(0.85, 0.15 + (ledI / (parseSpice(part.params.irated) || 0.02)) * 0.7)}
-          className="led-glow"
-        />
+      {glow && glow.level > 0.005 && (
+        <circle cx={center.x} cy={center.y} r={16} fill={glow.color} opacity={Math.min(0.85, 0.15 + glow.level * 0.7)} className="led-glow" />
       )}
       {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={4} className="sel-box" />}
       <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>

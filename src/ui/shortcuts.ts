@@ -17,7 +17,7 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Editing", keys: "Ctrl A", what: "Select all" },
   { group: "Editing", keys: "Ctrl Z / Ctrl Shift Z / Ctrl Y", what: "Undo, redo" },
   { group: "Editing", keys: "Esc", what: "Cancel tool, clear selection" },
-  { group: "Editing", keys: "double-click switch", what: "Toggle a switch" },
+  { group: "Editing", keys: "double-click switch / fuse", what: "Toggle a switch, replace a blown fuse" },
   { group: "Quick place", keys: "G", what: "Ground" },
   { group: "Quick place", keys: "L", what: "Net label" },
   { group: "Quick place", keys: "P", what: "Voltage probe" },
