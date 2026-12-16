@@ -32,7 +32,7 @@ export function Header() {
           <rect width="32" height="32" rx="7" fill="var(--accent)" />
           <path d="M4 16h6l2-6 4 12 4-12 2 6h6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
         </svg>
-        <span>OpenCircuit</span>
+        <span>OpenCircuits</span>
       </div>
       <div className="title-box" title={unsaved ? "Unsaved changes" : "Circuit title"}>
         <span className="title-text">{circuit.title}</span>

@@ -182,7 +182,7 @@ export function LibraryModal() {
         <button
           className="btn"
           disabled={!list.length}
-          onClick={() => download(`opencircuit-library-${new Date().toISOString().slice(0, 10)}.json`, exportAll(), "application/json")}
+          onClick={() => download(`opencircuits-library-${new Date().toISOString().slice(0, 10)}.json`, exportAll(), "application/json")}
           title="Download every saved circuit as one file"
         >
           Export all

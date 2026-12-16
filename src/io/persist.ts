@@ -2,6 +2,8 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import { defaultAnalysis, type Circuit } from "../model/types";
 import { PART_MAP } from "../parts/library";
 
+// Storage keys and file-format ids keep the original "opencircuit" spelling on purpose: renaming them
+// would hide users' saved circuits and stop older exported files from importing.
 const AUTOSAVE_KEY = "opencircuit:autosave";
 export const FORMAT = "opencircuit/1";
 
@@ -13,7 +15,7 @@ interface FileV1 {
 /** Validate and normalize anything that claims to be a circuit. */
 export function parseCircuit(data: unknown): Circuit {
   const raw = (data as FileV1)?.format === FORMAT ? (data as FileV1).circuit : (data as Circuit);
-  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an OpenCircuit file.");
+  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an OpenCircuits file.");
   const parts = raw.parts.filter((p) => p && typeof p.type === "string" && PART_MAP[p.type]);
   return {
     title: String(raw.title ?? "Untitled circuit"),

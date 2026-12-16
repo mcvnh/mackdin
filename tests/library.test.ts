@@ -89,7 +89,7 @@ describe("circuit library (browser storage)", () => {
   it("rejects files that aren't circuits and survives corrupt storage", () => {
     const s = memory();
     expect(() => importText("not json", s)).toThrow(/JSON/);
-    expect(() => importText(JSON.stringify({ hello: 1 }), s)).toThrow(/OpenCircuit/);
+    expect(() => importText(JSON.stringify({ hello: 1 }), s)).toThrow(/OpenCircuits/);
     s.m.set(LIBRARY_KEY, "{broken");
     expect(listSaved(s)).toEqual([]);
     s.m.set(LIBRARY_KEY, JSON.stringify({ circuits: [{ id: "x", circuit: { nope: true } }, { id: "y", circuit: ex(0) }] }));

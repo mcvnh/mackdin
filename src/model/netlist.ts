@@ -135,7 +135,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   }
 
   const text = [
-    `* ${c.title || "OpenCircuit"}`,
+    `* ${c.title || "OpenCircuits"}`,
     ...[...includes].map((f) => `.include ${f}`),
     ...lines,
     ...models,

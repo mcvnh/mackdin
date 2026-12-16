@@ -1,4 +1,4 @@
-# OpenCircuit
+# OpenCircuits
 
 A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account to create. Simulations run on your own machine, and your circuits stay in your browser.
 
@@ -7,7 +7,7 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
 - **Keep** your work in *My circuits* in browser storage, export it all to a file, or share a circuit as a link.
 
-![OpenCircuit running the relay-controlled cooling fan example: live voltages and moving current dots on the schematic (4.24 A through the fan, 139 mA through the switch and relay coil), the motor at 3,436 rpm, and a transient plot of the start-up current surge as the fan spins up](docs/screenshot.png)
+![OpenCircuits running the relay-controlled cooling fan example: live voltages and moving current dots on the schematic (4.24 A through the fan, 139 mA through the switch and relay coil), the motor at 3,436 rpm, and a transient plot of the start-up current surge as the fan spins up](docs/screenshot.png)
 
 *The **Relay-controlled cooling fan** example. Closing S1 energises the relay. Its contact sends 4.2 A to the fan while the switch carries only the coil's 139 mA. The plot shows the start-up surge falling as the fan reaches speed.*
 
@@ -22,7 +22,7 @@ Open the app, pick **Examples → Relay-controlled cooling fan** and double-clic
 
 Requirements: Node 20+ and pnpm. The production build is a static site (see [Deploying](#deploying)).
 
-## Using OpenCircuit
+## Using OpenCircuits
 
 ### Drawing a circuit
 
@@ -84,7 +84,7 @@ Everything stays in your browser. Nothing is uploaded to a server.
 | --- | --- |
 | **Save** (`Ctrl S`) | Saves the open circuit to **My circuits** in the browser's local storage. The first save adds it, and later saves update that entry. A dot after the title means unsaved changes |
 | **Open** (`Ctrl O`) | Opens **My circuits**: every saved circuit with its size and when it was saved. Open, rename, duplicate, download or delete each one. **Save as copy** keeps a new version |
-| **Export all** | Downloads every saved circuit as one `opencircuit-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
+| **Export all** | Downloads every saved circuit as one `opencircuits-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
 | **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
 | Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
 | Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
@@ -199,4 +199,4 @@ npx wrangler deploy
 
 ## Licences
 
-OpenCircuit's own code is yours to license. It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).
+OpenCircuits's own code is yours to license. It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).

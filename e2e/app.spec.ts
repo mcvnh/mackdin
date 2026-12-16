@@ -407,7 +407,7 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
 
   // export all
   const [dl] = await Promise.all([page.waitForEvent("download"), lib.getByRole("button", { name: "Export all" }).click()]);
-  expect(dl.suggestedFilename()).toMatch(/^opencircuit-library-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(dl.suggestedFilename()).toMatch(/^opencircuits-library-\d{4}-\d{2}-\d{2}\.json$/);
   const exported = JSON.parse(await readFile((await dl.path())!, "utf8"));
   expect(exported.format).toBe("opencircuit-library/1");
   expect(exported.circuits.map((c: { title: string }) => c.title).sort()).toEqual(["Inverting amp ×10", "My RC filter", "My RC filter (copy)"]);

@@ -5,6 +5,7 @@
 import { uid, type Circuit } from "../model/types";
 import { FORMAT, parseCircuit } from "./persist";
 
+// Keep these ids as they are (see persist.ts): they identify stored data and exported files.
 export const LIBRARY_KEY = "opencircuit:library";
 export const LIBRARY_FORMAT = "opencircuit-library/1";
 
@@ -170,7 +171,7 @@ export function importText(text: string, store: Store = defaultStore()): SavedCi
   let incoming: SavedCircuit[];
   if (d?.format === LIBRARY_FORMAT && Array.isArray(d.circuits)) incoming = d.circuits.flatMap((e) => normalize(e));
   else if (d?.format === FORMAT || Array.isArray((d as { parts?: unknown }).parts)) incoming = normalize({ circuit: data });
-  else throw new Error("Not an OpenCircuit file.");
+  else throw new Error("Not an OpenCircuits file.");
   if (!incoming.length) throw new Error("No circuits found in the file.");
   const list = read(store);
   const ids = new Set(list.map((e) => e.id));
