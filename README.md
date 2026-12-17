@@ -7,9 +7,9 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
 - **Keep** your work in *My circuits* in browser storage, export it all to a file, or share a circuit as a link.
 
-![OpenCircuits running the relay-controlled cooling fan example: live voltages and moving current dots on the schematic (4.24 A through the fan, 139 mA through the switch and relay coil), the motor at 3,436 rpm, and a transient plot of the start-up current surge as the fan spins up](docs/screenshot.png)
+![OpenCircuits playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
 
-*The **Relay-controlled cooling fan** example. Closing S1 energises the relay. Its contact sends 4.2 A to the fan while the switch carries only the coil's 139 mA. The plot shows the start-up surge falling as the fan reaches speed.*
+*The **Windscreen wipers** example, played back on the schematic. A 1 s press of the washer button gives three wipes, then the blades park. At 2.2 s, shown here, the washer has stopped and the blade is on its second sweep. (Regenerate this picture with `node scripts/screenshot.mjs`.)*
 
 ## Quick start
 
@@ -18,7 +18,7 @@ pnpm install
 pnpm dev            # http://localhost:5173
 ```
 
-Open the app, pick **Examples → Relay-controlled cooling fan** and double-click switch **S1**. The relay pulls in and the fan spins up. Press `?` at any time for every keyboard shortcut.
+Open the app, pick **Examples → Relay-controlled cooling fan** and double-click switch **S1**. The relay pulls in and the fan spins up. Or open **Windscreen wipers**, run it and press **Play on schematic**. Press `?` at any time for every keyboard shortcut.
 
 Requirements: Node 20+ and pnpm. The production build is a static site (see [Deploying](#deploying)).
 
@@ -41,12 +41,12 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-62 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+65 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
-| Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor |
-| Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), 2-pole 4-way rotary switch with named positions |
+| Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
+| Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
 | Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
 | Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models |
@@ -79,6 +79,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Plots:** overlay or stacked. Drag to zoom, double-click to reset, and pick colours per signal.
 - **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
 - **AC runs:** magnitude and phase plots side by side.
+- **Play on schematic:** after a transient run, drag the time slider or press Play to watch the run on the schematic: values, glowing lamps, turning motors and current dots follow the moment shown, marked by a line on the plot.
 - **Export CSV:** downloads the full data of any run.
 - **Image:** downloads the schematic as PNG or SVG, with its live values.
 
@@ -102,7 +103,7 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 
 There are 20 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
-- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (room breakers, two-way switching, appliances).
+- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances and an earth fault to try).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
 - **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.
@@ -199,8 +200,9 @@ npx wrangler deploy
 
 ## Limitations
 
-- About 60 built-in parts. There is no community part library or custom component editor yet.
-- Fuses blow based on the live operating point, not during transient runs.
+- About 65 built-in parts. There is no community part library or custom component editor yet.
+- Fuses blow based on the live operating point, not during transient runs. (Circuit breakers and RCDs trip in both.)
+- A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Saved circuits live in one browser. There are no accounts or cloud sync, so use Export all and Import to move them.
 
 ## Licences
