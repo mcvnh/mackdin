@@ -41,7 +41,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-65 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+67 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
@@ -54,7 +54,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 | ICs | 555 timer, 78xx and LM317 regulators |
 | Logic | NOT, AND, NAND, OR, NOR, XOR, XNOR, Schmitt-trigger inverter, D flip-flop, 4017 decade counter |
 | Controlled sources | VCVS, VCCS, CCVS, CCCS |
-| Probes & wiring | Ground, net label, voltage probe, ammeter |
+| Probes & wiring | Ground, net label, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), wattmeter (real power and power factor) |
 
 ### Simulating
 
@@ -79,6 +79,8 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Plots:** overlay or stacked. Drag to zoom, double-click to reset, and pick colours per signal.
 - **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
 - **AC runs:** magnitude and phase plots side by side.
+- **Meters:** voltmeters, ammeters and wattmeters show their reading beside them. After a transient run they measure over the last whole cycles of the AC sources, like a true-RMS meter; hover for peak, frequency, distortion (THD), and apparent and reactive power. During playback they read the moment shown.
+- **Spectrum:** after a transient run, plots each signal's amplitude against frequency, to see harmonics.
 - **Play on schematic:** after a transient run, drag the time slider or press Play to watch the run on the schematic: values, glowing lamps, turning motors and current dots follow the moment shown, marked by a line on the plot.
 - **Export CSV:** downloads the full data of any run.
 - **Image:** downloads the schematic as PNG or SVG, with its live values.
@@ -103,7 +105,7 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 
 There are 20 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
-- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances and an earth fault to try).
+- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
 - **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.
@@ -200,7 +202,7 @@ npx wrangler deploy
 
 ## Limitations
 
-- About 65 built-in parts. There is no community part library or custom component editor yet.
+- About 67 built-in parts. There is no community part library or custom component editor yet.
 - Fuses blow based on the live operating point, not during transient runs. (Circuit breakers and RCDs trip in both.)
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Saved circuits live in one browser. There are no accounts or cloud sync, so use Export all and Import to move them.
