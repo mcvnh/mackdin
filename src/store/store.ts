@@ -71,7 +71,8 @@ interface State {
   netlistMode: "schematic" | "custom";
   customNetlist: string;
   traces: Record<string, TraceStyle>;
-  plotMode: "overlay" | "stack";
+  /** spectrum: amplitude against frequency (transient runs only) */
+  plotMode: "overlay" | "stack" | "spectrum";
   bottomTab: "plot" | "netlist" | "log";
   bottomOpen: boolean;
   bottomH: number;

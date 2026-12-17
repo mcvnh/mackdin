@@ -8,6 +8,7 @@ import { NetlistEditor } from "../netlist/NetlistEditor";
 import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
+import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
 
 export function BottomPanel() {
   const tab = useStore((s) => s.bottomTab);
@@ -264,6 +265,17 @@ function Charts({ r }: { r: SimResult }) {
   const xi = xInfo(r);
   const x = r.x?.re ?? [];
 
+  // the spectrum view is for transient runs; other runs show the overlay instead
+  const mode = plotMode === "spectrum" && r.kind !== "tran" ? "overlay" : plotMode;
+  const span = useMemo(() => (r.kind === "tran" && x.length > 1 ? spectrumSpan(x, acPeriod(circuit)) : null), [r, x, circuit]);
+  const visibleNames = r.vectors.filter((v) => traces[v.name]?.visible).map((v) => v.name).join("\n");
+  const spectra = useMemo(() => {
+    if (mode !== "spectrum" || !span) return null;
+    const out = new Map<string, { f: number[]; amp: number[] }>();
+    for (const v of r.vectors) if (visibleNames.split("\n").includes(v.name)) out.set(v.name, spectrum(x, v.re, span));
+    return out;
+  }, [mode, span, r, x, visibleNames]);
+
   const derived = useMemo(() => {
     const m = new Map<string, { mag?: number[]; phase?: number[] }>();
     if (r.complex) for (const v of r.vectors) m.set(v.name, { mag: magDb(v), phase: phaseDeg(v) });
@@ -308,12 +320,31 @@ function Charts({ r }: { r: SimResult }) {
     // the left axis carries everything but currents; label it with their unit when they share one
     const left = [...new Set(visible.filter((v) => v.type !== "current").map(unitOf))];
     const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : left.length === 1 ? left[0] : left.length ? "" : "V", "A"];
-    plots =
-      plotMode === "stack" ? (
-        visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />)
-      ) : (
-        <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />
+    const first = spectra?.values().next().value;
+    if (spectra && first && span) {
+      // show up to the 40th harmonic of the AC sources (zoom out by double-clicking for the rest)
+      const T = acPeriod(circuit);
+      const fmax = T && span.periodic ? 40 / T : first.f[first.f.length - 1];
+      const n = Math.max(2, first.f.findIndex((f) => f > fmax));
+      const fx = first.f.slice(0, n);
+      plots = (
+        <Plot
+          x={fx}
+          series={visible.map((v) => ({ ...toSeries(v), values: spectra.get(v.name)!.amp.slice(0, n) }))}
+          xLog={false}
+          xUnit="Hz"
+          yUnits={units}
+          cursors={{}}
+          onCursor={() => {}}
+          sync="spectrum"
+          title={`Amplitude spectrum, ${eng(span.t0, "s")} to ${eng(span.t1, "s")}${span.periodic ? "" : " (Hann window)"}`}
+        />
       );
+    } else if (mode === "stack") {
+      plots = visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
+    } else {
+      plots = <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
+    }
   }
 
   // helper vectors that parts create internally are listed only when you search for them
@@ -354,15 +385,20 @@ function Charts({ r }: { r: SimResult }) {
         <div className="chart-toolbar">
           {!r.complex && (
             <div className="seg" role="group" aria-label="Plot layout">
-              <button className={plotMode === "overlay" ? "on" : ""} onClick={() => set({ plotMode: "overlay" })}>
+              <button className={mode === "overlay" ? "on" : ""} onClick={() => set({ plotMode: "overlay" })}>
                 Overlay
               </button>
-              <button className={plotMode === "stack" ? "on" : ""} onClick={() => set({ plotMode: "stack" })}>
+              <button className={mode === "stack" ? "on" : ""} onClick={() => set({ plotMode: "stack" })}>
                 Stack
               </button>
+              {r.kind === "tran" && (
+                <button className={mode === "spectrum" ? "on" : ""} onClick={() => set({ plotMode: "spectrum" })} title="Amplitude against frequency: harmonics and distortion">
+                  Spectrum
+                </button>
+              )}
             </div>
           )}
-          <span className="muted small hint">Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset</span>
+          <span className="muted small hint">{mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
           {(cursors.a != null || cursors.b != null) && (
             <button className="btn small" onClick={() => setCursors({})}>
               Clear cursors
@@ -373,8 +409,8 @@ function Charts({ r }: { r: SimResult }) {
           </button>
         </div>
         {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
-        <div className={`plots n${r.complex ? 2 : plotMode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
-        {(cursors.a != null || cursors.b != null) && visible.length > 0 && (
+        <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
+        {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
           <div className="cursor-wrap">
             <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} />
           </div>
