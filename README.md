@@ -121,7 +121,7 @@ To keep the site free to run, an account keeps:
 
 When a save goes over a limit, OpenCircuits offers to save it to Google Drive or this browser instead. Boards saved before these limits stay in the account and can still be opened, renamed and deleted.
 
-What is stored is described in [docs/privacy.md](docs/privacy.md).
+What is stored is described in the [privacy policy](public/privacy.html), served at `/privacy` next to the [terms of service](public/terms.html) at `/terms`.
 
 #### Google Drive
 

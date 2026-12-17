@@ -65,7 +65,7 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
 
    The Google Drive tab appears in *My circuits* once `GOOGLE_CLIENT_ID` is set. A deployment that offers only GitHub sign-in can still offer Drive: set `GOOGLE_CLIENT_ID` alone (without the secret, Google sign-in stays off). On static hosting without the Worker, build with `VITE_GOOGLE_CLIENT_ID` instead.
 
-8. **Publish a privacy notice.** `docs/privacy.md` is a starting point that describes what this code stores. Review it, add who runs the site and how to contact them, and check what your local law requires.
+8. **Publish a privacy policy and terms.** `public/privacy.html` and `public/terms.html` are served at `/privacy` and `/terms`, and the Sign in window links to them. Change who runs the site, its address and the contact in both, and check what your local law requires. Google's OAuth consent screen asks for these two addresses (`https://YOUR-SITE/privacy` and `https://YOUR-SITE/terms`).
 
 Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
 

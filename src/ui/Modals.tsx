@@ -7,7 +7,7 @@ import { generateNetlist } from "../model/netlist";
 import { CircuitBuilder } from "../io/examples";
 import { LibraryModal } from "./LibraryModal";
 import { ExamplesModal } from "./ExamplesModal";
-import { AccountModal } from "./AccountModal";
+import { AccountModal, PRIVACY_URL, TERMS_URL } from "./AccountModal";
 import { MakeComponentModal } from "./ComponentDialog";
 import { ShareModal } from "./ShareModal";
 import { ImportSpiceModal } from "./SpiceImport";
@@ -82,6 +82,15 @@ function ShortcutsModal() {
           </section>
         ))}
       </div>
+      <p className="muted small legal-links">
+        <a href={TERMS_URL} target="_blank" rel="noopener">
+          Terms of Service
+        </a>{" "}
+        ·{" "}
+        <a href={PRIVACY_URL} target="_blank" rel="noopener">
+          Privacy Policy
+        </a>
+      </p>
     </Modal>
   );
 }

@@ -4,7 +4,8 @@ import { askConfirm } from "./ConfirmDialog";
 import { deleteAccount, devSignIn, signInWith, signOut, useAuth } from "../io/auth";
 import { Modal } from "./Modals";
 
-export const PRIVACY_URL = "https://github.com/mcvnh/open-circuits/blob/main/docs/privacy.md";
+export const PRIVACY_URL = "/privacy";
+export const TERMS_URL = "/terms";
 
 const PROVIDER_LABEL: Record<string, string> = { google: "Google", github: "GitHub" };
 
@@ -57,10 +58,15 @@ export function AccountModal() {
           </form>
         )}
         <p className="muted small">
-          Signing in stores your name, email address and the circuits you save to your account. You can delete your account and everything in it at any time.{" "}
-          <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer">
-            Privacy
+          Signing in stores your name, email address and the circuits you save to your account. You can delete your account and everything in it at any time. By signing in you agree to the{" "}
+          <a href={TERMS_URL} target="_blank" rel="noopener">
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a href={PRIVACY_URL} target="_blank" rel="noopener">
+            Privacy Policy
           </a>
+          .
         </p>
       </Modal>
     );

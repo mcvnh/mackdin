@@ -2687,3 +2687,8 @@ label.inline {
   padding-left: 18px;
   line-height: 1.5;
 }
+
+.legal-links {
+  margin: 16px 0 0;
+  text-align: center;
+}
