@@ -19,6 +19,7 @@
     {
       "binding": "DB",
       "database_name": "opencircuits",
+      "database_id": "17aacbb4-71d5-4885-95d4-5918b72ce707",
       // add "database_id" from `npx wrangler d1 create opencircuits` (docs/accounts.md). Without one,
       // `wrangler deploy` tries to create the database itself.
       "migrations_dir": "migrations"
@@ -30,6 +31,6 @@
   ],
   "vars": {
     // set this to the site's public address (docs/accounts.md)
-    "BETTER_AUTH_URL": "https://open-circuits.example.workers.dev"
+    "BETTER_AUTH_URL": "https://circuits.macanh.com"
   }
 }
