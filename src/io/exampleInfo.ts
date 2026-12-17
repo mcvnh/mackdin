@@ -126,6 +126,23 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Raise the blade drag torque (a dry screen) and watch the motor current climb.",
     ],
   },
+  "house-wiring": {
+    group: "Switching and loads",
+    details: [
+      "Power arrives from the mains supply between live (L) and neutral (N); the neutral is tied to earth at the supply, shown here as ground. Every load sits between a live feed and N, so they are all in parallel and each gets the full 220 V.",
+      "The consumer unit has a main switch, a 40 A main breaker and an ammeter on the incoming live. A busbar then feeds one breaker per room: 10 A for the living room and bedroom, 16 A for the kitchen, where the heavy appliances are. Switches and breakers are always in the live wire, so a switched-off light has no voltage on it.",
+      "Each appliance is modelled as the resistance that draws its rated power: R = V² / P, so a 2 kW kettle is 24.2 Ω and takes 9.1 A. Lamps glow in proportion to their power.",
+      "The bedroom ceiling light uses two-way switching: two changeover switches joined by two wires (strappers). Flipping either switch changes the light, so it can be turned on at the door and off from the bed.",
+      "Live simulation treats the mains as its RMS value, which gives the same power and the currents a meter would read. Breakers are modelled as fuses: one trips when its current goes over the rating. Double-click it to reset it.",
+    ],
+    tryIt: [
+      "Double-click S4_DOOR or S5_BED: each one toggles the bedroom light.",
+      "In the kitchen, switch on the kettle and the microwave (15.7 A with the light and fridge), then the toaster: at nearly 20 A, CB_KITCHEN trips. Switch the toaster off and double-click the breaker to reset it.",
+      "Switch on the bedroom heater and watch the main current (IMAIN) jump by 6.8 A.",
+      "Switch to a transient analysis from 0 to 60 ms: the live plot shows the 311 V peak sine wave behind the 220 V RMS rating, and IMAIN its current.",
+      "Set MAINS to 110 V 60 Hz: the lamps glow at a quarter of their power, because they are rated for 220 V.",
+    ],
+  },
   "night-light": {
     group: "Sensors",
     details: [

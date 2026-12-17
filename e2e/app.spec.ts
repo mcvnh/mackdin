@@ -567,7 +567,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(19);
+  await expect(options).toHaveCount(20);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();

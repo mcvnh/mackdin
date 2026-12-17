@@ -923,6 +923,40 @@ const vsin: PartDef = {
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
 };
 
+/** Peak voltage of a mains supply from its RMS rating. */
+export const mainsPeak = (params: Record<string, string>) => (parseSpice(params.V ?? "") || 220) * Math.SQRT2;
+
+const mains: PartDef = {
+  type: "mains",
+  title: "Mains supply (AC)",
+  category: "Sources",
+  prefix: "V",
+  keywords: ["ac", "mains", "grid", "outlet", "220", "230", "110", "household", "live", "neutral"],
+  description:
+    "The household supply between live (L) and neutral (N). A transient run gives the real sine wave (peak = √2 × RMS, so 311 V for 220 V). Live simulation and DC analysis use its RMS value as a steady voltage instead: for lamps, heaters and other resistive loads that gives the same power and the RMS currents a meter would read, so lamps glow and fuses blow as they would on the mains.",
+  pins: [
+    { name: "L", x: 0, y: -30 },
+    { name: "N", x: 0, y: 30 },
+  ],
+  box: SRC_BOX,
+  symbol: {
+    paths: [SRC_LEADS, "M-8 0 C-5 -10 -3 -10 0 0 C3 10 5 10 8 0"],
+    circles: [{ cx: 0, cy: 0, r: 14 }],
+    texts: [
+      { x: 5, y: -19, t: "L", size: 7 },
+      { x: 5, y: 26, t: "N", size: 7 },
+    ],
+  },
+  params: [p("V", "Voltage (RMS)", "220", "V"), p("freq", "Frequency", "50", "Hz")],
+  summary: (v) => `${withUnit(v.V, "V")} ${withUnit(v.freq, "Hz")}`,
+  spice: (i, n, c) => {
+    const name = c.name("V");
+    if (c.analysis !== "tran") return [`${name} ${n[0]} ${n[1]} DC ${sv(i.params.V, "V")}`];
+    return [`${name} ${n[0]} ${n[1]} DC 0 SIN(0 ${mainsPeak(i.params).toFixed(3)} ${sv(i.params.freq, "Hz")})`];
+  },
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+};
+
 const vpulse: PartDef = {
   type: "vpulse",
   title: "Pulse voltage source",
@@ -1841,6 +1875,7 @@ export const PARTS: PartDef[] = [
   vdc,
   battery,
   vsin,
+  mains,
   vpulse,
   vpwl,
   idc,

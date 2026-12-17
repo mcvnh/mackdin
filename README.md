@@ -41,13 +41,13 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-61 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+62 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
 | Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor |
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), 2-pole 4-way rotary switch with named positions |
-| Sources | DC, sine, pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
+| Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
 | Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
@@ -100,9 +100,9 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 
 ### Examples
 
-There are 19 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 20 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
-- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash.
+- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (room breakers, two-way switching, appliances).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
 - **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.

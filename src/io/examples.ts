@@ -351,6 +351,85 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "house-wiring",
+    title: "House wiring: living room, bedroom and kitchen on 220 V",
+    blurb:
+      "A small home on 220 V mains: a main switch and breaker, one breaker per room, ceiling lights, a two-way bedroom light and plugged-in appliances. Double-click switches to turn things on; switch on everything in the kitchen and its 16 A breaker trips.",
+    build() {
+      const b = new CircuitBuilder("House wiring (220 V)");
+      const lab = (ref: PinRef, net: string, rot: Rot = 0) => {
+        const at = b.pin(ref);
+        b.add("label", at.x, at.y, { rot, params: { net } });
+      };
+      /** an appliance rated `watts` on 220 V, as the resistance that draws that power */
+      const appliance = (watts: number) => ({ R: `${+(48400 / watts).toPrecision(3)}`, prated: `${Math.round(watts * 1.1)}` });
+
+      // supply and consumer unit: mains → main switch → main breaker → meter → busbar
+      const mains = b.add("mains", 80, 200, { name: "MAINS", params: { V: "220", freq: "50" } });
+      const main = b.add("switch", 150, 170, { name: "MAIN", params: { state: "closed" } });
+      const f0 = b.add("fuse", 240, 170, { name: "MAIN_CB", params: { rating: "40" } });
+      const am = b.add("ammeter", 330, 170, { name: "IMAIN" });
+      b.wire([mains, 0], [main, 0]).wire([main, 1], [f0, 0]).wire([f0, 1], [am, 0]);
+      const n0 = b.pin([mains, 1]);
+      b.wire([mains, 1], [b.add("ground", n0.x, n0.y + 30), 0]);
+      lab([mains, 1], "N", 2);
+
+      type Load = { name: string; sw: string; kind: "lamp" | "appliance"; watts: number; on: boolean };
+      /** one room: its breaker off the busbar, then a row of switched loads, each returning to N */
+      const room = (y: number, cb: string, amps: string, net: string, loads: Load[]) => {
+        const f = b.add("fuse", 420, y, { name: cb, params: { rating: amps } });
+        lab([f, 1], net, 1);
+        let prev: PinRef = [f, 1];
+        loads.forEach((l, k) => {
+          const x = 520 + k * 90;
+          const sw = b.add("switch", x, y + 30, { name: l.sw, rot: 1, params: { state: l.on ? "closed" : "open" } });
+          const load =
+            l.kind === "lamp"
+              ? b.add("lamp", x, y + 120, { name: l.name, rot: 1, params: { V: "220", P: `${l.watts}` } })
+              : b.add("resistor", x, y + 120, { name: l.name, rot: 1, params: appliance(l.watts) });
+          b.wire(prev, [sw, 0]).wire([sw, 1], [load, 0]);
+          lab([load, 1], "N", 1);
+          prev = [sw, 0];
+        });
+        return { f, last: prev };
+      };
+
+      const living = room(170, "CB_LIVING", "10", "LIVING", [
+        { name: "CEILING", sw: "S1", kind: "lamp", watts: 100, on: true },
+        { name: "FLOORLAMP", sw: "S2", kind: "lamp", watts: 60, on: false },
+        { name: "TV", sw: "PLUG1", kind: "appliance", watts: 150, on: true },
+      ]);
+      const bed = room(400, "CB_BED", "10", "BEDROOM", [
+        { name: "BEDSIDE", sw: "S3", kind: "lamp", watts: 40, on: false },
+        { name: "HEATER", sw: "PLUG2", kind: "appliance", watts: 1500, on: false },
+      ]);
+      const kitchen = room(630, "CB_KITCHEN", "16", "KITCHEN", [
+        { name: "KLIGHT", sw: "S6", kind: "lamp", watts: 100, on: true },
+        { name: "FRIDGE", sw: "PLUG3", kind: "appliance", watts: 150, on: true },
+        { name: "KETTLE", sw: "PLUG4", kind: "appliance", watts: 2000, on: false },
+        { name: "MICROWAVE", sw: "PLUG5", kind: "appliance", watts: 1200, on: false },
+        { name: "TOASTER", sw: "PLUG6", kind: "appliance", watts: 900, on: false },
+      ]);
+      // the busbar feeds the three room breakers
+      b.wire([am, 1], [living.f, 0]).wire([living.f, 0], [bed.f, 0]).wire([bed.f, 0], [kitchen.f, 0]);
+
+      // bedroom ceiling light on two-way switches: one by the door, one by the bed
+      const door = b.add("spdt", 710, 400, { name: "S4_DOOR" });
+      // turned round, the bed switch has B on top: the strappers join A to B and B to A
+      const bedSw = b.add("spdt", 830, 400, { name: "S5_BED", rot: 2, params: { pos: "B" } });
+      b.wire(bed.last, [door, 0]).wire([door, 1], [bedSw, 2]).wire([door, 2], [bedSw, 1]);
+      const bedLight = b.add("lamp", 900, 470, { name: "BEDLIGHT", rot: 1, params: { V: "220", P: "60" } });
+      b.wire([bedSw, 0], [bedLight, 0]);
+      lab([bedLight, 1], "N", 1);
+
+      // a probe on the live busbar, for the transient plot of the 50 Hz waveform
+      lab([am, 1], "L", 3);
+      b.add("label", 330, 100, { rot: 2, params: { net: "L" } });
+      b.add("vprobe", 330, 100, { name: "live" });
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
     id: "night-light",
     title: "Night light (LDR)",
     blurb: "A light-dependent resistor and a 47 kΩ resistor form a divider that drives a transistor. Select the LDR and drag its light slider down: in the dark the transistor turns on and the LED lights.",
