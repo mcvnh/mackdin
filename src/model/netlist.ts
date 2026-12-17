@@ -51,6 +51,9 @@ export function analysisLine(a: AnalysisConfig, dcSource: string | null): string
 
 export const SWEEPABLE = new Set(["vdc", "idc", "vsin", "vpulse", "isin"]);
 
+/** Statements refused in extra directives: control scripts and file access. */
+export const UNSAFE = /^\s*\.(control|endc|include|inc|lib|shell|exec)\b/i;
+
 export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "main", saveCurrents: true }): NetlistResult {
   const nets = extractNets(c);
   const errors: string[] = [];
@@ -89,6 +92,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
         if (!models.includes(t)) models.push(t);
       },
       include: (f: string) => includes.add(f),
+      error: (msg: string) => errors.push(msg),
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
       analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,
     };
@@ -148,6 +152,10 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     if (src) dcSource = spiceNames.get(src.id) ?? null;
     else if (opts.analysis === "main") errors.push("DC sweep needs a voltage or current source to sweep.");
   }
+
+  // extra directives may come from someone else's file or link: nothing that runs outside the circuit
+  const blocked = c.analysis.extra.split("\n").find((l) => UNSAFE.test(l));
+  if (blocked) errors.push(`Extra SPICE directives can't use ${blocked.trim().split(/\s+/)[0]} (no .control blocks or file includes).`);
 
   const text = [
     `* ${c.title || "OpenCircuits"}`,

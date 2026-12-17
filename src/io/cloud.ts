@@ -5,7 +5,7 @@
 import { parseCircuit } from "./persist";
 import { withComponents } from "../parts/user";
 import { LIBRARY_FORMAT, parseImport, type SavedCircuit, type SavedInfo } from "./library";
-import { ConflictError, type CircuitStore } from "./circuitStore";
+import { ConflictError, LimitError, type CircuitStore } from "./circuitStore";
 
 async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response;
@@ -22,6 +22,7 @@ async function api<T>(path: string, init: { method?: string; body?: unknown } = 
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (res.status === 409 && data.current) throw new ConflictError(data.current as SavedInfo);
+  if (res.status === 403 && data.limit) throw new LimitError(data.error, data.limit);
   if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
   return data as T;
 }

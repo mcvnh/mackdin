@@ -320,8 +320,37 @@ describe("imported SPICE models", () => {
     expect(await opValue(up)).toBeCloseTo(2, 3);
   });
 
+  it("drops a hand-crafted model that skips the checks, from files and links", () => {
+    const evil: ComponentDef = { id: nextId(), rev: 1, name: "Evil", prefix: "U", description: "", ports: [{ name: "a", side: "left" }], params: [], circuit: emptyCircuit(), spice: ".subckt evil a\nR1 a 0 1k\n.ends evil\n.control\nquit\n.endc", updated: 1 };
+    const type = componentType(evil);
+    const file = { title: "Trap", parts: [{ id: "u", type, name: "U1", x: 0, y: 0, rot: 0, mirror: false, params: {} }], wires: [], components: { [type]: evil } };
+    const back = parseCircuit(JSON.parse(JSON.stringify(file)));
+    expect(back.components?.[type]).toBeUndefined();
+    expect(getDef(type).title).toMatch(/missing/i);
+  });
+
+  it("refuses to simulate a component with problems instead of emitting it", () => {
+    const def: ComponentDef = { id: nextId(), rev: 1, name: "Bad", prefix: "U", description: "", ports: [{ name: "a", side: "left" }, { name: "b", side: "right" }], params: [], circuit: emptyCircuit(), spice: ".subckt bad a b\nR1 a b 1k\n.ends bad\n.include /x", updated: 1 };
+    const type = registerComponent(def); // registered directly, as if it slipped past loading
+    const nl = generateNetlist(useIn(type));
+    expect(nl.errors.join()).toMatch(/U1 \(Bad\) can't be simulated/);
+    expect(nl.text).not.toContain(".include /x");
+  });
+
   it("flags a pin count that doesn't match the model", () => {
     const def: ComponentDef = { id: nextId(), rev: 1, name: "Bad", prefix: "U", description: "", ports: [{ name: "a", side: "left" }], params: [], circuit: emptyCircuit(), spice: OPAMP, updated: 1 };
     expect(validateComponent(def).join()).toMatch(/3 pins but the component has 1/);
+  });
+});
+
+describe("extra SPICE directives from untrusted circuits", () => {
+  it("refuses control scripts and file includes, keeps ordinary directives", () => {
+    const c = dividerInside();
+    for (const bad of [".control\nshell ls\n.endc", ".include /etc/passwd", "  .LIB x.lib"]) {
+      c.analysis.extra = bad;
+      expect(generateNetlist(c).errors.join(), bad).toMatch(/can't use \./);
+    }
+    c.analysis.extra = ".param R=2k\n.meas tran vmax MAX v(out)";
+    expect(generateNetlist(c).errors.join()).not.toMatch(/can't use/);
   });
 });

@@ -7,11 +7,15 @@ import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
 import { fingerprint } from "../io/library";
-import { ConflictError, localStore, type Where } from "../io/circuitStore";
+import { ConflictError, LimitError, localStore, type CircuitStore, type Where } from "../io/circuitStore";
 import { cloudStore } from "../io/cloud";
+import { connectDrive, driveStore, useDrive } from "../io/drive";
 import { signedIn } from "../io/auth";
-import { askChoice } from "../ui/ConfirmDialog";
+import { askChoice, askConfirm } from "../ui/ConfirmDialog";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
+
+/** The My circuits store for each place. */
+export const storeFor = (w: Where): CircuitStore => (w === "cloud" ? cloudStore : w === "drive" ? driveStore : localStore);
 
 export interface Doc {
   id: string;
@@ -293,14 +297,36 @@ export const useStore = create<Store>()((set, get) => ({
       where = "local";
       note = " You're signed out, so it was saved as a new entry here.";
     }
-    const store = where === "cloud" ? cloudStore : localStore;
     const id = !opts?.asNew && doc?.where === where ? doc.id : null;
     const saved = fingerprint(circuit); // what is being saved, even if the user keeps editing meanwhile
     try {
       let e;
       try {
-        e = await store.save(circuit, id, id ? doc?.updated : undefined);
+        if (where === "drive" && !useDrive.getState().connected) await connectDrive();
+        e = await storeFor(where).save(circuit, id, id ? doc?.updated : undefined);
       } catch (err) {
+        if (err instanceof LimitError) {
+          // over the account's limits: keep it in Google Drive (no limits) or in this browser instead
+          const drive = useDrive.getState().available;
+          const title = err.code === "circuits" ? "Your account is full" : "Too big for your account";
+          const pick = drive
+            ? await askChoice({
+                title,
+                message: `${err.message} Save this one to your Google Drive instead, where there's no limit? OpenCircuits only sees the files it makes there.`,
+                ok: "Save to Google Drive",
+                alt: "Save in this browser",
+              })
+            : (await askConfirm({ title, message: `${err.message} Save this one in this browser instead?`, ok: "Save in this browser" }))
+              ? "alt"
+              : null;
+          if (!pick) return false;
+          where = pick === "ok" ? "drive" : "local";
+          if (where === "drive" && !useDrive.getState().connected) await connectDrive();
+          e = await storeFor(where).save(circuit, null);
+          set({ doc: { id: e.id, where, updated: e.updated, saved } });
+          showToast(where === "drive" ? `Saved “${e.title}” to your Google Drive (OpenCircuits folder).` : `Saved “${e.title}” to My circuits (this browser).`);
+          return true;
+        }
         if (!(err instanceof ConflictError)) throw err;
         const when = new Date(err.current.updated).toLocaleString();
         const pick = await askChoice({
@@ -310,10 +336,12 @@ export const useStore = create<Store>()((set, get) => ({
           alt: "Overwrite",
         });
         if (!pick) return false;
-        e = await store.save(circuit, pick === "alt" ? id : null);
+        e = await storeFor(where).save(circuit, pick === "alt" ? id : null);
       }
       set({ doc: { id: e.id, where, updated: e.updated, saved } });
-      showToast(where === "cloud" ? `Saved “${e.title}” to your account.` : `Saved “${e.title}” to My circuits (this browser).${note}`);
+      showToast(
+        where === "cloud" ? `Saved “${e.title}” to your account.` : where === "drive" ? `Saved “${e.title}” to your Google Drive.` : `Saved “${e.title}” to My circuits (this browser).${note}`,
+      );
       return true;
     } catch (err) {
       showToast((err as Error).message);

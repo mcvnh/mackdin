@@ -1,9 +1,10 @@
 /**
  * One interface for the places "My circuits" can live: this browser (localStorage, src/io/library.ts)
- * or the signed-in user's account (src/io/cloud.ts). The UI talks only to this interface, so another
- * backend (Google Drive, say) is one more implementation.
+ * the signed-in user's account (src/io/cloud.ts) or their Google Drive (src/io/drive.ts). The UI
+ * talks only to this interface.
  */
 import type { Circuit } from "../model/types";
+import type { LimitCode } from "./limits";
 import {
   deleteSaved,
   duplicateSaved,
@@ -18,7 +19,7 @@ import {
   type SavedInfo,
 } from "./library";
 
-export type Where = "local" | "cloud";
+export type Where = "local" | "cloud" | "drive";
 
 export interface CircuitStore {
   where: Where;
@@ -39,6 +40,16 @@ export interface CircuitStore {
   importText(text: string): Promise<SavedCircuit[]>;
   /** bytes used, where that is limited (browser storage) */
   size?(): number;
+}
+
+/** A save the account refused because of its limits (src/io/limits.ts): the app offers Google Drive. */
+export class LimitError extends Error {
+  constructor(
+    message: string,
+    public code: LimitCode,
+  ) {
+    super(message);
+  }
 }
 
 export class ConflictError extends Error {

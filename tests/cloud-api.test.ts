@@ -5,6 +5,7 @@ import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits
 import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
 import { SHARE_ID, handleShares, openShare } from "../worker/shares";
+import { LIMITS } from "../src/io/limits";
 
 /** A D1-shaped wrapper around node:sqlite, with the real migrations applied. */
 function testDb(): DB & { raw: DatabaseSync } {
@@ -101,7 +102,7 @@ describe("circuits API (worker)", () => {
     const alice = client(testDb(), "alice");
     expect((await alice("POST", "", { circuit: { parts: "nope" } })).status).toBe(400);
     expect((await alice("POST", "", "{not json")).status).toBe(400);
-    const huge = { circuit: { ...ex(0), title: "x".repeat(MAX_BODY) } };
+    const huge = { circuit: { ...ex(0), analysis: { extra: "x".repeat(MAX_BODY) } } };
     expect((await alice("POST", "", huge)).status).toBe(413);
   });
 
@@ -185,5 +186,64 @@ describe("shares API (worker)", () => {
     db.raw.prepare(`delete from "user" where id = ?`).run("alice");
     expect(db.raw.prepare(`select count(*) as n from shares`).get()).toEqual({ n: 0 });
     expect(db.raw.prepare(`select count(*) as n from components`).get()).toEqual({ n: 0 });
+  });
+});
+
+/** A board with n parts, padded to about `size` bytes of JSON. */
+const board = (n: number, size = 0, title = "Board") => ({
+  title,
+  parts: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, type: "resistor", name: `R${i + 1}`, x: 0, y: 0, rot: 0, mirror: false, params: {} })),
+  wires: [],
+  analysis: { extra: "*".repeat(size) },
+});
+
+describe("account limits (worker)", () => {
+  it("keeps 3 boards of up to 20 parts and 32 KB, and says which limit was hit", async () => {
+    const db = testDb();
+    const alice = client(db, "alice");
+    const parts = await alice("POST", "", { circuit: board(LIMITS.parts + 1) });
+    expect(parts).toMatchObject({ status: 403, data: { limit: "parts" } });
+    const bytes = await alice("POST", "", { circuit: board(1, LIMITS.bytes) });
+    expect(bytes).toMatchObject({ status: 403, data: { limit: "bytes" } });
+    const ids: string[] = [];
+    for (let i = 0; i < LIMITS.circuits; i++) ids.push((await alice("POST", "", { circuit: board(LIMITS.parts) })).data.id);
+    expect(await alice("POST", "", { circuit: board(1) })).toMatchObject({ status: 403, data: { limit: "circuits", error: expect.stringMatching(/3 boards/) } });
+    expect((await alice("POST", `/${ids[0]}/duplicate`)).data.limit).toBe("circuits");
+    // updating a saved board must still fit; renaming and deleting always work
+    expect((await alice("PUT", `/${ids[0]}`, { circuit: board(LIMITS.parts + 5) })).data.limit).toBe("parts");
+    expect((await alice("PUT", `/${ids[0]}`, { circuit: board(3) })).status).toBe(200);
+    expect((await alice("PATCH", `/${ids[0]}`, { title: "Renamed" })).status).toBe(200);
+    expect((await alice("DELETE", `/${ids[0]}`)).status).toBe(204);
+    expect((await alice("POST", "", { circuit: board(1) })).status).toBe(201);
+    // another user has their own allowance
+    expect((await client(db, "bob")("POST", "", { circuit: board(1) })).status).toBe(201);
+  });
+
+  it("boards saved before the limits stay readable and renamable", async () => {
+    const db = testDb();
+    const body = JSON.stringify(board(80, 0, "Old big one"));
+    db.raw.prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) values ('old', 'alice', 'Old big one', ?, 80, 0, 1, 1)`).run(body);
+    const alice = client(db, "alice");
+    expect((await alice("GET", "/old")).data.circuit.parts).toHaveLength(80);
+    expect((await alice("PATCH", "/old", { title: "Still mine" })).status).toBe(200);
+    expect((await alice("PUT", "/old", { circuit: board(80) })).data.limit).toBe("parts");
+  });
+
+  it("caps components and share links, and their size", async () => {
+    const db = testDb();
+    const comps = area(db, "alice", "components");
+    for (let i = 0; i < LIMITS.components; i++) expect((await comps("PUT", `/c${i}`, { component: comp(`c${i}`, 1) })).status).toBe(200);
+    expect((await comps("PUT", "/more", { component: comp("more", 1) })).data.limit).toBe("components");
+    // new versions of kept ones are still accepted
+    expect((await comps("PUT", "/c0", { component: comp("c0", 2) })).status).toBe(200);
+    const big = { ...comp("c1", 2), spice: "*".repeat(LIMITS.bytes) };
+    expect((await comps("PUT", "/c1", { component: big })).data.limit).toBe("bytes");
+
+    const shares = area(db, "alice", "shares");
+    // a share isn't held to the part limit (a board kept in Drive can be shared), only to the size
+    expect((await shares("POST", "", { circuit: board(60) })).status).toBe(201);
+    expect((await shares("POST", "", { circuit: board(1, LIMITS.bytes) })).data.limit).toBe("bytes");
+    for (let i = 1; i < LIMITS.shares; i++) await shares("POST", "", { circuit: board(1) });
+    expect((await shares("POST", "", { circuit: board(1) })).data.limit).toBe("shares");
   });
 });

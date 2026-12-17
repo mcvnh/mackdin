@@ -9,6 +9,8 @@ import { useAuth } from "./auth";
 import { cloudStore, uploadAll } from "./cloud";
 import { fingerprint, getSaved, listSaved, type SavedCircuit } from "./library";
 import { setSyncErrorHandler, syncComponents } from "./components";
+import { LimitError } from "./circuitStore";
+import { useDrive } from "./drive";
 
 setSyncErrorHandler((msg) => useStore.getState().showToast(msg));
 
@@ -53,8 +55,25 @@ export async function onSignedIn() {
   const { showToast } = useStore.getState();
   try {
     const entries = local.map((i) => getSaved(i.id)).filter((e): e is SavedCircuit => !!e);
-    await uploadAll(entries);
-    showToast(`Copied ${entries.length} circuit${entries.length === 1 ? "" : "s"} to your account. Open them from My circuits.`);
+    // copy what fits the account's limits; the rest simply stays in this browser
+    let copied = 0;
+    let limit: LimitError | null = null;
+    for (const e of entries) {
+      try {
+        await uploadAll([e]);
+        copied++;
+      } catch (err) {
+        if (!(err instanceof LimitError)) throw err;
+        limit ??= err;
+      }
+    }
+    const left = entries.length - copied;
+    const more = useDrive.getState().available ? " Use Google Drive in My circuits for more." : "";
+    showToast(
+      left
+        ? `Copied ${copied} of ${entries.length} circuits to your account. ${limit?.message ?? ""} The other ${left === 1 ? "one stays" : `${left} stay`} in this browser.${more}`
+        : `Copied ${copied} circuit${copied === 1 ? "" : "s"} to your account. Open them from My circuits.`,
+    );
   } catch (e) {
     showToast((e as Error).message);
   }

@@ -1,6 +1,6 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
 import { defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
-import { MAX_SPICE } from "../parts/spiceImport";
+import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 
@@ -42,6 +42,8 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
     const rev = Number(d.rev);
     if (!/^[\w-]{1,64}$/.test(id) || !Number.isInteger(rev) || rev < 1) continue;
     const spice = typeof d.spice === "string" && d.spice.length <= MAX_SPICE ? d.spice : undefined;
+    // an imported model must pass the same checks as in the Import dialog (no .control, no includes…)
+    if (d.spice !== undefined && (spice === undefined || parseSpice(spice).errors.length)) continue;
     let circuit: Circuit;
     try {
       circuit = spice !== undefined ? emptyCircuit() : parseCircuit(d.circuit, depth + 1);
@@ -106,10 +108,10 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
 
 export const serialize = (c: Circuit) => JSON.stringify({ format: FORMAT, circuit: withComponents(c) } satisfies FileV1, null, 1);
 
-/** Which saved entry a working copy belongs to: its id, and whether it lives in this browser or the account. */
+/** Which saved entry a working copy belongs to: its id, and where it lives (this browser, the account or Google Drive). */
 export interface DocRef {
   id: string;
-  where: "local" | "cloud";
+  where: "local" | "cloud" | "drive";
 }
 
 /**
@@ -130,7 +132,7 @@ export function loadAutosave(): { circuit: Circuit; doc: DocRef | null } | null 
     if (!s) return null;
     const d = JSON.parse(s);
     // records written before accounts existed have no `where`: they were always this browser's entries
-    const doc: DocRef | null = typeof d?.docId === "string" ? { id: d.docId, where: d.where === "cloud" ? "cloud" : "local" } : null;
+    const doc: DocRef | null = typeof d?.docId === "string" ? { id: d.docId, where: d.where === "cloud" || d.where === "drive" ? d.where : "local" } : null;
     return { circuit: parseCircuit(d), doc };
   } catch {
     return null;

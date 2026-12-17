@@ -26,8 +26,8 @@ export function Header() {
   const { tool, past, future, circuit } = st;
   const unsaved = useUnsaved();
   const auth = useAuth();
-  const savesToAccount = st.doc ? st.doc.where === "cloud" : auth.status === "signedIn";
-  const saveWhere = savesToAccount ? "your account" : "My circuits in this browser";
+  const target = st.doc?.where ?? (auth.status === "signedIn" ? "cloud" : "local");
+  const saveWhere = target === "cloud" ? "your account" : target === "drive" ? "your Google Drive" : "My circuits in this browser";
 
   const share = () => st.set({ modal: { kind: "share" } });
 

@@ -25,9 +25,13 @@ This data is stored in a Cloudflare D1 database and used only to sign you in, to
 
 The AI assistant uses an API key you enter, with a provider you choose (such as Anthropic, OpenAI or Google). The key is stored only in your browser, for the current tab unless you choose to remember it on your device, and is sent only to that provider. When you use the assistant, your messages and the circuit on the board are sent directly from your browser to that provider and handled under its terms and privacy policy. None of this passes through or is stored on our servers.
 
+## Google Drive
+
+If you connect Google Drive, the circuits and components you save there are files in an "OpenCircuits" folder in your own Drive, kept under Google's terms and privacy policy. OpenCircuits asks Google only for access to files it creates, so it can't read anything else in your Drive. Google's access token stays in your browser for up to an hour and is sent only to Google. None of these files or tokens pass through or are stored on our servers. To stop access, choose **Disconnect** in My circuits, or remove OpenCircuits in your Google Account's security settings.
+
 ## Deleting your data
 
-You can delete your account at any time: open **Account** (your picture in the toolbar) and choose **Delete account**. This immediately deletes your profile, sessions, every circuit and component saved in your account, and your share links, which stop working. Circuits saved in your browser are not affected. Use **Export all** in *My circuits* first if you want to keep a copy.
+You can delete your account at any time: open **Account** (your picture in the toolbar) and choose **Delete account**. This immediately deletes your profile, sessions, every circuit and component saved in your account, and your share links, which stop working. Circuits saved in your browser or your Google Drive are not affected. Use **Export all** in *My circuits* first if you want to keep a copy.
 
 ## Cookies
 

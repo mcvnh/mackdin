@@ -9,6 +9,8 @@ import { componentType, registerComponent } from "../parts/user";
 import { parseComponents } from "./persist";
 import { StorageFullError } from "./library";
 import { signedIn } from "./auth";
+import { LimitError } from "./circuitStore";
+import { hasToken, setLocalComponents, syncDriveComponents, useDrive } from "./drive";
 
 // Same "opencircuit" spelling as the other storage keys (see persist.ts).
 export const COMPONENTS_KEY = "opencircuit:components";
@@ -23,6 +25,8 @@ interface Saved {
   components?: unknown;
   /** ids deleted here while signed out: deleted from the account at the next sync */
   deleted?: string[];
+  /** ids deleted here since the last Google Drive sync */
+  driveDeleted?: string[];
 }
 
 const raw = (store: Store): Saved => {
@@ -33,7 +37,9 @@ const raw = (store: Store): Saved => {
   }
 };
 
-const deletedIds = (store: Store) => (Array.isArray(raw(store).deleted) ? raw(store).deleted!.filter((x) => typeof x === "string") : []);
+const ids = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+const deletedIds = (store: Store) => ids(raw(store).deleted);
+const driveDeletedIds = (store: Store) => ids(raw(store).driveDeleted);
 
 function read(store: Store): ComponentDef[] {
   try {
@@ -48,9 +54,12 @@ function read(store: Store): ComponentDef[] {
   }
 }
 
-function write(store: Store, list: ComponentDef[], deleted = deletedIds(store)) {
+function write(store: Store, list: ComponentDef[], deleted = deletedIds(store), driveDeleted = driveDeletedIds(store)) {
   try {
-    store.setItem(COMPONENTS_KEY, JSON.stringify({ format: "opencircuit-components/1", components: list, ...(deleted.length ? { deleted } : {}) }));
+    store.setItem(
+      COMPONENTS_KEY,
+      JSON.stringify({ format: "opencircuit-components/1", components: list, ...(deleted.length ? { deleted } : {}), ...(driveDeleted.length ? { driveDeleted } : {}) }),
+    );
   } catch (e) {
     if ((e as Error)?.name === "QuotaExceededError") throw new StorageFullError();
     throw e;
@@ -72,26 +81,58 @@ export const getComponent = (id: string) => useComponents.getState().list.find((
 export function saveComponent(def: ComponentDef, store: Store = defaultStore()): string {
   const list = read(store).filter((c) => c.id !== def.id);
   list.push(def);
-  write(store, list, deletedIds(store).filter((x) => x !== def.id));
+  write(store, list, deletedIds(store).filter((x) => x !== def.id), driveDeletedIds(store).filter((x) => x !== def.id));
   const type = registerComponent(def);
   useComponents.setState({ list: read(store) });
   if (signedIn()) void push(def).catch(syncFailed);
+  toDrive();
   return type;
 }
 
 export function deleteComponent(id: string, store: Store = defaultStore()) {
   const online = signedIn();
-  write(store, read(store).filter((c) => c.id !== id), online ? deletedIds(store) : [...new Set([...deletedIds(store), id])]);
+  const onDrive = useDrive.getState().connected;
+  write(
+    store,
+    read(store).filter((c) => c.id !== id),
+    online ? deletedIds(store) : [...new Set([...deletedIds(store), id])],
+    onDrive ? [...new Set([...driveDeletedIds(store), id])] : driveDeletedIds(store),
+  );
   useComponents.setState({ list: read(store) });
   if (online) void api(`/${encodeURIComponent(id)}`, "DELETE").catch(syncFailed);
+  toDrive();
 }
+
+// ---------- Google Drive sync ----------
+
+/** Keep the Drive copy in step, when Drive is connected and no window would need to open. */
+function toDrive() {
+  if (useDrive.getState().connected && hasToken()) void syncDriveComponents().catch((e) => onSyncError(`Couldn't sync My components with Google Drive: ${(e as Error).message}`));
+}
+
+setLocalComponents({
+  list: () => read(defaultStore()),
+  deleted: () => driveDeletedIds(defaultStore()),
+  replace(list) {
+    const store = defaultStore();
+    write(store, list, deletedIds(store), []);
+    const now = read(store);
+    now.forEach(registerComponent);
+    useComponents.setState({ list: now });
+  },
+});
 
 // ---------- account sync ----------
 
 let onSyncError: (msg: string) => void = () => {};
 /** Where sync problems are reported (the app shows a toast). */
 export const setSyncErrorHandler = (f: (msg: string) => void) => (onSyncError = f);
-const syncFailed = (e: unknown) => onSyncError(`Couldn't sync My components with your account: ${(e as Error).message}`);
+const syncFailed = (e: unknown) =>
+  onSyncError(
+    e instanceof LimitError
+      ? `${e.message} Your other components are kept in this browser${useDrive.getState().available ? "; connect Google Drive in My circuits to keep them all" : ""}.`
+      : `Couldn't sync My components with your account: ${(e as Error).message}`,
+  );
 
 async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   const res = await fetch(`/api/components${path}`, {
@@ -102,6 +143,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && data.limit) throw new LimitError(data.error, data.limit);
   if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
   return data as T;
 }
@@ -122,8 +164,16 @@ export async function syncComponents(store: Store = defaultStore()): Promise<voi
     const merged = new Map(local.map((c) => [c.id, c]));
     for (const r of remote) if ((merged.get(r.id)?.rev ?? 0) < r.rev) merged.set(r.id, r);
     const remoteRev = new Map(remote.map((r) => [r.id, r.rev]));
-    for (const c of merged.values()) if ((remoteRev.get(c.id) ?? 0) < c.rev) await push(c);
+    // over the account's limit, the rest stay in this browser (and Drive); report it once
+    let limited: LimitError | null = null;
+    for (const c of merged.values())
+      if ((remoteRev.get(c.id) ?? 0) < c.rev)
+        await push(c).catch((e) => {
+          if (!(e instanceof LimitError)) throw e;
+          limited ??= e;
+        });
     write(store, [...merged.values()], []);
+    if (limited) syncFailed(limited);
     const list = read(store);
     list.forEach(registerComponent);
     useComponents.setState({ list });

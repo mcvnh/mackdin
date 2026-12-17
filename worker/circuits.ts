@@ -11,7 +11,10 @@
  *   DELETE /api/circuits/:id            remove
  *
  * Kept free of Workers types (only the small DB interface below) so tests can run it on node:sqlite.
+ * Saves must fit the account limits (src/io/limits.ts); boards saved before the limits stay
+ * readable, renamable and deletable.
  */
+import { LIMITS, limitMessage, type LimitCode } from "../src/io/limits";
 
 export interface Stmt {
   bind(...values: unknown[]): Stmt;
@@ -23,9 +26,8 @@ export interface DB {
   prepare(sql: string): Stmt;
 }
 
-/** Largest circuit accepted, as JSON. The biggest bundled example is under 40 KB. */
-export const MAX_BODY = 512 * 1024;
-export const MAX_CIRCUITS = 1000;
+/** Largest request read at all; what is stored is limited by LIMITS.bytes. */
+export const MAX_BODY = 128 * 1024;
 const MAX_TITLE = 200;
 
 interface Row {
@@ -48,6 +50,15 @@ export interface CircuitLike {
 export const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 export const fail = (status: number, error: string) => json({ error }, status);
+/** A save refused by the account limits: the code tells the app to offer Google Drive. */
+export const overLimit = (code: LimitCode) => json({ error: limitMessage(code), limit: code }, 403);
+
+/** The limits every stored board (or share) must meet. */
+export function checkBoard(c: CircuitLike, body: string, parts = true): Response | null {
+  if (parts && c.parts.length > LIMITS.parts) return overLimit("parts");
+  if (body.length > LIMITS.bytes) return overLimit("bytes");
+  return null;
+}
 
 const info = (r: Row) => ({ id: r.id, title: r.title, created: r.created, updated: r.updated, parts: r.parts, wires: r.wires });
 const full = (r: Row) => ({ id: r.id, title: r.title, created: r.created, updated: r.updated, circuit: JSON.parse(r.body) as CircuitLike });
@@ -80,10 +91,13 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
   const get = (cid: string) => db.prepare(`select * from circuits where id = ? and user_id = ?`).bind(cid, userId).first<Row>();
 
   const insert = async (c: CircuitLike, title: string, created: number) => {
+    const body = JSON.stringify({ ...c, title });
+    const bad = checkBoard(c, body);
+    if (bad) return bad;
     const count = await db.prepare(`select count(*) as n from circuits where user_id = ?`).bind(userId).first<{ n: number }>();
-    if ((count?.n ?? 0) >= MAX_CIRCUITS) return fail(403, `Your account can hold up to ${MAX_CIRCUITS} circuits. Delete some to make room.`);
+    if ((count?.n ?? 0) >= LIMITS.circuits) return overLimit("circuits");
     const t = now();
-    const row: Row = { id: crypto.randomUUID(), title, body: JSON.stringify({ ...c, title }), parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
+    const row: Row = { id: crypto.randomUUID(), title, body, parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
     await db
       .prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(row.id, userId, row.title, row.body, row.parts, row.wires, row.created, row.updated)
@@ -131,6 +145,8 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
     if (typeof c === "string") return fail(400, c);
     const r = await get(id);
     if (!r) return fail(404, "Not found.");
+    const bad = checkBoard(c, JSON.stringify(c));
+    if (bad) return bad;
     const base = d.base == null ? null : Number(d.base);
     if (base !== null && base !== r.updated) return json({ error: "This circuit was changed somewhere else since you opened it.", current: info(r) }, 409);
     const updated = Math.max(now(), r.updated + 1);

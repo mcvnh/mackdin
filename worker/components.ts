@@ -9,9 +9,10 @@
  * Definitions are checked fully by the app (parseComponents) whenever it loads them; this only checks
  * their shape and size.
  */
-import { fail, json, readJson, type DB } from "./circuits";
+import { LIMITS } from "../src/io/limits";
+import { fail, json, overLimit, readJson, type DB } from "./circuits";
 
-export const MAX_COMPONENTS = 500;
+
 
 interface Row {
   id: string;
@@ -42,11 +43,12 @@ export async function handleComponents(req: Request, url: URL, db: DB, userId: s
     const name = typeof c.name === "string" ? c.name.slice(0, 80) : "Component";
     const cur = await db.prepare(`select id, rev, body from components where user_id = ? and id = ?`).bind(userId, id).first<Row>();
     if (cur && cur.rev > rev) return json({ component: JSON.parse(cur.body) });
+    const body = JSON.stringify(c);
+    if (body.length > LIMITS.bytes) return overLimit("bytes");
     if (!cur) {
       const count = await db.prepare(`select count(*) as n from components where user_id = ?`).bind(userId).first<{ n: number }>();
-      if ((count?.n ?? 0) >= MAX_COMPONENTS) return fail(403, `Your account can hold up to ${MAX_COMPONENTS} components. Delete some to make room.`);
+      if ((count?.n ?? 0) >= LIMITS.components) return overLimit("components");
     }
-    const body = JSON.stringify(c);
     // only replace an older (or the same) version, even if another save lands in between
     await db
       .prepare(

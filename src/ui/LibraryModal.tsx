@@ -3,8 +3,10 @@ import { askConfirm } from "./ConfirmDialog";
 import { useStore } from "../store/store";
 import { fingerprint, type SavedInfo } from "../io/library";
 import { localStore, type Where } from "../io/circuitStore";
-import { cloudStore } from "../io/cloud";
 import { useAuth } from "../io/auth";
+import { connectDrive, disconnectDrive, hasToken, useDrive } from "../io/drive";
+import { LIMITS } from "../io/limits";
+import { storeFor } from "../store/store";
 import { serialize } from "../io/persist";
 import { download } from "../results/data";
 import { fitView } from "./shortcuts";
@@ -39,9 +41,13 @@ export function LibraryModal() {
   const st = useStore();
   const auth = useAuth();
   const unsaved = useUnsaved();
+  const drive = useDrive();
   const [tab, setTab] = useState<Where>(() => st.doc?.where ?? (auth.status === "signedIn" ? "cloud" : "local"));
-  const where: Where = auth.status === "signedIn" ? tab : "local";
-  const store = where === "cloud" ? cloudStore : localStore;
+  const where: Where = tab === "cloud" && auth.status === "signedIn" ? "cloud" : tab === "drive" && drive.available ? "drive" : "local";
+  const store = storeFor(where);
+  // Drive asks Google for access in a small window, which browsers allow only after a click
+  const [driveReady, setDriveReady] = useState(hasToken);
+  const needsClick = where === "drive" && (!drive.connected || !driveReady);
   const [list, setList] = useState<SavedInfo[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,6 +55,12 @@ export function LibraryModal() {
   const refresh = useCallback(() => {
     let live = true;
     setError(null);
+    if (needsClick) {
+      setList([]);
+      return () => {
+        live = false;
+      };
+    }
     store.list().then(
       (l) => live && setList(l),
       (e) => live && (setList([]), setError((e as Error).message)),
@@ -56,7 +68,7 @@ export function LibraryModal() {
     return () => {
       live = false;
     };
-  }, [store]);
+  }, [store, needsClick]);
   useEffect(() => {
     setList(null);
     return refresh();
@@ -185,7 +197,11 @@ export function LibraryModal() {
             title="Delete"
             aria-label={`Delete ${e.title}`}
             onClick={async () => {
-              if (!(await askConfirm({ title: `Delete “${e.title}”?`, message: `It will be removed from ${where === "cloud" ? "your account" : "My circuits in this browser"}. This can't be undone (download it first to keep a copy).`, ok: "Delete", danger: true }))) return;
+              const message =
+                where === "drive"
+                  ? "It will be moved to your Google Drive's trash, where you can restore it for 30 days."
+                  : `It will be removed from ${where === "cloud" ? "your account" : "My circuits in this browser"}. This can't be undone (download it first to keep a copy).`;
+              if (!(await askConfirm({ title: `Delete “${e.title}”?`, message, ok: "Delete", danger: true }))) return;
               await guard(() => store.remove(e.id));
               if (current) st.set({ doc: null });
             }}
@@ -201,16 +217,50 @@ export function LibraryModal() {
   const here = st.doc?.where === where;
   return (
     <Modal title="My circuits" wide>
-      {auth.status === "signedIn" && (
+      {(auth.status === "signedIn" || drive.available) && (
         <div className="lib-tabs" role="tablist" aria-label="Where circuits are saved">
-          <button role="tab" aria-selected={where === "cloud"} className={`lib-tab${where === "cloud" ? " on" : ""}`} onClick={() => setTab("cloud")}>
-            Your account
-          </button>
+          {auth.status === "signedIn" && (
+            <button role="tab" aria-selected={where === "cloud"} className={`lib-tab${where === "cloud" ? " on" : ""}`} onClick={() => setTab("cloud")}>
+              Your account
+            </button>
+          )}
+          {drive.available && (
+            <button role="tab" aria-selected={where === "drive"} className={`lib-tab${where === "drive" ? " on" : ""}`} onClick={() => setTab("drive")}>
+              Google Drive
+            </button>
+          )}
           <button role="tab" aria-selected={where === "local"} className={`lib-tab${where === "local" ? " on" : ""}`} onClick={() => setTab("local")}>
             This browser
           </button>
         </div>
       )}
+      {needsClick ? (
+        <div className="drive-connect">
+          <p>
+            <b>{drive.connected ? "Open your Google Drive circuits" : "Keep as many circuits as you like in your Google Drive"}</b>
+          </p>
+          {!drive.connected && (
+            <ul className="muted small">
+              <li>No limits on boards, parts or components: they use your own Drive space.</li>
+              <li>They're saved in an “OpenCircuits” folder. OpenCircuits can only see the files it makes there, nothing else in your Drive.</li>
+              <li>Your Google access stays in this browser tab; our server never sees it.</li>
+            </ul>
+          )}
+          <button
+            className="btn primary"
+            disabled={busy}
+            onClick={() =>
+              guard(async () => {
+                await connectDrive();
+                setDriveReady(true);
+              })
+            }
+          >
+            {drive.connected ? "Continue with Google Drive" : "Connect Google Drive"}
+          </button>
+        </div>
+      ) : (
+        <>
       <div className="lib-toolbar">
         <button className="btn primary" disabled={busy} onClick={() => guard(() => st.saveToLibrary({ where }))} title="Save the open circuit (Ctrl+S)">
           {here ? "Save changes" : where === "cloud" ? "Save current circuit to account" : "Save current circuit"}
@@ -242,13 +292,47 @@ export function LibraryModal() {
           {list.map(row)}
         </ul>
       ) : (
-        <p className="lib-empty muted">No saved circuits{where === "cloud" ? " in your account" : ""} yet. Press Save (Ctrl+S) to keep the open circuit here.</p>
+        <p className="lib-empty muted">
+          No saved circuits{where === "cloud" ? " in your account" : where === "drive" ? " in your Google Drive" : ""} yet. Press Save (Ctrl+S) to keep the open circuit here.
+        </p>
+      )}
+        </>
       )}
       <p className="muted small lib-note">
         {where === "cloud" ? (
           <>
-            {n} circuit{n === 1 ? "" : "s"} · Saved in your account ({auth.user?.email}). Open them on any device where you're signed in.
+            {n} of {LIMITS.circuits} boards · Saved in your account ({auth.user?.email}) and open on any device where you're signed in. Your account keeps {LIMITS.circuits} boards of up to{" "}
+            {LIMITS.parts} parts each.
+            {drive.available && (
+              <>
+                {" "}
+                For more, use{" "}
+                <button className="link-btn" onClick={() => setTab("drive")}>
+                  Google Drive
+                </button>
+                .
+              </>
+            )}
           </>
+        ) : where === "drive" ? (
+          drive.connected ? (
+            <>
+              {needsClick ? "" : `${n} circuit${n === 1 ? "" : "s"} · `}In the OpenCircuits folder of your Google Drive. My components are kept there too.{" "}
+              <button
+                className="link-btn"
+                onClick={async () => {
+                  if (!(await askConfirm({ title: "Disconnect Google Drive?", message: "Your circuits stay in your Drive. Connect again any time to open them.", ok: "Disconnect" }))) return;
+                  await disconnectDrive();
+                  setDriveReady(false);
+                  if (st.doc?.where === "drive") st.set({ doc: null });
+                }}
+              >
+                Disconnect
+              </button>
+            </>
+          ) : (
+            <>Connecting asks Google for access to files OpenCircuits makes in your Drive.</>
+          )
         ) : (
           <>
             {n} circuit{n === 1 ? "" : "s"} · {kb(localStore.size?.() ?? 0)} · Stored only in this browser. Clearing site data removes them, so use Export all to back up or to move them to another browser.

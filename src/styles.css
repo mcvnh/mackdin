@@ -2670,3 +2670,20 @@ label.inline {
   gap: 6px;
   font-size: 12px;
 }
+
+/* My circuits: connecting Google Drive */
+.drive-connect {
+  padding: 18px 4px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.drive-connect p {
+  margin: 0;
+}
+.drive-connect ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+  line-height: 1.5;
+}

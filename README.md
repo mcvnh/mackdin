@@ -110,7 +110,28 @@ If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **
 - If a circuit was saved from another tab or device after you opened it, Save asks whether to overwrite that version or save yours as a copy, so nothing is lost silently.
 - **Account** (your picture in the toolbar) has Sign out and **Delete account**, which deletes the account and every circuit in it.
 
+To keep the site free to run, an account keeps:
+
+| | Limit |
+| --- | --- |
+| Saved boards | 3, each with up to 20 parts |
+| Components in My components | 20 |
+| Share links | 10 |
+| Size of one board, component or share | 32 KB |
+
+When a save goes over a limit, OpenCircuits offers to save it to Google Drive or this browser instead. Boards saved before these limits stay in the account and can still be opened, renamed and deleted.
+
 What is stored is described in [docs/privacy.md](docs/privacy.md).
+
+#### Google Drive
+
+For more than the account keeps, connect **Google Drive** in *My circuits* (on sites that set it up, see [docs/accounts.md](docs/accounts.md)). It works with or without an account:
+
+- Boards are saved as files in an **OpenCircuits** folder in your Drive, with no limit on boards or parts. They use your own Drive space.
+- My components are kept there too, in *My components.json*, and follow you to any browser where you connect Drive. The newest version of each wins, and a component deleted on one device is deleted everywhere.
+- OpenCircuits asks only for access to files it makes itself (the `drive.file` permission). It can't see anything else in your Drive.
+- Google's access is kept in the browser tab for up to an hour and never reaches the OpenCircuits server. After that, Drive asks again with one click.
+- Deleting a board moves it to Drive's trash, where you can restore it for 30 days. **Disconnect** (in the Drive tab) stops access; your files stay in your Drive.
 
 #### Sharing and embedding
 
@@ -121,6 +142,7 @@ On a site with accounts, **Share** makes a short link, such as `https://your-sit
 ```
 
 - You need to be signed in to make a link, so every link has an owner. Guests are asked to sign in.
+- You can have 10 links at a time, each up to 32 KB. Any board can be shared, including one saved in Google Drive.
 - A link is a snapshot of the circuit when you made it. After more changes, make a new link.
 - Opening a short link puts the circuit on the board, and Undo brings back what was there.
 - The embed shows the circuit with **Run**, **Reset** and **Open in OpenCircuits**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
@@ -140,7 +162,7 @@ The component then sits under **My components** at the top of the parts list. Pl
 - **Editing:** the ✎ button in the parts list, or **Edit inside** on a placed copy, opens its circuit. Change it and choose **Update component…** to save a new version.
 - **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit. When you update, wires follow pins that moved. Where a wire can't follow without touching another, a pair of net labels makes the connection instead.
 - **Sharing:** saved circuits, files and share links carry copies of the components they use, so they open anywhere. Someone who opens one can choose **Add to My components**.
-- **Your account:** when you're signed in, My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in.
+- **Your account:** when you're signed in, up to 20 of My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in. Beyond 20, the rest stay in this browser, or in Google Drive if you connect it.
 - Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code.
 
 #### Symbol editor
@@ -232,7 +254,7 @@ npx playwright install chromium
 | `src/results/` | uPlot charts, cursors, Bode, CSV |
 | `src/netlist/` | CodeMirror SPICE language and autocomplete |
 | `src/ai/` | AI assistant: circuit tools and auto-layout, system prompt, Anthropic and OpenAI-compatible providers, key storage |
-| `src/io/` | File format, autosave, share links (long `#c=` and short `/s/`), My circuits and My components (browser and account), sign-in state, example circuits |
+| `src/io/` | File format, autosave, share links (long `#c=` and short `/s/`), My circuits and My components (browser, account and Google Drive), account limits, sign-in state, example circuits |
 | `src/store/` | Zustand store with undo/redo history |
 | `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
 | `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth), and the circuits, components and share-link APIs |

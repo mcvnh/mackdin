@@ -58,9 +58,24 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
 
 6. **Deploy** as usual (`pnpm build && npx wrangler deploy`). The Sign in button appears once a provider is configured.
 
-7. **Publish a privacy notice.** `docs/privacy.md` is a starting point that describes what this code stores. Review it, add who runs the site and how to contact them, and check what your local law requires.
+7. **Optional: Google Drive.** People can save more than the account limits in their own Google Drive. It uses the Google OAuth client from step 5 (`GOOGLE_CLIENT_ID`, which `/api/config` passes to the browser: a client ID isn't secret). In the same Google Cloud project:
+   - Enable the **Google Drive API** (*APIs & Services → Library*).
+   - On the OAuth consent screen, add the scope `https://www.googleapis.com/auth/drive.file`. It only covers files the app creates, and Google lists it as non-sensitive, so it shouldn't need Google's app verification. Check the consent screen's scope list to confirm.
+   - Keep `https://YOUR-SITE` as an authorized JavaScript origin.
+
+   The Google Drive tab appears in *My circuits* once `GOOGLE_CLIENT_ID` is set. A deployment that offers only GitHub sign-in can still offer Drive: set `GOOGLE_CLIENT_ID` alone (without the secret, Google sign-in stays off). On static hosting without the Worker, build with `VITE_GOOGLE_CLIENT_ID` instead.
+
+8. **Publish a privacy notice.** `docs/privacy.md` is a starting point that describes what this code stores. Review it, add who runs the site and how to contact them, and check what your local law requires.
 
 Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
+
+## Limits and cost
+
+The site is meant to run on Cloudflare's free plan. What each account can keep is set in `src/io/limits.ts` (3 boards of up to 20 parts, 20 components, 10 share links, 32 KB each), and the Worker enforces it. When a save is refused, the API answers 403 with a `limit` code, and the app offers Google Drive or browser storage instead. Raise the numbers there if you're on a paid plan.
+
+- **Storage:** an account holds at most about 1 MB, so the free plan's D1 storage covers thousands of heavy users.
+- **Requests:** opening a share link is cached for 5 minutes at each Cloudflare location, so a popular embed costs one database read per location rather than one per view. Everything else (the app and the simulator) is static files, which aren't billed.
+- On the free plan, going over Cloudflare's daily allowance makes `/api` requests fail until the next day; it doesn't bill you.
 
 ## Local development
 

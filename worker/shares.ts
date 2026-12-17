@@ -8,9 +8,9 @@
  *   GET    /api/shares/:id   open one (anyone)
  *   DELETE /api/shares/:id   delete one of yours (signed in)
  */
-import { cleanTitle, fail, json, readCircuit, readJson, type DB } from "./circuits";
+import { LIMITS } from "../src/io/limits";
+import { checkBoard, cleanTitle, fail, json, overLimit, readCircuit, readJson, type DB } from "./circuits";
 
-export const MAX_SHARES = 1000;
 const ID_LEN = 8;
 const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no look-alikes (l 1 I O 0 o)
 export const SHARE_ID = /^[a-zA-Z0-9]{8}$/;
@@ -53,16 +53,20 @@ export async function handleShares(req: Request, url: URL, db: DB, userId: strin
       if (d instanceof Response) return d;
       const c = readCircuit(d.circuit);
       if (typeof c === "string") return fail(400, c);
-      const count = await db.prepare(`select count(*) as n from shares where user_id = ?`).bind(userId).first<{ n: number }>();
-      if ((count?.n ?? 0) >= MAX_SHARES) return fail(403, `You can have up to ${MAX_SHARES} share links. Delete old ones to make room.`);
       const title = cleanTitle(c.title, "Untitled circuit");
+      const body = JSON.stringify({ ...c, title });
+      // any size of board can be shared (a Drive board too), as long as the snapshot fits
+      const bad = checkBoard(c, body, false);
+      if (bad) return bad;
+      const count = await db.prepare(`select count(*) as n from shares where user_id = ?`).bind(userId).first<{ n: number }>();
+      if ((count?.n ?? 0) >= LIMITS.shares) return overLimit("shares");
       const created = now();
       // 56^8 ids: a clash is very unlikely, but never overwrite one
       for (let i = 0; i < 5; i++) {
         const sid = newShareId();
         const res = await db
           .prepare(`insert into shares (id, user_id, title, body, created) values (?, ?, ?, ?, ?) on conflict (id) do nothing`)
-          .bind(sid, userId, title, JSON.stringify({ ...c, title }), created)
+          .bind(sid, userId, title, body, created)
           .run();
         if (res.meta.changes) return json({ id: sid, title, created }, 201);
       }

@@ -228,6 +228,11 @@ function buildPartDef(d: ComponentDef): PartDef {
     summary: d.params.length ? (v) => d.params.map((p) => `${p.key}=${v[p.key] ?? p.default}`).join(" ") : undefined,
     spice(inst, nets, ctx) {
       block ??= subckt(d);
+      // never simulate a component with problems (an unchecked model from someone else's file, a missing pin)
+      if (block.errors.length) {
+        ctx.error(`${inst.name} (${d.name}) can't be simulated: ${block.errors[0]}`);
+        return [];
+      }
       for (const f of block.includes) ctx.include(f);
       for (const t of block.topLevel) ctx.model(t);
       ctx.model(block.text);

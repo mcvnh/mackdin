@@ -1,0 +1,28 @@
+/**
+ * What an account can keep on our server (Cloudflare D1, free plan). Shared by the Worker, which
+ * enforces it, and the app, which explains it. Anything bigger goes to the user's Google Drive.
+ */
+export const LIMITS = {
+  /** saved boards per account */
+  circuits: 3,
+  /** parts on a board saved to the account */
+  parts: 20,
+  /** components in My components kept in the account */
+  components: 20,
+  /** share links per account */
+  shares: 10,
+  /** largest board, component or share, as stored JSON */
+  bytes: 32 * 1024,
+} as const;
+
+/** Why the server refused a save; the app offers Google Drive for these. */
+export type LimitCode = "circuits" | "parts" | "components" | "shares" | "bytes";
+
+export const limitMessage = (code: LimitCode): string =>
+  ({
+    circuits: `Your account can keep ${LIMITS.circuits} boards.`,
+    parts: `Boards saved to your account can have up to ${LIMITS.parts} parts.`,
+    components: `Your account can keep ${LIMITS.components} components.`,
+    shares: `You can have up to ${LIMITS.shares} share links. Delete an old one to make room.`,
+    bytes: `That's over ${LIMITS.bytes / 1024} KB, the most your account keeps for one item.`,
+  })[code];

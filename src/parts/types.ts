@@ -27,6 +27,8 @@ export interface EmitCtx {
   /** register a .model / .subckt block (deduplicated by exact text) */
   model(text: string): void;
   include(file: string): void;
+  /** report a problem that stops the circuit from being simulated */
+  error(msg: string): void;
   /** the instance's SPICE element name with the given prefix letter, e.g. "R1" or "EU1" */
   name(prefix?: string): string;
   /** the analysis this netlist runs ("op" for live runs): parts with moving mechanics behave differently in "tran" */

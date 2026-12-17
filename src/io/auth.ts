@@ -4,6 +4,7 @@
  * there, status becomes "unavailable" and the app hides everything about accounts.
  */
 import { create } from "zustand";
+import { initDrive } from "./drive";
 
 export interface User {
   id: string;
@@ -41,10 +42,13 @@ export async function initAuth() {
   try {
     const res = await fetch("/api/config", { credentials: "same-origin" });
     if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) throw new Error("no API");
-    const cfg = (await res.json()) as { providers: string[]; devLogin: boolean };
+    const cfg = (await res.json()) as { providers: string[]; devLogin: boolean; googleClientId?: string | null };
     useAuth.setState({ providers: cfg.providers, devLogin: cfg.devLogin });
+    initDrive(cfg.googleClientId);
     if (!cfg.providers.length && !cfg.devLogin) return useAuth.setState({ status: "unavailable" });
   } catch {
+    // no Worker: Drive still works if the build has VITE_GOOGLE_CLIENT_ID
+    initDrive();
     return useAuth.setState({ status: "unavailable" });
   }
   await refreshSession();

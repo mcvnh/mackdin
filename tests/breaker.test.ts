@@ -8,7 +8,7 @@ function partSpice(type: string, name: string, nets: string[], params: Record<st
   const def = getDef(type);
   const models: string[] = [];
   const inst = { id: name, type, name, x: 0, y: 0, rot: 0 as const, mirror: false, params: { ...defaultParams(def), ...params } };
-  const lines = def.spice!(inst, nets, { model: (t) => void (models.includes(t) || models.push(t)), include() {}, name: (p = def.prefix) => (name.startsWith(p) ? name : `${p}${name}`), analysis });
+  const lines = def.spice!(inst, nets, { model: (t) => void (models.includes(t) || models.push(t)), include() {}, error() {}, name: (p = def.prefix) => (name.startsWith(p) ? name : `${p}${name}`), analysis });
   return [...models, ...lines];
 }
 
