@@ -1,3 +1,7 @@
+# Older pnpm versions (Cloudflare's build image defaults to pnpm 9) refuse this file without `packages`.
+packages:
+  - "."
+# Wrangler needs these install scripts: esbuild's binary and workerd, the local Cloudflare runtime.
 allowBuilds:
   esbuild: true
   workerd: true
