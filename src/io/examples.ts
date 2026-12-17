@@ -362,17 +362,18 @@ export const EXAMPLES: Example[] = [
         b.add("label", at.x, at.y, { rot, params: { net } });
       };
 
-      // supply and consumer unit: mains → main switch → RCD (live and neutral) → meter → busbar.
+      // supply and consumer unit: mains → main switch → RCD (live and neutral) → power meter → busbar.
       // Neutral and earth are joined only at the supply (the ground symbol is earth).
       const mains = b.add("mains", 80, 200, { name: "MAINS", params: { V: "220", freq: "50" } });
       const main = b.add("switch", 150, 170, { name: "MAIN", params: { state: "closed" } });
       const rcd = b.add("rcd", 250, 180, { name: "RCD", params: { idn: "30m" } });
-      const am = b.add("ammeter", 330, 170, { name: "IMAIN" });
+      const am = b.add("wattmeter", 330, 170, { name: "PMAIN" });
       b.wire([mains, 0], [main, 0]).wire([main, 1], [rcd, 0]).wire([rcd, 2], [am, 0]);
       const n0 = b.pin([mains, 1]);
       b.wire([mains, 1], { x: 200, y: n0.y }).wire({ x: 200, y: n0.y }, { x: 200, y: 190 }).wire({ x: 200, y: 190 }, [rcd, 1]);
       b.wire([mains, 1], [b.add("ground", n0.x, n0.y + 30), 0]);
       lab([rcd, 3], "N", 1);
+      lab([am, 2], "N", 1);
 
       /** a lamp, or an appliance at its power factor (1: resistive; below 1: a motor, current lags) */
       type Load = { name: string; sw: string; kind: "lamp" | "appliance"; watts: number; on: boolean; pf?: number };
@@ -440,10 +441,10 @@ export const EXAMPLES: Example[] = [
         b.wire([ref, 1], [b.add("ground", at.x, at.y + 30), 0]);
       }
 
-      // a probe on the live busbar, for the transient plot of the 50 Hz waveform
-      lab([am, 1], "L", 3);
-      b.add("label", 330, 100, { rot: 2, params: { net: "L" } });
-      b.add("vprobe", 330, 100, { name: "live" });
+      // a voltmeter on the live busbar: 220 V RMS, and the 50 Hz waveform in a transient run
+      const vm = b.add("voltmeter", 420, 80, { name: "VMAINS" });
+      b.wire([vm, 0], [living.f, 0]).wire([vm, 1], [b.add("ground", 450, 110), 0]);
+      lab([vm, 0], "L", 3);
       return b.analysis({ kind: "op" }).c;
     },
   },

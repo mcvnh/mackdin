@@ -610,3 +610,19 @@ test("a transient run plays back on the schematic", async ({ page }) => {
   await page.getByRole("button", { name: "Stop playback" }).click();
   await expect(page.locator(".playback-time")).toHaveText("—");
 });
+
+test("meters read live values, then real power and a spectrum after a transient run", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await chooseExample(page, "House wiring: living room, bedroom and kitchen on 220 V");
+  const lcd = page.locator(".meter-lcd");
+  await expect(lcd.filter({ hasText: "220 V rms" })).toHaveCount(1);
+  // live runs the mains at its RMS value: the power meter can only give volts × amps
+  await expect(lcd.filter({ hasText: /VA$/ })).toHaveCount(1);
+  await page.getByRole("tablist", { name: "Analysis type" }).getByRole("tab", { name: "Transient" }).click();
+  await page.getByLabel("Stop time").fill("100m");
+  await page.getByLabel("Stop time").press("Tab");
+  await page.getByRole("button", { name: "Run simulation ▶" }).click();
+  await expect(lcd.filter({ hasText: /W\s*pf 0\.98 lag/ })).toHaveCount(1);
+  await page.getByRole("button", { name: "Spectrum" }).click();
+  await expect(page.getByText(/^Amplitude spectrum/)).toBeVisible();
+});

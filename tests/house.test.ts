@@ -4,6 +4,7 @@ import { generateNetlist } from "../src/model/netlist";
 import { fusesToBlow } from "../src/model/fuse";
 import { runNetlist } from "../src/sim/engine";
 import type { Circuit } from "../src/model/types";
+import { meterReadings } from "../src/model/measure";
 
 const build = () => EXAMPLES.find((e) => e.id === "house-wiring")!.build();
 const part = (c: Circuit, name: string) => c.parts.find((p) => p.name === name)!;
@@ -21,7 +22,7 @@ describe("house wiring example", () => {
     expect(v("v(l)")).toBeCloseTo(220, 0);
     // on at the start: ceiling light 100 W, TV 150 W, bedroom light 60 W, kitchen light 100 W, fridge 150 W
     // the fridge's motor (power factor 0.8) draws 150 W ÷ (220 V × 0.8): more than its watts suggest
-    expect(v("i(vimain)")).toBeCloseTo((100 + 150 + 60 + 100) / 220 + 150 / (220 * 0.8), 2);
+    expect(v("i(vpmain)")).toBeCloseTo((100 + 150 + 60 + 100) / 220 + 150 / (220 * 0.8), 2);
   });
 
   it("either two-way switch toggles the bedroom light", async () => {
@@ -126,4 +127,19 @@ describe("house wiring example", () => {
     expect(downs[0]).toBeCloseTo(0.01, 3);
     expect(downs[1]).toBeCloseTo(0.03, 3);
   });
+
+  it("the power meter reads real power and power factor after a transient run", async () => {
+    const c = build();
+    c.analysis = { ...c.analysis, kind: "tran", tran: { step: "50u", stop: "100m", start: "0" } };
+    const nl = generateNetlist(c);
+    const r = await runNetlist(nl.text);
+    expect(r.ok, r.errors.join("\n")).toBe(true);
+    const m = meterReadings({ kind: "tran", r, nl, circuit: c, t: null });
+    // 410 W of lamps and TV plus the 150 W fridge at pf 0.8: 560 W, 571 VA, pf 0.98 lagging
+    const pm = m.get(part(c, "PMAIN").id)!;
+    expect(parseFloat(pm.display[0])).toBeGreaterThan(550);
+    expect(parseFloat(pm.display[0])).toBeLessThan(570);
+    expect(pm.display[1]).toMatch(/^pf 0\.98 lag$/);
+    expect(m.get(part(c, "VMAINS").id)!.display[0]).toMatch(/^22[01](\.\d)? V rms$/);
+  }, 30000);
 });
