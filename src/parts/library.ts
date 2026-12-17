@@ -593,9 +593,25 @@ const button = (nc: boolean): PartDef => ({
   pins: H2,
   box: { x: -30, y: -20, w: 60, h: nc ? 33 : 24 },
   symbol: buttonSym(nc, false),
-  params: [select("pressed", "State", "no", [["no", "Released"], ["yes", "Pressed (held)"]]), ...contactParams],
-  summary: (v) => (v.pressed === "yes" ? "pressed" : ""),
-  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${onOff((i.params.pressed === "yes") !== nc, i.params)}`],
+  params: [
+    select("pressed", "State", "no", [["no", "Released"], ["yes", "Pressed (held)"]]),
+    p("hold", "Transient: press for", "0", "s", { help: "pressed from the start of a transient run for this long, then released (0: off)" }),
+    ...contactParams,
+  ],
+  summary: (v) => (v.pressed === "yes" ? "pressed" : (parseSpice(v.hold ?? "") || 0) > 0 ? `${withUnit(v.hold, "s")} press` : ""),
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const hold = parseSpice(i.params.hold ?? "") || 0;
+    if (!(hold > 0) || c.analysis !== "tran" || i.params.pressed === "yes") return [`${r} ${n[0]} ${n[1]} ${onOff((i.params.pressed === "yes") !== nc, i.params)}`];
+    // a timed press: the contact (in series with Ron, so the current still reads) follows a 1 → 0 step at `hold`
+    c.model(`.model OC_BTN_HOLD SW(Ron=1u Roff=${onOff(false, i.params)} Vt=0.5 Vh=0)`);
+    const [on, off] = nc ? ["0", "1"] : ["1", "0"];
+    return [
+      `${r} ${n[0]} ${r}_m ${onOff(true, i.params)}`,
+      `S${r} ${r}_m ${n[1]} ${r}_t 0 OC_BTN_HOLD`,
+      `V${r}_t ${r}_t 0 PWL(0 ${on} ${hold} ${on} ${hold + 1e-3} ${off})`,
+    ];
+  },
   current: rCurrent,
   press: { pressed: "yes" },
 });
@@ -671,6 +687,192 @@ export function relayEnergized(params: Record<string, string>, coilI: number | u
   if (coilI === undefined) return false;
   const vt = parseSpice(params.vpull) || 3.75;
   return Math.abs(coilI) * (parseSpice(params.rcoil) || 100) >= vt;
+}
+
+/* ----------------------------- rotary selector & wiper motor ----------------------------- */
+
+const ROT_N = 4;
+const ROT_Y = { A: [-80, -60, -40, -20], B: [20, 40, 60, 80] } as const;
+
+/** Names of a rotary switch's positions ("OFF,INT,LO,HI"), padded to four. */
+export function rotaryNames(params: Record<string, string>): string[] {
+  const given = (params.names ?? "").split(",").map((s) => s.trim());
+  return Array.from({ length: ROT_N }, (_, k) => given[k] || String(k + 1));
+}
+const rotaryPos = (params: Record<string, string>) => Math.min(ROT_N, Math.max(1, Math.round(Number(params.pos)) || 1));
+
+const rotarySym = (pos: number, names: string[]): Symbol => {
+  const paths: string[] = [];
+  const circles: NonNullable<Symbol["circles"]> = [];
+  const texts: NonNullable<Symbol["texts"]> = [];
+  for (const [pole, ys] of Object.entries(ROT_Y)) {
+    const pivotY = pole === "A" ? -50 : 50;
+    // common lead to the pivot, the wiper arm, and each contact's lead out to its pin
+    paths.push(`M-30 ${pivotY}H-12`, `M-10 ${pivotY} L9 ${ys[pos - 1]}`);
+    circles.push({ cx: -10, cy: pivotY, r: 2.5, fill: true });
+    ys.forEach((y, k) => {
+      paths.push(`M14 ${y}H30`);
+      circles.push({ cx: 12, cy: y, r: 2 });
+      texts.push({ x: 22, y: y - 3, t: names[k], size: 6 });
+    });
+  }
+  // the two poles turn together
+  paths.push("M-1 -40V-34 M-1 -26V-20 M-1 -12V-6 M-1 2V8 M-1 16V22 M-1 30V36");
+  texts.push({ x: -20, y: -54, t: "A", size: 6 }, { x: -20, y: 46, t: "B", size: 6 });
+  return { paths: [...paths], circles, texts };
+};
+
+const rotary: PartDef = {
+  type: "rotary",
+  title: "Rotary switch (2-pole, 4-way)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["selector", "rotary", "stalk", "multi position", "4 way", "wiper switch", "fan speed", "dp4t", "2 pole"],
+  description:
+    "Selector with two poles that turn together, like a car's wiper stalk or a fan-speed knob. In each position, COM A connects to one of A1–A4 and COM B to the matching B1–B4. Name the positions (e.g. OFF,INT,LO,HI) and double-click it on the canvas to step to the next one. Unused positions can be left unconnected.",
+  pins: [
+    { name: "COM A", x: -30, y: -50 },
+    ...ROT_Y.A.map((y, k) => ({ name: `A${k + 1}`, x: 30, y })),
+    { name: "COM B", x: -30, y: 50 },
+    ...ROT_Y.B.map((y, k) => ({ name: `B${k + 1}`, x: 30, y })),
+  ],
+  box: { x: -30, y: -90, w: 60, h: 180 },
+  symbol: rotarySym(1, ["1", "2", "3", "4"]),
+  params: [
+    select("pos", "Position", "1", [
+      ["1", "1"],
+      ["2", "2"],
+      ["3", "3"],
+      ["4", "4"],
+    ]),
+    p("names", "Position names", "1,2,3,4", undefined, { help: "comma-separated, e.g. OFF,INT,LO,HI", kind: "text" }),
+    ...contactParams,
+  ],
+  summary: (v) => rotaryNames(v)[rotaryPos(v) - 1],
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const pos = rotaryPos(i.params);
+    const out: string[] = [];
+    for (let k = 1; k <= ROT_N; k++) {
+      out.push(`${r}_a${k} ${n[0]} ${n[k]} ${onOff(k === pos, i.params)}`);
+      out.push(`${r}_b${k} ${n[5]} ${n[5 + k]} ${onOff(k === pos, i.params)}`);
+    }
+    return out;
+  },
+  toggle: (v) => ({ pos: String((rotaryPos(v) % ROT_N) + 1) }),
+  sparePins: true,
+};
+
+/**
+ * Windscreen wiper motor: a geared DC motor with a low- and a high-speed brush and a cam-operated
+ * park switch. The motor is the DC motor model (armature resistance, back-EMF, inertia, friction,
+ * load torque); the high brush sees a smaller back-EMF constant, so it runs faster. In transient
+ * runs the output shaft turns (motor speed ÷ gear ratio) and the cam switches PARK from B+ to
+ * ground near the rest position. That keeps the motor running until the blades are parked after
+ * it is switched off, then shorts the armature to brake it. In live (operating point) runs the
+ * blades are taken to be parked.
+ */
+const PARK_CENTRE = 0.35; // rad: the shaft rests mid-way through the cam's park zone
+const wiperMotor: PartDef = {
+  type: "wiper_motor",
+  title: "Wiper motor (2-speed, self-parking)",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["wiper", "windscreen", "windshield", "park switch", "self parking", "car", "automotive", "gear motor", "two speed"],
+  description:
+    "A car's windscreen wiper motor: a geared DC motor with LOW and HIGH speed brushes (the common brush goes to ground) and a cam-operated park switch. The cam connects PARK to B+ while the blades are anywhere on the screen and to ground when they reach the rest position. Wired the usual way (the switch's OFF position feeds the motor from PARK), switching off mid-sweep keeps the motor running until the blades park, then shorts the armature so it stops at once. Shaft rotation and parking show in transient runs; live runs treat the blades as parked. Wipes per minute show on the canvas.",
+  pins: [
+    { name: "LO", x: -40, y: -20 },
+    { name: "HI", x: -40, y: 0 },
+    { name: "PARK", x: -40, y: 20 },
+    { name: "B+", x: 20, y: -40 },
+    { name: "GND", x: 0, y: 40 },
+  ],
+  box: { x: -40, y: -40, w: 74, h: 80 },
+  symbol: {
+    paths: [
+      // brushes into the armature, common brush to ground
+      "M-40 -20H-20L-11 -9 M-40 0H-16 M0 16V40",
+      // park switch: B+ and ground contacts, the cam-driven blade to PARK
+      "M20 -40V-22 M20 26V32H0 M-40 20H-24V32H8V12L20 -18",
+      // the cam
+      "M28 -2a6 6 0 1 1 0 .01",
+    ],
+    circles: [
+      { cx: 0, cy: 0, r: 16 },
+      { cx: 20, cy: -20, r: 2.5 },
+      { cx: 20, cy: 24, r: 2.5 },
+    ],
+    texts: [
+      { x: 0, y: 4, t: "M", size: 12 },
+      { x: -32, y: -23, t: "LO", size: 5 },
+      { x: -32, y: -3, t: "HI", size: 5 },
+      { x: -30, y: 17, t: "PARK", size: 5 },
+      { x: 28, y: -34, t: "B+", size: 6 },
+    ],
+  },
+  params: [
+    p("ra", "Armature resistance", "0.8", "Ω"),
+    p("ke", "Back-EMF constant Ke", "35m", "V·s/rad", { help: "low-speed brush; Ke ≈ rated V ÷ no-load speed" }),
+    p("hi", "High-speed ratio", "1.4", undefined, { help: "the high brush sees Ke ÷ this, so it runs about this much faster" }),
+    p("gear", "Gear ratio", "60", undefined, { help: "motor turns per wipe cycle" }),
+    p("j", "Inertia (motor + linkage)", "200u", "kg·m²"),
+    p("b", "Friction", "20u", "N·m·s"),
+    p("tl", "Blade drag torque", "80m", "N·m", { help: "wet glass; more for a dry or icy screen" }),
+    p("zone", "Park zone", "50", "°", { help: "how far the cam holds PARK at ground, in output-shaft degrees" }),
+  ],
+  summary: () => "",
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const num = (k: string, d: number) => {
+      const x = parseSpice(i.params[k] ?? "");
+      return Number.isFinite(x) && x > 0 ? x : d;
+    };
+    const [lo, hi, park, bp, gnd] = n;
+    const ke = num("ke", 0.035);
+    const keHi = ke / num("hi", 1.4);
+    const ra = num("ra", 0.8);
+    const gear = num("gear", 60);
+    const half = (num("zone", 50) / 2) * (Math.PI / 180);
+    const w = motorNode(r);
+    const th = `${r}_th`;
+    const pk = `${r}_pk`;
+    const lines = [
+      // low-speed brush: Ra + back-EMF + 0 V current sense; the high brush the same with a smaller Ke
+      `${r} ${lo} ${r}_a ${ra}`,
+      `B${r}_e ${r}_a ${r}_c V=${ke}*V(${w})`,
+      `V${r}_s ${r}_c ${gnd} 0`,
+      `${r}_h ${hi} ${r}_ha ${ra}`,
+      `B${r}_eh ${r}_ha ${r}_hc V=${keHi}*V(${w})`,
+      `V${r}_sh ${r}_hc ${gnd} 0`,
+      // mechanics: node voltage = motor speed (rad/s)
+      `C${r}_j ${w} 0 ${num("j", 2e-4)}`,
+      `R${r}_f ${w} 0 ${1 / num("b", 2e-5)}`,
+      `B${r}_t 0 ${w} I=${ke}*I(V${r}_s)+${keHi}*I(V${r}_sh)`,
+      `B${r}_l ${w} 0 I=${num("tl", 0.08)}*tanh(V(${w}))`,
+      // cam, break before make: the run control is 1 while the blades are on the screen, the park control
+      // is 1 in the park zone, and both are 0 for about a degree in between, so B+ is never shorted to
+      // ground (smoothed, for convergence)
+      `B${r}_pr ${pk}_r 0 V=0.5*(1-tanh(300*(cos(V(${th})-${PARK_CENTRE})-${(Math.cos(half) - 0.01).toFixed(6)})))`,
+      `B${r}_pk ${pk} 0 V=0.5*(1+tanh(300*(cos(V(${th})-${PARK_CENTRE})-${(Math.cos(half) + 0.01).toFixed(6)})))`,
+      // park switch: PARK to B+ while running, to ground when parked (10 mΩ contacts)
+      `B${r}_run ${park} ${bp} I=(${vNode(park)}-${vNode(bp)})*(V(${pk}_r)*100+1e-9)`,
+      `B${r}_par ${park} ${gnd} I=(${vNode(park)}-${vNode(gnd)})*(V(${pk})*100+1e-9)`,
+    ];
+    if (c.analysis === "tran") {
+      // output-shaft angle integrates the speed; the blades start parked
+      lines.push(`C${r}_th ${th} 0 1`, `R${r}_th ${th} 0 1G`, `B${r}_th 0 ${th} I=V(${w})/${gear}`);
+      c.model(`.ic v(${w})=0 v(${th})=${PARK_CENTRE}`);
+    } else lines.push(`V${r}_th ${th} 0 ${PARK_CENTRE}`);
+    return lines;
+  },
+  current: rCurrent,
+  sparePins: true,
+};
+
+/** Wipe cycles per minute of a wiper motor from its live speed node (rad/s). */
+export function wipesPerMinute(params: Record<string, string>, w: number): number {
+  return (w * 60) / (2 * Math.PI) / (parseSpice(params.gear ?? "") || 60);
 }
 
 /* ----------------------------- sources ----------------------------- */
@@ -1236,6 +1438,16 @@ Rdl dis gx 1G
 Rq vcc gx 3k
 .ends OC_NE555`;
 
+/* An astable has no DC steady state, and the hard latch above leaves the operating-point solver
+ * hunting (or hanging) for one. For op/DC/AC the latch is smooth instead: it settles where the
+ * timing capacitor sits at a threshold, a fair snapshot of a running timer. */
+const NE555_DC_SUBCKT = NE555_SUBCKT.replace(
+  /^Bq q 0 V=.*$/m,
+  "Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : (0.5*(1-tanh(20*(V(trig)-V(n1)))) + 0.5*(1+tanh(20*(V(trig)-V(n1))))*0.5*(1-tanh(20*(V(thr)-V(ctrl))))*V(qd))",
+)
+  .replace(".subckt OC_NE555 ", ".subckt OC_NE555_DC ")
+  .replace(".ends OC_NE555", ".ends OC_NE555_DC");
+
 const ne555: PartDef = {
   type: "ne555",
   title: "555 timer",
@@ -1271,8 +1483,12 @@ const ne555: PartDef = {
   },
   params: [],
   spice: (_i, n, c) => {
-    c.model(NE555_SUBCKT);
-    return [`${c.name("X")} ${n.join(" ")} OC_NE555`];
+    if (c.analysis === "tran") {
+      c.model(NE555_SUBCKT);
+      return [`${c.name("X")} ${n.join(" ")} OC_NE555`];
+    }
+    c.model(NE555_DC_SUBCKT);
+    return [`${c.name("X")} ${n.join(" ")} OC_NE555_DC`];
   },
 };
 
@@ -1613,6 +1829,7 @@ export const PARTS: PartDef[] = [
   lamp,
   fuse,
   motor,
+  wiperMotor,
   buzzer,
   sw,
   spdt,
@@ -1620,6 +1837,7 @@ export const PARTS: PartDef[] = [
   button(true),
   relay,
   relaySpst,
+  rotary,
   vdc,
   battery,
   vsin,
@@ -1682,6 +1900,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "spdt") return spdtSym(params.pos);
   if (type === "button_no" || type === "button_nc") return buttonSym(type === "button_nc", params.pressed === "yes");
   if (type === "seg7") return seg7Sym(params.lit ?? "", params.color);
+  if (type === "rotary") return rotarySym(rotaryPos(params), rotaryNames(params));
   if (isRelay(type)) return relaySym(params.energized === "1", type === "relay");
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
@@ -1729,6 +1948,8 @@ const DESIGNATORS: Record<string, string> = {
   button_nc: "SW",
   relay: "K",
   relay_spst: "K",
+  rotary: "S",
+  wiper_motor: "M",
   lamp: "LA",
   battery: "BT",
   ne555: "U",

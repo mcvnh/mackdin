@@ -109,6 +109,23 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Remove D1 and look at the coil voltage at switch-off.",
     ],
   },
+  wipers: {
+    group: "Switching and loads",
+    details: [
+      "The wiper motor has a cam-operated park switch. While the blades are on the screen it connects PARK to 12V; at the rest position it connects PARK to ground. With the relay released, the low-speed brush is fed from PARK, so a motor switched off mid-sweep keeps running until the blades park. There PARK grounds the brush, shorting the armature, and the motor brakes to a stop at once.",
+      "Q1 pulls the relay in whenever its drive line (DRV) is high. Three things can drive it, each through its own diode: the stalk's LO position (continuous wiping), the 555 timer in INT, and the wash timer.",
+      "In INT the 555 runs as an astable with a diode across the delay pot. It gives a short pulse (RA × CT), just long enough to start a sweep, then a long pause (DELAY × CT). The park switch finishes each sweep.",
+      "Pressing WASH runs the pump and charges CW through D5. CW keeps the relay in for a few seconds after the button is released, so the wipers clear the washer fluid with about three sweeps and then park.",
+      "HI feeds the high-speed brush directly from the stalk's first pole, while the second pole disconnects the low brush.",
+    ],
+    tryIt: [
+      "Run the transient analysis: the 1 s wash press gives three sweeps, then the blades park.",
+      "Double-click the stalk to step it to INT and run again: one sweep about every 4 s. Turn the DELAY pot to change the pause.",
+      "Set the stalk to LO or HI with Live on to see the wipe rate, about 48 and 61 a minute.",
+      "Make CW bigger for more sweeps after washing.",
+      "Raise the blade drag torque (a dry screen) and watch the motor current climb.",
+    ],
+  },
   "night-light": {
     group: "Sensors",
     details: [

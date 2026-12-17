@@ -29,6 +29,8 @@ export interface EmitCtx {
   include(file: string): void;
   /** the instance's SPICE element name with the given prefix letter, e.g. "R1" or "EU1" */
   name(prefix?: string): string;
+  /** the analysis this netlist runs ("op" for live runs): parts with moving mechanics behave differently in "tran" */
+  analysis: "op" | "dc" | "ac" | "tran";
 }
 
 export interface PartDef {
@@ -56,6 +58,8 @@ export interface PartDef {
   toggle?(params: Record<string, string>): Record<string, string> | null;
   /** momentary part: params patch while the mouse is held on it */
   press?: Record<string, string>;
+  /** unused pins are normal (a selector's spare positions): don't warn when they are left unconnected */
+  sparePins?: boolean;
   /** label position in local coords (default above box) */
   labelAt?: Pt;
 }

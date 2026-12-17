@@ -305,13 +305,13 @@ test("every library part can be previewed and placed without crashing", async ({
   const canvas = page.getByTestId("canvas");
   const box = (await canvas.boundingBox())!;
   const titles = await page.locator(".parts-panel .part-item > span").allTextContents();
-  expect(Math.ceil(titles.length / 10) * 70 + 50).toBeLessThan(box.height);
+  expect(Math.ceil(titles.length / 12) * 60 + 50).toBeLessThan(box.height);
   expect(titles.length).toBeGreaterThan(30);
   for (const [i, title] of titles.entries()) {
     await page.getByRole("complementary", { name: "Parts" }).getByRole("button", { name: title, exact: true }).click();
-    // a 10-wide grid that stays inside the canvas
-    const x = box.x + 60 + (i % 10) * ((box.width - 120) / 9);
-    const y = box.y + 50 + Math.floor(i / 10) * 70;
+    // a 12-wide grid that stays inside the canvas
+    const x = box.x + 60 + (i % 12) * ((box.width - 120) / 11);
+    const y = box.y + 50 + Math.floor(i / 12) * 60;
     await page.mouse.move(x, y, { steps: 2 }); // draws the preview
     await page.mouse.click(x, y);
     await page.keyboard.press("Escape");
@@ -567,7 +567,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(18);
+  await expect(options).toHaveCount(19);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();
@@ -581,7 +581,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await expect(dlg.getByText(/No example matches/)).toBeVisible();
 
   await dlg.getByRole("searchbox", { name: "Search examples" }).fill("relay");
-  await expect(options).toHaveCount(2);
+  await expect(options).toHaveCount(3);
   await page.keyboard.press("ArrowDown");
   const picked = (await dlg.locator('[aria-selected="true"] b').textContent())!;
   await expect(dlg.getByRole("heading", { name: picked, exact: true })).toBeVisible();

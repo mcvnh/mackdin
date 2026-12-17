@@ -410,7 +410,7 @@ describe("digital parts", () => {
     const def = getDef(type);
     const models: string[] = [];
     const inst = { id: "u", type, name: "U1", x: 0, y: 0, rot: 0 as const, mirror: false, params: { ...defaultParams(def), ...params } };
-    const lines = def.spice!(inst, nets, { model: (t) => void (models.includes(t) || models.push(t)), include() {}, name: (p = def.prefix) => `${p}U1` });
+    const lines = def.spice!(inst, nets, { model: (t) => void (models.includes(t) || models.push(t)), include() {}, name: (p = def.prefix) => `${p}U1`, analysis: "tran" });
     return [...models, ...lines].join("\n");
   };
   const at = (r: Awaited<ReturnType<typeof runNetlist>>, node: string, t: number) => {

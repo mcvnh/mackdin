@@ -6,7 +6,7 @@ import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
-import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized, seg7Lit } from "../parts/library";
+import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -62,7 +62,7 @@ export function Canvas() {
     if (!live || !liveOp) return [];
     const out: Rotor[] = [];
     for (const p of circuit.parts)
-      if (p.type === "motor") {
+      if (p.type === "motor" || p.type === "wiper_motor") {
         const rpm = motorRpm(p, liveOp.nodeV);
         if (rpm !== undefined && Math.abs(rpm) > 1) out.push({ at: { x: p.x, y: p.y }, rpm });
       }
@@ -515,7 +515,7 @@ export function Canvas() {
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               overload={over.has(p.id)}
-              rpm={p.type === "motor" && live ? motorRpm(p, liveOp?.nodeV) : undefined}
+              rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
               dangling={nets.dangling}
@@ -677,7 +677,14 @@ export const PartView = memo(function PartView({
   const symParams = energized || lit ? { ...part.params, ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
   const horizontal = b.x2 - b.x1 >= b.y2 - b.y1;
-  const summary = rpm !== undefined ? `${Math.round(rpm).toLocaleString("en-US")} rpm` : compact(def.summary?.(part.params) ?? "") || undefined;
+  const summary =
+    rpm !== undefined
+      ? part.type === "wiper_motor"
+        ? Math.abs(rpm) > 1
+          ? `${Math.round(wipesPerMinute(part.params, (rpm * 2 * Math.PI) / 60))} wipes/min`
+          : "parked"
+        : `${Math.round(rpm).toLocaleString("en-US")} rpm`
+      : compact(def.summary?.(part.params) ?? "") || undefined;
   const showName = part.type !== "ground" && part.type !== "label";
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
@@ -736,7 +743,7 @@ export const PartView = memo(function PartView({
       {pinNets &&
         dangling &&
         def.pins.map((pin, i) =>
-          dangling.has(pinNets[i]) && part.type !== "vprobe" ? (
+          dangling.has(pinNets[i]) && part.type !== "vprobe" && !def.sparePins ? (
             <circle key={i} {...(() => {
               const w = toWorld(pin, part);
               return { cx: w.x, cy: w.y };

@@ -88,6 +88,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       },
       include: (f: string) => includes.add(f),
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
+      analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,
     };
     let emitNets = pinNets;
     if (opts.pinCurrents) {
@@ -129,6 +130,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     const owner = c.parts.find((p) => nets.pinNets.get(p.id)?.includes(nm));
     if (!owner) continue;
     const def = getDef(owner.type);
+    if (def.sparePins) continue;
     const pin = def.pins[nets.pinNets.get(owner.id)!.indexOf(nm)];
     if (owner.type === "label") warnings.push(`Net label “${owner.params.net ?? owner.name}” isn't connected to anything (net ${nm}).`);
     else if (def.pins.length === 1) warnings.push(`${owner.name} isn't connected to anything (net ${nm}).`);

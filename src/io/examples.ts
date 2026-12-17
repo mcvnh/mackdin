@@ -232,6 +232,125 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "wipers",
+    title: "Windscreen wipers with intermittent and wipe-after-wash",
+    blurb:
+      "A car's complete wiper circuit: a 4-position stalk (OFF, INT, LO, HI), a self-parking two-speed motor, a 555 interval timer and a washer that triggers extra wipes. The transient run presses the wash button for 1 s: watch the pump run, the wipers sweep about three times, then park.",
+    build() {
+      const b = new CircuitBuilder("Windscreen wipers");
+      /** a net label on a pin; `rot` 2 points the label left, 1 down, 3 up */
+      const lab = (ref: PinRef, net: string, rot: Rot = 0) => {
+        const at = b.pin(ref);
+        b.add("label", at.x, at.y, { rot, params: { net } });
+      };
+      const gnd = (ref: PinRef, dy = 30) => {
+        const at = b.pin(ref);
+        b.wire(ref, [b.add("ground", at.x, at.y + dy), 0]);
+      };
+
+      // supply: battery → fuse → ignition switch → the switched 12V feed
+      const bat = b.add("battery", 60, 200, { params: { type: "lead12" } });
+      const fuse = b.add("fuse", 130, 140, { params: { rating: "15" } });
+      const ign = b.add("switch", 220, 140, { name: "IGN", params: { state: "closed" } });
+      b.wire([bat, 0], [fuse, 0]).wire([fuse, 1], [ign, 0]);
+      gnd([bat, 1]);
+      lab([ign, 1], "12V");
+
+      // the stalk: pole A picks INT / LO / HI, pole B routes the low brush through the relay (OFF, INT, LO)
+      const stalk = b.add("rotary", 400, 300, { name: "STALK", params: { names: "OFF,INT,LO,HI", pos: "1" } });
+      lab([stalk, 0], "12V", 2);
+      lab([stalk, 2], "INT");
+      lab([stalk, 4], "HI");
+      lab([stalk, 5], "LO", 2);
+      b.wire([stalk, 6], [stalk, 7]).wire([stalk, 7], [stalk, 8]);
+      lab([stalk, 8], "KCOM");
+
+      // wiper relay, driven by Q1; NC feeds the low brush from the park switch, NO from 12V
+      const k = b.add("relay", 640, 200, { name: "K1", params: { rcoil: "90", vpull: "7" } });
+      lab([k, 0], "12V", 2);
+      const dFly = b.add("diode", 560, 200, { name: "D2", rot: 3 });
+      b.wire([dFly, 1], [k, 0]).wire([dFly, 0], [k, 1]);
+      lab([k, 2], "12V");
+      lab([k, 3], "PARK");
+      lab([k, 4], "KCOM");
+      const q = b.add("npn", 600, 290, { name: "Q1" });
+      b.wire([k, 1], [q, 0]);
+      gnd([q, 2]);
+      // RB ends on Q1's base; D1 brings in the stalk's LO position
+      const rb = b.add("resistor", 550, 290, { name: "RB", params: { R: "4.7k" } });
+      const dLo = b.add("diode", 490, 260, { name: "D1" });
+      b.wire([stalk, 3], [dLo, 0]).wire([dLo, 1], [rb, 0]);
+      lab([dLo, 1], "DRV");
+      const rpd = b.add("resistor", 580, 340, { name: "RPD", rot: 1, params: { R: "47k" } });
+      b.wire([q, 1], [rpd, 0]);
+      gnd([rpd, 1]);
+
+      // the motor
+      const m = b.add("wiper_motor", 820, 330, { name: "M1" });
+      lab([m, 0], "LO", 2);
+      lab([m, 1], "HI", 2);
+      lab([m, 2], "PARK", 2);
+      lab([m, 3], "12V", 3);
+      gnd([m, 4]);
+
+      // interval timer: a 555 powered only in INT; the diode makes the "wipe" pulse short (RA·C)
+      // and the pot sets the pause (RDELAY·C)
+      const u = b.add("ne555", 390, 540, { name: "U1" });
+      lab([u, 7], "INT", 3);
+      b.wire([u, 3], [u, 7]);
+      gnd([u, 0]);
+      // timing column left of the 555: RA on top, the DELAY pot (as a variable resistor) and its
+      // bypass diode D3 side by side, CT at the bottom
+      const ra = b.add("resistor", 220, 450, { name: "RA", rot: 1, params: { R: "10k" } });
+      lab([ra, 0], "INT", 3);
+      // the pot points its wiper left (tied to its top end, so it is a variable resistor)
+      const delay = b.add("potentiometer", 220, 550, { name: "DELAY", rot: 3, params: { R: "220k" } });
+      const dCh = b.add("diode", 100, 550, { name: "D3", rot: 1 });
+      const ct = b.add("capacitor", 220, 640, { name: "CT", rot: 1, params: { C: "47u" } });
+      b.wire([ra, 1], [delay, 1]).wire([u, 6], [delay, 1]).wire([dCh, 0], [delay, 1]);
+      const wiperUp = { x: b.pin([delay, 2]).x, y: b.pin([delay, 1]).y };
+      b.wire([delay, 2], wiperUp).wire([dCh, 1], [delay, 0]).wire([delay, 0], [ct, 0]);
+      // THR and TRIG go down past the pot to the capacitor, clear of its label
+      const below = { x: b.pin([u, 1]).x, y: b.pin([ct, 0]).y };
+      b.wire([u, 5], [u, 1]).wire([u, 1], below).wire(below, [ct, 0]);
+      gnd([ct, 1]);
+      const cc = b.add("capacitor", 440, 600, { name: "CC", rot: 1, params: { C: "10n" } });
+      b.wire([u, 4], [cc, 0]);
+      gnd([cc, 1]);
+      const dOut = b.add("diode", 500, 520, { name: "D4" });
+      b.wire([u, 2], [dOut, 0]);
+      lab([dOut, 1], "DRV");
+
+      // washer: the button runs the pump and charges CW, which holds the relay in for a few wipes
+      const wash = b.add("button_no", 600, 500, { name: "WASH", params: { hold: "1" } });
+      lab([wash, 0], "12V", 2);
+      lab([wash, 1], "WASH", 3);
+      const pump = b.add("motor", 680, 560, { name: "PUMP", params: { tl: "5m" } });
+      const dW = b.add("diode", 720, 500, { name: "D5" });
+      b.wire([wash, 1], [dW, 0]);
+      b.tap([pump, 0], b.c.wires.length - 1);
+      gnd([pump, 1]);
+      const cw = b.add("capacitor", 780, 530, { name: "CW", rot: 1, params: { C: "330u" } });
+      const dHold = b.add("diode", 830, 500, { name: "D6" });
+      b.wire([dW, 1], [cw, 0]).wire([cw, 0], [dHold, 0]);
+      gnd([cw, 1]);
+      lab([dHold, 1], "DRV");
+
+      // scope probes on the signals worth plotting
+      [
+        ["LO", "LO brush"],
+        ["PARK", "PARK"],
+        ["DRV", "relay drive"],
+        ["WASH", "washer"],
+      ].forEach(([net, name], k) => {
+        const y = 110 + k * 40;
+        b.add("label", 920, y, { rot: 2, params: { net } });
+        b.add("vprobe", 920, y, { name });
+      });
+      return b.analysis({ kind: "tran", tran: { step: "2m", stop: "8", start: "0" } }).c;
+    },
+  },
+  {
     id: "night-light",
     title: "Night light (LDR)",
     blurb: "A light-dependent resistor and a 47 kΩ resistor form a divider that drives a transistor. Select the LDR and drag its light slider down: in the dark the transistor turns on and the LED lights.",
