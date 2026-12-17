@@ -14,6 +14,8 @@ export function BottomPanel() {
   const status = useStore((s) => s.status);
   const simError = useStore((s) => s.simError);
   const result = useStore((s) => s.result);
+  // while the circuit is still being drawn (no ground yet), loose pins are expected: no warning dot
+  const warned = useStore((s) => !s.simHint && (!!s.resultNetlist?.warnings.length || !!s.result?.warnings.length));
   return (
     <section className={`bottom${open ? "" : " collapsed"}`} aria-label="Results">
       {open && <ResizeHandle />}
@@ -22,6 +24,7 @@ export function BottomPanel() {
           <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => set({ bottomTab: t, bottomOpen: true })}>
             {t === "plot" ? "Results" : t === "netlist" ? "Netlist" : "Log"}
             {t === "log" && simError && <span className="dot-err" aria-label="has errors" />}
+            {t === "log" && !simError && warned && <span className="dot-warn" aria-label="has warnings" />}
           </button>
         ))}
         <div className="tabs-right">
@@ -105,15 +108,50 @@ function LogView() {
   );
 }
 
+function HintBox({ msg }: { msg: string }) {
+  return (
+    <div className="hint-box" role="status">
+      <span aria-hidden>ⓘ</span>
+      <div>
+        {msg.split("\n").map((l) => (
+          <p key={l}>{l}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Schematic warnings (loose pins…) shown with the results, not only in the Log. */
+function WarningStrip() {
+  const warnings = useStore((s) => s.resultNetlist?.warnings);
+  const set = useStore((s) => s.set);
+  if (!warnings?.length) return null;
+  return (
+    <div className="warn-strip" role="status">
+      <span aria-hidden>⚠</span>
+      <span className="warn-text">
+        {warnings[0]}
+        {warnings.length > 1 && <span className="muted"> (+{warnings.length - 1} more)</span>}
+      </span>
+      <button className="link" onClick={() => set({ bottomTab: "log" })}>
+        {warnings.length > 1 ? "See all" : "Details"}
+      </button>
+    </div>
+  );
+}
+
 function ResultsView() {
   const result = useStore((s) => s.result);
   const simError = useStore((s) => s.simError);
+  const simHint = useStore((s) => s.simHint);
   const status = useStore((s) => s.status);
   if (!result) {
     return (
       <div className="results-empty">
         {simError ? (
           <ErrorBox msg={simError} />
+        ) : simHint ? (
+          <HintBox msg={simHint} />
         ) : status === "loading" ? (
           <p className="muted">Loading the SPICE engine…</p>
         ) : (
@@ -127,6 +165,8 @@ function ResultsView() {
   return (
     <>
       {simError && <ErrorBox msg={simError} compact />}
+      {!simError && simHint && <HintBox msg={simHint} />}
+      {!simError && !simHint && <WarningStrip />}
       {result.kind === "op" ? <OpTable r={result} /> : <Charts r={result} />}
     </>
   );

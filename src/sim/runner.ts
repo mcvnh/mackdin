@@ -93,6 +93,17 @@ export function togglePlotVector(vec: string) {
   if (visible && !has) void runMain();
 }
 
+/**
+ * Netlist errors that only mean "still drawing" (nothing placed yet, or no ground yet) are shown
+ * as a hint, not as a red error; anything else is a real error.
+ */
+export const isSetupError = (e: string) => /^(The circuit is empty|No ground)/.test(e);
+function setupState(errors: string[]) {
+  return errors.every(isSetupError)
+    ? { status: "idle" as const, simError: null, simHint: errors.join("\n") }
+    : { status: "error" as const, simError: errors.join("\n"), simHint: null };
+}
+
 /** Run the configured analysis (or the custom netlist). */
 export async function runMain(opts: { fromLive?: boolean } = {}) {
   const st = useStore.getState();
@@ -105,12 +116,12 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     nl = generateNetlist(st.circuit);
     if (nl.errors.length) {
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
-      useStore.setState({ status: "error", simError: nl.errors.join("\n"), resultNetlist: nl, liveOp: null });
+      useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null });
       return;
     }
     text = nl.text;
   }
-  useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null });
+  useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
     const r = await simulate(text);
@@ -179,7 +190,7 @@ async function runLive() {
   if (kind === "op" && !flow) return runMain({ fromLive: true });
   const nl = generateNetlist(st.circuit, { analysis: "op", saveCurrents: true, pinCurrents: flow });
   if (nl.errors.length) {
-    useStore.setState({ liveOp: null, simError: nl.errors.join("\n"), status: "error", resultNetlist: nl });
+    useStore.setState({ liveOp: null, ...setupState(nl.errors), resultNetlist: nl });
     return;
   }
   try {

@@ -59,6 +59,8 @@ interface State {
   result: SimResult | null;
   resultNetlist: NetlistResult | null;
   simError: string | null;
+  /** Not an error yet: the circuit is still being drawn (empty, or no ground). */
+  simHint: string | null;
   live: boolean;
   flow: FlowMode;
   liveOp: LiveOp | null;
@@ -181,6 +183,7 @@ export const useStore = create<Store>()((set, get) => ({
   result: null,
   resultNetlist: null,
   simError: null,
+  simHint: null,
   live: true,
   flow: loadFlow(),
   liveOp: null,

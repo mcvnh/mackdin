@@ -124,7 +124,16 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     }
   }
 
-  for (const nm of nets.dangling) warnings.push(`Net ${nm} connects to only one pin.`);
+  // name the loose pin, so it can be found on the schematic
+  for (const nm of nets.dangling) {
+    const owner = c.parts.find((p) => nets.pinNets.get(p.id)?.includes(nm));
+    if (!owner) continue;
+    const def = getDef(owner.type);
+    const pin = def.pins[nets.pinNets.get(owner.id)!.indexOf(nm)];
+    if (owner.type === "label") warnings.push(`Net label “${owner.params.net ?? owner.name}” isn't connected to anything (net ${nm}).`);
+    else if (def.pins.length === 1) warnings.push(`${owner.name} isn't connected to anything (net ${nm}).`);
+    else warnings.push(`${owner.name} pin ${pin?.name ?? "?"} isn't connected to anything (net ${nm}).`);
+  }
 
   let dcSource: string | null = null;
   if (c.analysis.kind === "dc") {

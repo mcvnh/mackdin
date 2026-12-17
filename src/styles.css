@@ -1688,3 +1688,55 @@ a.tbtn {
   background: var(--panel-2);
 }
 
+/* ---------- setup hints and schematic warnings ---------- */
+.dot-warn {
+  position: absolute;
+  top: 6px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #d97706;
+}
+.hint-box {
+  margin: 10px auto;
+  max-width: 560px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  text-align: left;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.hint-box p {
+  margin: 0;
+}
+.warn-strip {
+  margin: 6px 10px 0;
+  padding: 4px 10px;
+  border-radius: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  background: color-mix(in srgb, #d97706 10%, transparent);
+  border: 1px solid color-mix(in srgb, #d97706 35%, transparent);
+}
+.warn-strip > span[aria-hidden] {
+  color: #d97706;
+}
+.warn-strip .warn-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.field-err {
+  margin: 4px 0 0;
+  color: var(--danger);
+}
+
