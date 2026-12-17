@@ -33,6 +33,7 @@ Requirements: Node 20+ and pnpm. The production build is a static site (see [Dep
 | Move, rotate, mirror | Drag parts (their wires re-route), `R` rotates and `M` mirrors, also while placing |
 | Edit values | Select a part and use the **Inspector** on the right. Values take SPICE suffixes (`4k7`, `10u`, `1Meg`) |
 | Select several | Drag a box on empty canvas, or Shift-click |
+| Name a net | Select a wire and type a name (e.g. `Vout`) in the Inspector. This adds or renames its net label |
 | Undo | `Ctrl Z` / `Ctrl Shift Z` (`Cmd` on macOS) |
 
 Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with the same name without drawing them.

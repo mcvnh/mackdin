@@ -8,7 +8,21 @@ import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 
 /** Text field that commits on blur/Enter (one undo step per edit). */
-function CommitInput({ value, onCommit, label, unit, invalid }: { value: string; onCommit(v: string): void; label: string; unit?: string; invalid?: (v: string) => boolean }) {
+function CommitInput({
+  value,
+  onCommit,
+  label,
+  unit,
+  invalid,
+  placeholder,
+}: {
+  value: string;
+  onCommit(v: string): void;
+  label: string;
+  unit?: string;
+  invalid?: (v: string) => boolean;
+  placeholder?: string;
+}) {
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   const bad = invalid?.(v);
@@ -17,6 +31,7 @@ function CommitInput({ value, onCommit, label, unit, invalid }: { value: string;
       <input
         className="input"
         aria-label={label}
+        placeholder={placeholder}
         value={v}
         onChange={(e) => setV(e.target.value)}
         onBlur={() => v !== value && onCommit(v)}
@@ -77,7 +92,7 @@ export function Inspector() {
             </>
           )}
         </dl>
-        <p className="muted small">Add a net label (L) to give this net a name.</p>
+        {net && net !== "0" && <NetNameField wireId={selWires[0]} net={net} />}
         {net && net !== "0" && <PlotNetButton net={net} />}
         <button className="btn danger" onClick={st.deleteSelection}>
           Delete wire
@@ -86,6 +101,28 @@ export function Inspector() {
     );
   }
   return <CircuitInfo />;
+}
+
+/** Name the selected wire's net (renames its labels, or adds one on the wire). */
+function NetNameField({ wireId, net }: { wireId: string; net: string }) {
+  const nameNet = useStore((s) => s.nameNet);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => setErr(null), [wireId, net]);
+  // auto-generated names (N001…) are shown as a placeholder, so typing starts from empty
+  const auto = /^N\d{3,}$/.test(net);
+  return (
+    <div>
+      <label className="lbl" htmlFor="net-name">
+        Name
+      </label>
+      <CommitInput label="Net name" value={auto ? "" : net} placeholder={auto ? `${net} (type a name, e.g. Vout)` : undefined} onCommit={(v) => setErr(v.trim() ? nameNet(wireId, v) : null)} />
+      {err && (
+        <p className="field-err small" role="alert">
+          {err}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Add the selected wire's net voltage to the results plot (or take it off). */

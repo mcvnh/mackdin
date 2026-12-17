@@ -3,6 +3,7 @@ import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, eq, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { routeWire } from "../editor/router";
+import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
 import { fingerprint, saveCircuit } from "../io/library";
@@ -108,6 +109,11 @@ interface Actions {
   duplicate(): void;
   setParam(partId: string, key: string, value: string, coalesce?: boolean): void;
   rename(partId: string, name: string): void;
+  /**
+   * Name the net a wire belongs to: renames the net labels already on it, or places a new label
+   * on the wire. Returns an error message instead when the name can't be used.
+   */
+  nameNet(wireId: string, name: string): string | null;
   toggleSwitch(partId: string): void;
   showToast(msg: string): void;
   setTheme(pref: ThemePref): void;
@@ -283,6 +289,42 @@ export const useStore = create<Store>()((set, get) => ({
     });
     set({ selParts: [id], selWires: [] });
     return id;
+  },
+  nameNet(wireId, name) {
+    const c = get().circuit;
+    const wire = c.wires.find((w) => w.id === wireId);
+    if (!wire || wire.points.length < 2) return "Select a wire first.";
+    const clean = sanitizeNet(name);
+    if (!name.trim()) return "Enter a name.";
+    if (/^(0|gnd)$/i.test(clean)) return "That name is reserved for ground: use a ground symbol (G).";
+    const nets = extractNets(c);
+    const net = nets.wireNets.get(wireId)!;
+    if (net === "0") return "This wire is ground.";
+    const here = c.parts.filter((p) => p.type === "label" && nets.pinNets.get(p.id)?.[0] === net);
+    // a label of that name elsewhere would join the two nets
+    const taken = c.parts.some((p) => p.type === "label" && sanitizeNet(p.params.net ?? "") === clean && nets.pinNets.get(p.id)?.[0] !== net);
+    if (taken) return `Another net is already called “${clean}”. Labels with the same name are connected, so pick a different name.`;
+    if (here.length) {
+      const ids = new Set(here.map((p) => p.id));
+      get().commit((d) => {
+        for (const p of d.parts) if (ids.has(p.id)) p.params.net = clean;
+      });
+      return null;
+    }
+    // a new label at the middle of the wire's longest segment (on a grid point of the segment)
+    let best = { len: -1, at: wire.points[0], vertical: false };
+    for (let i = 1; i < wire.points.length; i++) {
+      const a = wire.points[i - 1];
+      const b = wire.points[i];
+      const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+      if (len > best.len) best = { len, at: { x: snap((a.x + b.x) / 2), y: snap((a.y + b.y) / 2) }, vertical: a.x === b.x };
+    }
+    const id = uid("p");
+    get().commit((d) => {
+      // on a horizontal wire the label points up, so its text doesn't sit on the wire
+      d.parts.push({ id, type: "label", name: nextName(d as Circuit, "label"), x: best.at.x, y: best.at.y, rot: best.vertical ? 0 : 3, mirror: false, params: { net: clean } });
+    });
+    return null;
   },
   addWire(points) {
     if (points.length < 2) return;
