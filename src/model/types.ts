@@ -31,6 +31,8 @@ export interface AnalysisConfig {
   ac: { sweep: "dec" | "oct" | "lin"; points: string; fstart: string; fstop: string };
   dc: { source: string; start: string; stop: string; step: string };
   extra: string;
+  /** rerun the analysis for each of several values of one part parameter */
+  sweep?: { on: boolean; part: string; param: string; values: string };
 }
 
 export interface Circuit {

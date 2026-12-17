@@ -3,7 +3,10 @@ import { useStore, type FlowMode } from "../store/store";
 import { runMain, lastRunWasSlow } from "../sim/runner";
 import { SWEEPABLE } from "../model/netlist";
 import type { AnalysisConfig, AnalysisKind } from "../model/types";
-import { parseSpice } from "../model/units";
+import { eng, parseSpice } from "../model/units";
+import { MAX_SWEEP, sweepableParams, sweepValues } from "../sim/sweep";
+import type { PartInstance } from "../model/types";
+import { getDef } from "../parts/library";
 
 const KINDS: { kind: AnalysisKind; label: string; hint: string }[] = [
   { kind: "op", label: "DC op", hint: "Node voltages and branch currents at DC" },
@@ -121,6 +124,7 @@ export function AnalysisPanel() {
         )}
         {a.kind === "op" && <p className="muted small span2">Computes every node voltage and branch current. With Live on, values appear on the schematic as you edit.</p>}
       </div>
+      {!custom && <SweepSection />}
       <details className="extra">
         <summary>Extra SPICE directives</summary>
         <textarea
@@ -160,5 +164,111 @@ function FlowPicker() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** A SPICE-style number for a value suggestion: 2200 -> "2.2k", 1e6 -> "1Meg", 1e-6 -> "1u". */
+const spiceNum = (v: number) => eng(v, "", 3).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");
+
+/** Starting values for a sweep: half, the present value and double (or steps across a slider). */
+function suggestValues(part: PartInstance, key: string): string {
+  const q = sweepableParams(part).find((x) => x.key === key);
+  if (q?.kind === "range") {
+    const lo = q.min ?? 0;
+    const hi = q.max ?? 100;
+    return [0, 0.25, 0.5, 0.75, 1].map((f) => String(Math.round(lo + f * (hi - lo)))).join(" ");
+  }
+  const v = parseSpice(part.params[key] ?? q?.default ?? "");
+  if (!Number.isFinite(v) || v === 0) return part.params[key] ?? q?.default ?? "";
+  return [0.5, 1, 2].map((m) => spiceNum(v * m)).join(" ");
+}
+
+/** Rerun the analysis for several values of one part parameter and overlay the curves. */
+function SweepSection() {
+  const a = useStore((s) => s.circuit.analysis);
+  const parts = useStore((s) => s.circuit.parts);
+  const commit = useStore((s) => s.commit);
+  // resistors, capacitors and sensors are what people usually sweep: offer them first
+  const rank = (p: PartInstance) => ["Passive", "Sensors"].indexOf(getDef(p.type).category) >>> 0;
+  const candidates = parts.filter((p) => sweepableParams(p).length > 0).sort((x, y) => rank(x) - rank(y));
+  const sw = a.sweep;
+  const part = parts.find((p) => p.id === sw?.part) ?? candidates[0];
+  const params = part ? sweepableParams(part) : [];
+  const param = params.find((q) => q.key === sw?.param) ?? params[0];
+  const set = (patch: Partial<NonNullable<AnalysisConfig["sweep"]>>) =>
+    commit((d) => {
+      const cur = d.analysis.sweep ?? { on: false, part: part?.id ?? "", param: param?.key ?? "", values: part && param ? suggestValues(part, param.key) : "" };
+      d.analysis.sweep = { ...cur, ...patch };
+    });
+  const values = sweepValues(sw?.values ?? "");
+  return (
+    <details className="extra sweep" open={!!sw?.on}>
+      <summary>Sweep a value{sw?.on && values.length ? ` · ${values.length} run${values.length > 1 ? "s" : ""}` : ""}</summary>
+      {a.kind === "op" ? (
+        <p className="muted small">Choose DC sweep, AC or Transient to overlay one curve per value.</p>
+      ) : !part || !param ? (
+        <p className="muted small">Add a part with a value (a resistor, capacitor, source…) to sweep it.</p>
+      ) : (
+        <div className="sweep-fields">
+          <label className="switch-toggle">
+            <input type="checkbox" checked={!!sw?.on} onChange={(e) => set({ on: e.target.checked, part: part.id, param: param.key })} />
+            <span>Run once per value</span>
+          </label>
+          <label className="afield">
+            <span>Part</span>
+            <select
+              className="input"
+              aria-label="Part to sweep"
+              value={part.id}
+              onChange={(e) => {
+                const p = parts.find((x) => x.id === e.target.value)!;
+                const k = sweepableParams(p)[0].key;
+                set({ part: p.id, param: k, values: suggestValues(p, k) });
+              }}
+            >
+              {candidates.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="afield">
+            <span>Value</span>
+            <select className="input" aria-label="Value to sweep" value={param.key} onChange={(e) => set({ param: e.target.value, values: suggestValues(part, e.target.value) })}>
+              {params.map((q) => (
+                <option key={q.key} value={q.key}>
+                  {q.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <SweepValues value={sw?.values ?? suggestValues(part, param.key)} unit={param.unit} onCommit={(v) => set({ values: v })} />
+          <p className="muted small">
+            {values.length ? `${values.length} run${values.length > 1 ? "s" : ""}: ${values.map((v) => `${part.name}=${v}`).join(", ")}.` : "Type values separated by spaces."} Up to {MAX_SWEEP}.
+          </p>
+        </div>
+      )}
+    </details>
+  );
+}
+
+function SweepValues({ value, unit, onCommit }: { value: string; unit?: string; onCommit(v: string): void }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <label className="afield span2">
+      <span>Values{unit ? ` (${unit})` : ""}</span>
+      <input
+        className="input"
+        aria-label="Values to sweep"
+        value={v}
+        placeholder="1k 2.2k 4.7k"
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => v !== value && onCommit(v)}
+        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        spellCheck={false}
+      />
+    </label>
   );
 }

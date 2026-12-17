@@ -69,6 +69,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
   - **DC sweep**: sweep a source.
   - **AC**: Bode magnitude and phase.
   - **Transient**: waveforms over time.
+  - **Sweep a value**: run DC sweep, AC or transient once for each of several values of one part (e.g. `R1` = 1k 2.2k 4.7k) and overlay the curves.
 - **Netlist** tab: shows the generated SPICE. Switch to **Custom** to write your own with highlighting and autocomplete, and run anything ngspice supports (`.noise`, `.disto`, `.four`, `.meas`, your own `.model` and `.subckt`).
 
 ### Results

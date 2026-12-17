@@ -1740,3 +1740,16 @@ a.tbtn {
   color: var(--danger);
 }
 
+/* ---------- parameter sweep ---------- */
+.sweep-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sweep-fields > .switch-toggle,
+.sweep-fields > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+

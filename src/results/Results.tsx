@@ -6,6 +6,7 @@ import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data"
 import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
 import type { SimResult } from "../sim/engine";
+import { splitSwept } from "../sim/sweep";
 
 export function BottomPanel() {
   const tab = useStore((s) => s.bottomTab);
@@ -261,7 +262,13 @@ function Charts({ r }: { r: SimResult }) {
   }, [r]);
 
   const visible = r.vectors.filter((v) => traces[v.name]?.visible);
-  const label = (n: string) => labels[n] ?? n;
+  // swept runs are named "v(out) @ R1=2k": label the base vector, keep the run
+  const label = (n: string) => {
+    const { base, run } = splitSwept(n);
+    const l = labels[base] ?? base;
+    return run ? `${l} @ ${run}` : l;
+  };
+  const allLabels = useMemo(() => Object.fromEntries(r.vectors.map((v) => [v.name, label(v.name)])), [r, labels]); // eslint-disable-line react-hooks/exhaustive-deps
   const color = (n: string) => traces[n]?.color ?? "#888";
 
   const onCursor = (k: "a" | "b", v: number) => setCursors((c) => ({ ...c, [k]: v }));
@@ -303,7 +310,9 @@ function Charts({ r }: { r: SimResult }) {
   // helper vectors that parts create internally are listed only when you search for them
   const filtered = r.vectors.filter((v) =>
     // from a schematic every real branch current has a label (I(R1)), so unlabelled currents are internal too
-    !filter ? labels[v.name] || (!isInternal(v.name) && !(nl && v.type === "current")) : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
+    !filter
+      ? labels[splitSwept(v.name).base] || (!isInternal(splitSwept(v.name).base) && !(nl && v.type === "current"))
+      : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
   );
 
   return (
@@ -350,7 +359,7 @@ function Charts({ r }: { r: SimResult }) {
               Clear cursors
             </button>
           )}
-          <button className="btn small" onClick={() => download(`${r.kind}-results.csv`, toCSV(r, labels), "text/csv")}>
+          <button className="btn small" onClick={() => download(`${r.kind}-results.csv`, toCSV(r, allLabels), "text/csv")}>
             Export CSV
           </button>
         </div>

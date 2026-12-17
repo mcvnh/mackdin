@@ -6,6 +6,7 @@ import { fusesToBlow } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode } from "../parts/library";
 import type { Circuit } from "../model/types";
+import { mergeRuns, splitSwept, sweepLabel, sweepTarget, withValue } from "./sweep";
 
 let seq = 0;
 let liveSeq = 0;
@@ -67,10 +68,11 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
   const visibleNow = r.vectors.filter((v) => next[v.name]?.visible).length;
   for (const v of r.vectors) {
     const wasKnown = !!next[v.name];
-    const probeDefault = probeVecs.size ? probeVecs.has(v.name) : v.type === "voltage" && !isInternal(v.name);
+    const base = splitSwept(v.name).base;
+    const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base);
     if (!wasKnown) next[v.name] = { color: pick(), visible: probeDefault };
     // if probes were added or removed since, follow them
-    else if (probeVecs.size && probeVecs.has(v.name) && !visibleNow) next[v.name] = { ...next[v.name], visible: true };
+    else if (probeVecs.size && probeVecs.has(base) && !visibleNow) next[v.name] = { ...next[v.name], visible: true };
   }
   if (r.kind === "noise") for (const v of r.vectors) next[v.name] = { ...next[v.name], visible: v.name.startsWith("onoise") };
   useStore.setState({ traces: next });
@@ -110,6 +112,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   const my = ++seq;
   let text: string;
   let nl: NetlistResult | null = null;
+  const sweep = st.netlistMode === "custom" ? null : sweepTarget(st.circuit);
   if (st.netlistMode === "custom") {
     text = st.customNetlist;
   } else {
@@ -124,7 +127,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
-    const r = await simulate(text);
+    const r = sweep ? await runSweep(st.circuit, sweep) : await simulate(text);
     lastMainMs = performance.now() - t0;
     if (my !== seq || replaced(st.circuit)) return;
     if (r.ok) updateTraces(r, nl);
@@ -143,6 +146,20 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     if (my !== seq) return;
     useStore.setState({ status: "error", simError: (e as Error).message });
   }
+}
+
+/** Run the analysis once per swept value and merge the runs (the first failure stops it). */
+async function runSweep(c: Circuit, s: NonNullable<ReturnType<typeof sweepTarget>>): Promise<SimResult> {
+  const runs: { label: string; r: SimResult }[] = [];
+  for (const value of s.values) {
+    const nl = generateNetlist(withValue(c, s.part.id, s.param.key, value));
+    const label = sweepLabel(s.part, s.param, value);
+    if (nl.errors.length) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: nl.errors.map((e) => `${label}: ${e}`), warnings: [], ms: 0 };
+    const r = await simulate(nl.text);
+    if (!r.ok) return { ...r, errors: r.errors.map((e) => `${label}: ${e}`) };
+    runs.push({ label, r });
+  }
+  return mergeRuns(runs);
 }
 
 /**
