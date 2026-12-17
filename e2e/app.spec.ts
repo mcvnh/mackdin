@@ -442,3 +442,41 @@ test("Request feature opens a prefilled GitHub issue in a new tab", async ({ pag
   expect(url.searchParams.get("labels")).toBe("enhancement");
   expect(url.searchParams.get("title")).toBe("Feature request: ");
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+
+  test("parts and properties open as drawers, a tap places a part, and the page doesn't scroll sideways", async ({ page }) => {
+    page.on("dialog", (d) => d.accept());
+    await page.getByRole("button", { name: "New" }).click();
+    const canvas = page.getByTestId("canvas");
+    const parts = page.getByRole("complementary", { name: "Parts" });
+    const side = page.getByRole("complementary", { name: "Properties and simulation" });
+
+    // the canvas has the whole width; both panels are tucked away
+    expect((await canvas.boundingBox())!.width).toBeGreaterThan(360);
+    await expect(parts).not.toBeInViewport();
+    await expect(side).not.toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await expect(page.locator(".header").getByRole("button", { name: "Run", exact: true })).toBeInViewport();
+
+    // choosing a part closes the drawer; a tap on the canvas places it
+    await page.getByRole("button", { name: "Parts", exact: true }).click();
+    await expect(parts).toBeInViewport();
+    await parts.getByRole("button", { name: "Resistor", exact: true }).click();
+    await expect(parts).not.toBeInViewport();
+    const box = (await canvas.boundingBox())!;
+    await page.touchscreen.tap(box.x + 180, box.y + 200);
+    await expect(page.locator('g.part[data-part="resistor"]')).toHaveCount(1);
+    await page.locator(".status-bar").getByRole("button", { name: "Done" }).click();
+
+    // select it with a tap, then edit it in the properties drawer
+    const c = await centre(page.locator('g.part[data-part="resistor"]'));
+    await page.touchscreen.tap(c.x, c.y);
+    await page.getByRole("button", { name: "Properties and simulation settings" }).click();
+    await expect(side).toBeInViewport();
+    await expect(side.getByLabel("Resistance")).toHaveValue("1k");
+    await side.getByRole("button", { name: "Close panel" }).click();
+    await expect(side).not.toBeInViewport();
+  });
+});

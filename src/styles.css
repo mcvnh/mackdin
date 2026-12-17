@@ -1488,3 +1488,171 @@ a.tbtn {
 .lib-note {
   margin: 10px 0 0;
 }
+
+/* ---------- narrow screens (phones) ---------- */
+.mobile-only {
+  display: none !important;
+}
+@media (max-width: 900px) {
+  .mobile-only {
+    display: revert !important;
+  }
+  .toolbar .group.mobile-only,
+  .tbtn.mobile-only {
+    display: inline-flex !important;
+  }
+  .desktop-only {
+    display: none;
+  }
+  .app,
+  .app.bottom-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+    height: 100dvh;
+  }
+  .app {
+    grid-template-rows: 48px minmax(0, 1fr) min(var(--bottom-h, 320px), 42dvh);
+  }
+  .app.bottom-collapsed {
+    grid-template-rows: 48px minmax(0, 1fr) 36px;
+  }
+  .stage {
+    grid-column: 1;
+  }
+  /* header: logo only, tools scroll sideways */
+  .header {
+    gap: 6px;
+    padding: 0 6px;
+  }
+  .brand > span {
+    display: none;
+  }
+  .toolbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 2px;
+  }
+  .toolbar::-webkit-scrollbar {
+    display: none;
+  }
+  .toolbar .group {
+    padding: 0 3px;
+  }
+  .toolbar .group.right {
+    margin-left: 0;
+    gap: 2px;
+  }
+  .tbtn.icon,
+  .tbtn.labeled {
+    padding: 8px;
+  }
+  /* keep the visually hidden labels inside the scrolling toolbar, or they widen the page */
+  .toolbar .tbtn {
+    position: relative;
+  }
+  .tbtn.feature-req,
+  .toolbar a.tbtn.icon {
+    display: none;
+  }
+  .props-btn {
+    position: relative;
+  }
+  .props-btn.has-sel::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  /* Run stays in view while the rest of the toolbar scrolls */
+  .toolbar .group.right {
+    display: contents;
+  }
+  .header .btn.primary {
+    position: sticky;
+    right: 0;
+    margin-left: auto;
+    padding: 8px 12px;
+    box-shadow: -10px 0 8px -2px var(--panel);
+  }
+  /* parts and inspector slide in over the canvas */
+  .parts-panel,
+  .side {
+    position: fixed;
+    top: 48px;
+    bottom: 0;
+    width: min(320px, 86vw);
+    z-index: 30;
+    transition: transform 0.2s ease;
+    box-shadow: 0 8px 32px rgb(0 0 0 / 0.25);
+  }
+  .parts-panel {
+    left: 0;
+    transform: translateX(-105%);
+  }
+  .side {
+    right: 0;
+    transform: translateX(105%);
+    padding-top: 4px;
+  }
+  .app.drawer-parts .parts-panel,
+  .app.drawer-side .side {
+    transform: none;
+  }
+  .drawer-backdrop {
+    position: fixed;
+    inset: 48px 0 0 0;
+    background: rgb(10 14 20 / 0.35);
+    z-index: 29;
+  }
+  .drawer-close {
+    position: sticky;
+    top: 0;
+    float: right;
+    margin: 4px 6px 0 0;
+    border: none;
+    background: none;
+    font-size: 22px;
+    line-height: 1;
+    padding: 6px 10px;
+    cursor: pointer;
+    color: var(--muted);
+    z-index: 1;
+  }
+  .part-item {
+    min-height: 44px;
+  }
+  .status-bar {
+    gap: 10px;
+  }
+  .status-bar > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .status-bar .link {
+    margin-left: 10px;
+    font-weight: 600;
+  }
+  /* results: signals list on top of the plot */
+  .charts {
+    flex-direction: column;
+  }
+  .trace-list {
+    width: auto;
+    max-height: 40%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  .chart-toolbar .hint {
+    display: none;
+  }
+  .tabs-right > .muted {
+    display: none;
+  }
+  .resize-handle {
+    height: 16px;
+    top: -8px;
+  }
+}

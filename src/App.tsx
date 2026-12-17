@@ -75,8 +75,10 @@ export function App() {
   const toast = useStore((s) => s.toast);
   const bottomOpen = useStore((s) => s.bottomOpen);
   const bottomH = useStore((s) => s.bottomH);
+  const drawer = useStore((s) => s.drawer);
+  const set = useStore((s) => s.set);
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
       <Header />
       <PartsPanel />
       <main className="stage">
@@ -84,25 +86,36 @@ export function App() {
         <div className="status-bar" aria-live="polite">
           {tool.kind === "place" && (
             <span>
-              Placing <b>{tool.type}</b>: click to place · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Esc</kbd> done
+              Placing <b>{tool.type}</b>: click to place<span className="desktop-only"> · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Esc</kbd> done</span>
+              <button className="link mobile-only" onClick={() => set({ tool: { kind: "select" } })}>
+                Done
+              </button>
             </span>
           )}
           {tool.kind === "wire" && (
             <span>
-              Wire: click a start point, click to bend or finish (ends on a pin or wire) · <kbd>Esc</kbd> stop
+              Wire: click a start point, click to bend or finish (ends on a pin or wire)<span className="desktop-only"> · <kbd>Esc</kbd> stop</span>
+              <button className="link mobile-only" onClick={() => set({ tool: { kind: "select" } })}>
+                Done
+              </button>
             </span>
           )}
           {tool.kind === "select" && (
             <span className="muted">
-              Drag from a pin to wire · <kbd>/</kbd> find parts · <kbd>?</kbd> shortcuts
+              Drag from a pin to wire<span className="desktop-only"> · <kbd>/</kbd> find parts · <kbd>?</kbd> shortcuts</span>
+              <span className="mobile-only"> · drag empty space to pan, pinch to zoom</span>
             </span>
           )}
         </div>
       </main>
-      <aside className="side">
+      <aside className="side" aria-label="Properties and simulation">
+        <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
+          ×
+        </button>
         <Inspector />
         <AnalysisPanel />
       </aside>
+      {drawer && <div className="drawer-backdrop mobile-only" onClick={() => set({ drawer: null })} aria-hidden />}
       <BottomPanel />
       <Modals />
       {toast && (

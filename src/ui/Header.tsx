@@ -49,6 +49,24 @@ export function Header() {
         )}
       </div>
       <nav className="toolbar" aria-label="Editor tools">
+        <div className="group mobile-only">
+          <button
+            className={`tbtn icon${st.drawer === "parts" ? " on" : ""}`}
+            aria-label="Parts"
+            aria-expanded={st.drawer === "parts"}
+            onClick={() => st.set({ drawer: st.drawer === "parts" ? null : "parts" })}
+          >
+            <Icon name="parts" />
+          </button>
+          <button
+            className={`tbtn icon mobile-only props-btn${st.drawer === "side" ? " on" : ""}${st.selParts.length + st.selWires.length ? " has-sel" : ""}`}
+            aria-label="Properties and simulation settings"
+            aria-expanded={st.drawer === "side"}
+            onClick={() => st.set({ drawer: st.drawer === "side" ? null : "side" })}
+          >
+            <Icon name="sliders" />
+          </button>
+        </div>
         <div className="group">
           <button className="tbtn labeled" onClick={() => confirm("Start a new, empty circuit? (You can undo.)") && st.loadCircuit(emptyCircuit(), { keepHistory: true })}>
             <Icon name="new" />

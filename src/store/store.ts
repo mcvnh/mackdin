@@ -69,6 +69,8 @@ interface State {
   bottomTab: "plot" | "netlist" | "log";
   bottomOpen: boolean;
   bottomH: number;
+  /** On narrow screens the parts list and the inspector are drawers over the canvas. */
+  drawer: null | "parts" | "side";
   modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" };
   /** The saved library entry being edited, and its canonical saved form (for the unsaved-changes dot). */
   doc: { id: string; saved: string } | null;
@@ -189,6 +191,7 @@ export const useStore = create<Store>()((set, get) => ({
   bottomTab: "plot",
   bottomOpen: true,
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
+  drawer: null,
   modal: null,
   doc: null,
   toast: null,

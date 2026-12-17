@@ -19,7 +19,10 @@ type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "drag"; start: Pt; base: Circuit; before: Map<string, Pt[]>; moved: boolean; last: Pt }
   | { kind: "marquee"; start: Pt; additive: boolean }
-  | { kind: "pinwire"; start: Pt };
+  | { kind: "pinwire"; start: Pt }
+  // touch only: two fingers zoom and pan; a tap (not a drag) places a part
+  | { kind: "pinch"; d0: number; mx: number; my: number; view: { x: number; y: number; k: number } }
+  | { kind: "tapplace"; sx: number; sy: number; at: Pt };
 
 
 export function Canvas() {
@@ -37,6 +40,8 @@ export function Canvas() {
   const svgRef = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture>({ kind: "none" });
   const spaceDown = useRef(false);
+  /** touch points currently on the canvas (screen coordinates) */
+  const touches = useRef(new Map<number, { x: number; y: number }>());
   const [cursor, setCursor] = useState<Pt | null>(null);
   const [hoverPin, setHoverPin] = useState<Pt | null>(null);
   const [hoverPart, setHoverPart] = useState<string | null>(null);
@@ -147,17 +152,63 @@ export function Canvas() {
     if (pts.length >= 2) useStore.getState().addWire(pts);
   };
 
+  /** Abandon whatever one finger started (a part drag, a wire, a selection box) when a second one lands. */
+  const cancelGesture = () => {
+    const g = gesture.current;
+    const st = useStore.getState();
+    if (g.kind === "drag") st.set({ circuit: g.base });
+    if (g.kind === "marquee") setMarquee(null);
+    if (g.kind === "pinwire") {
+      setWireStart(null);
+      setWirePreview(null);
+    }
+    gesture.current = { kind: "none" };
+  };
+
+  const startPinch = () => {
+    const [a, b] = [...touches.current.values()];
+    const r = svgRef.current!.getBoundingClientRect();
+    gesture.current = {
+      kind: "pinch",
+      d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      mx: (a.x + b.x) / 2 - r.left,
+      my: (a.y + b.y) / 2 - r.top,
+      view: { ...useStore.getState().view },
+    };
+  };
+
   const onPointerDown = (e: RPointerEvent<SVGSVGElement>) => {
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+    try {
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+    } catch {
+      // the pointer is already gone (or synthetic): carry on without capture
+    }
     setHoverPart(null);
     const st = useStore.getState();
     const w = toWorldPt(e);
+    const touch = e.pointerType === "touch";
+    if (touch) {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size === 2) {
+        cancelGesture();
+        startPinch();
+        return;
+      }
+      if (touches.current.size > 2) return;
+    }
+    // fingers are less precise than a mouse
+    const tl = touch ? tol * 2.2 : tol;
     if (e.button === 1 || e.button === 2 || spaceDown.current) {
       gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
       return;
     }
     if (e.button !== 0) return;
 
+    if (tool.kind === "place" && touch) {
+      // placed when the finger lifts, so a pinch or pan doesn't drop parts
+      gesture.current = { kind: "tapplace", sx: e.clientX, sy: e.clientY, at: { x: snap(w.x), y: snap(w.y) } };
+      return;
+    }
     if (tool.kind === "place") {
       // stays in place mode for repeated placement; Esc returns to select
       st.addPart(tool.type, { x: snap(w.x), y: snap(w.y) }, tool.rot, tool.mirror);
@@ -180,14 +231,14 @@ export function Canvas() {
     }
 
     // select tool
-    const pin = hitPin(st.circuit, w, tol);
+    const pin = hitPin(st.circuit, w, tl);
     const part = hitPart(st.circuit, w);
     if (pin && !(part && st.selParts.includes(part.id) && st.selParts.length > 1)) {
       gesture.current = { kind: "pinwire", start: pin.pos };
       setWireStart(pin.pos);
       return;
     }
-    const wire = part ? null : hitWire(st.circuit, w, tol);
+    const wire = part ? null : hitWire(st.circuit, w, tl);
     if (part || wire) {
       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
       const isSel = part ? st.selParts.includes(part.id) : st.selWires.includes(wire!.wireId);
@@ -204,6 +255,12 @@ export function Canvas() {
       }
       return;
     }
+    if (touch) {
+      // on a touch screen, dragging empty space pans (pinch zooms); a tap clears the selection
+      st.clearSelection();
+      gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
+      return;
+    }
     gesture.current = { kind: "marquee", start: w, additive: e.shiftKey };
     if (!e.shiftKey) st.clearSelection();
   };
@@ -214,6 +271,26 @@ export function Canvas() {
     const r = svgRef.current!.getBoundingClientRect();
     setScreenPos({ x: e.clientX - r.left, y: e.clientY - r.top });
     const g = gesture.current;
+    if (e.pointerType === "touch" && touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (g.kind === "pinch") {
+      if (touches.current.size < 2) return;
+      const [a, b] = [...touches.current.values()];
+      const mx = (a.x + b.x) / 2 - r.left;
+      const my = (a.y + b.y) / 2 - r.top;
+      const v = g.view;
+      const k = Math.min(6, Math.max(0.2, (v.k * Math.hypot(a.x - b.x, a.y - b.y)) / g.d0));
+      // keep the world point under the starting midpoint under the fingers' midpoint
+      st.set({ view: { k, x: mx - ((g.mx - v.x) / v.k) * k, y: my - ((g.my - v.y) / v.k) * k } });
+      return;
+    }
+    if (g.kind === "tapplace") {
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= 10) return;
+      // the finger moved: it's a pan from where it touched down, not a placement
+      const pan: Gesture = { kind: "pan", sx: g.sx, sy: g.sy, vx: st.view.x, vy: st.view.y };
+      gesture.current = pan;
+      st.set({ view: { ...st.view, x: pan.vx + e.clientX - pan.sx, y: pan.vy + e.clientY - pan.sy } });
+      return;
+    }
     if (g.kind === "pan") {
       st.set({ view: { ...st.view, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy } });
       return;
@@ -252,8 +329,21 @@ export function Canvas() {
 
   const onPointerUp = (e: RPointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
-    gesture.current = { kind: "none" };
     const st = useStore.getState();
+    if (e.pointerType === "touch") {
+      touches.current.delete(e.pointerId);
+      // lifting one finger of a pinch ends it; the other finger does nothing until lifted
+      if (g.kind === "pinch") {
+        if (!touches.current.size) gesture.current = { kind: "none" };
+        return;
+      }
+      if (touches.current.size) return;
+    }
+    gesture.current = { kind: "none" };
+    if (g.kind === "tapplace") {
+      if (tool.kind === "place") st.addPart(tool.type, g.at, tool.rot, tool.mirror);
+      return;
+    }
     setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
     if (g.kind === "drag") {
       if (!g.moved || eq(g.last, { x: 0, y: 0 })) {
@@ -376,6 +466,10 @@ export function Canvas() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={(e) => {
+          touches.current.delete(e.pointerId);
+          if (!touches.current.size) cancelGesture();
+        }}
         onPointerLeave={() => {
           setCursor(null);
           setScreenPos(null);

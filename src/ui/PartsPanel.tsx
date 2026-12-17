@@ -9,7 +9,7 @@ export function PartsPanel() {
   const results = useMemo(() => searchParts(q), [q]);
   const tool = useStore((s) => s.tool);
   const set = useStore((s) => s.set);
-  const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false }, selParts: [], selWires: [] });
+  const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false }, selParts: [], selWires: [], drawer: null });
 
   const item = (d: PartDef) => (
     <li key={d.type}>
