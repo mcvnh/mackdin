@@ -136,6 +136,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     if (def.sparePins) continue;
     const pin = def.pins[nets.pinNets.get(owner.id)!.indexOf(nm)];
     if (owner.type === "label") warnings.push(`Net label “${owner.params.net ?? owner.name}” isn't connected to anything (net ${nm}).`);
+    else if (owner.type === "port") warnings.push(`Component pin “${owner.params.net ?? owner.name}” isn't connected to anything.`);
     else if (def.pins.length === 1) warnings.push(`${owner.name} isn't connected to anything (net ${nm}).`);
     else warnings.push(`${owner.name} pin ${pin?.name ?? "?"} isn't connected to anything (net ${nm}).`);
   }
@@ -154,10 +155,13 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ...lines,
     ...models,
     // a tiny conductance from every node to ground keeps unconnected pins from making the matrix singular
-    ...(nets.dangling.size ? [".options rshunt=1e12"] : []),
+    // (component pins are open ends too when a component's inside is simulated on its own)
+    ...(nets.dangling.size || c.parts.some((p) => p.type === "port") ? [".options rshunt=1e12"] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
     ...(opts.analysis === "main" ? [analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && c.analysis.extra.trim() ? [c.analysis.extra.trim()] : []),
+    // .param values are needed by every run (live, sweeps), not only the main analysis
+    ...(opts.analysis !== "main" ? c.analysis.extra.split("\n").filter((l) => /^\s*\.param\s/i.test(l)).map((l) => l.trim()) : []),
     ".end",
   ].join("\n");
 

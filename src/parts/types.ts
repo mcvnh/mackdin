@@ -36,7 +36,7 @@ export interface EmitCtx {
 export interface PartDef {
   type: string;
   title: string;
-  category: "Passive" | "Switches" | "Sources" | "Sensors" | "Semiconductors" | "Amplifiers" | "ICs" | "Controlled sources" | "Logic" | "Probes & wiring";
+  category: "Passive" | "Switches" | "Sources" | "Sensors" | "Semiconductors" | "Amplifiers" | "ICs" | "Controlled sources" | "Logic" | "Probes & wiring" | "My components";
   prefix: string;
   description: string;
   pins: { name: string; x: number; y: number }[];

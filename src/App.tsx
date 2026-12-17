@@ -17,6 +17,7 @@ import { initAuth, useAuth } from "./io/auth";
 import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
 import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
+import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
 
 let booted = false;
@@ -27,6 +28,8 @@ function boot() {
   if (booted) return;
   booted = true;
   const st = useStore.getState();
+  // your components first, so circuits that use them open with the same versions
+  initComponents();
   const partMatch = /^#\/parts\/([\w-]+)/.exec(location.hash);
   const shared = fromShareHash(location.hash);
   if (shared) st.loadCircuit(shared);

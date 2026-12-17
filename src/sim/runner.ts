@@ -39,7 +39,8 @@ export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getSta
   return out;
 }
 
-export const isInternal = (name: string) => /_|#|sweep/.test(name);
+/** Helper nodes the user didn't draw: sense sources, hidden nodes, sweep runs, and nodes inside components ("xu1.n001"). */
+export const isInternal = (name: string) => /_|#|sweep|\./.test(name);
 
 function updateTraces(r: SimResult, nl: NetlistResult | null) {
   const { traces } = useStore.getState();

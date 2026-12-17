@@ -112,6 +112,22 @@ If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **
 
 What is stored is described in [docs/privacy.md](docs/privacy.md).
 
+### My components
+
+Turn any circuit into your own part and reuse it:
+
+1. Draw the circuit. Put a **Component pin** (in *Probes & wiring*) on each outside connection and give it a name, such as `in`, `out` or `vcc`. Ground inside the circuit is the same ground as outside.
+2. To make a value adjustable, write it as a name in braces, such as `{R}` or `{gain}`, and give it a test value with `.param R=1k` under *Extra SPICE directives*.
+3. Choose **Make component…** in the circuit panel (shown when nothing is selected). Pick a name, the side each pin goes on, and default values, and check the symbol preview.
+
+The component then sits under **My components** at the top of the parts list. Place it like any other part; its values appear in the inspector.
+
+- **Editing:** the ✎ button in the parts list, or **Edit inside** on a placed copy, opens its circuit. Change it and choose **Update component…** to save a new version.
+- **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit.
+- **Sharing:** saved circuits, files and share links carry copies of the components they use, so they open anywhere. Someone who opens one can choose **Add to My components**.
+- Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code.
+- My components are kept in this browser for now.
+
 ### AI assistant
 
 **AI** in the toolbar opens a chat sidebar. Describe a circuit ("an RC low-pass filter at 1 kHz", "a common-emitter amplifier with a gain of about 10") and the assistant builds it on the board, picks an analysis, runs the simulation and checks the result. It can also explain or change the circuit you have open.
@@ -176,7 +192,7 @@ npx playwright install chromium
 | Path | What |
 | --- | --- |
 | `src/model/` | Circuit types, net extraction (union-find), netlist generation, SPICE number parsing, current flow along wires, fuse rule |
-| `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter) and device models |
+| `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter), device models, and user components (`user.ts`: generated symbol and subcircuit) |
 | `src/editor/` | SVG canvas, hit testing, A* wire router, current-flow animation, buzzer sound |
 | `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
 | `src/results/` | uPlot charts, cursors, Bode, CSV |

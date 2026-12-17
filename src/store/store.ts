@@ -89,7 +89,7 @@ interface State {
   bottomH: number;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" };
   /**
    * The saved entry being edited: where it lives (this browser or the account), its canonical saved
    * form (for the unsaved-changes dot), and its `updated` time when opened or last saved, which

@@ -12,7 +12,7 @@ import type { AnalysisKind, Circuit } from "../model/types";
 
 const ANALYSIS: Record<AnalysisKind, string> = { op: "DC operating point", dc: "DC sweep", ac: "AC sweep", tran: "Transient" };
 /** parts that every circuit has, not worth listing */
-const PLUMBING = new Set(["ground", "label", "vprobe"]);
+const PLUMBING = new Set(["ground", "label", "port", "vprobe"]);
 
 interface Entry {
   ex: Example;

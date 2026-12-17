@@ -1,6 +1,7 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
-import { defaultAnalysis, type Circuit } from "../model/types";
-import { PART_MAP } from "../parts/library";
+import { defaultAnalysis, type Circuit, type ComponentDef, type PortSide } from "../model/types";
+import { knownType } from "../parts/library";
+import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 
 // Storage keys and file-format ids keep the original "opencircuit" spelling on purpose: renaming them
 // would hide users' saved circuits and stop older exported files from importing.
@@ -12,12 +13,60 @@ interface FileV1 {
   circuit: Circuit;
 }
 
+const SIDES: PortSide[] = ["left", "right", "top", "bottom"];
+const str = (v: unknown, max: number, fallback = "") => (typeof v === "string" ? v.slice(0, max) : fallback);
+
+/**
+ * Validate component definitions from a file or link (untrusted): anything malformed is dropped.
+ * Nesting is limited, since each definition carries the components it uses.
+ */
+export function parseComponents(raw: unknown, depth = 0): Record<string, ComponentDef> {
+  const out: Record<string, ComponentDef> = {};
+  if (!raw || typeof raw !== "object" || depth > 6) return out;
+  for (const v of Object.values(raw as Record<string, unknown>).slice(0, 200)) {
+    const d = v as Partial<ComponentDef> | null;
+    if (!d || typeof d !== "object") continue;
+    const id = str(d.id, 64);
+    const rev = Number(d.rev);
+    if (!/^[\w-]{1,64}$/.test(id) || !Number.isInteger(rev) || rev < 1) continue;
+    let circuit: Circuit;
+    try {
+      circuit = parseCircuit(d.circuit, depth + 1);
+    } catch {
+      continue;
+    }
+    const ports = (Array.isArray(d.ports) ? d.ports : [])
+      .slice(0, 64)
+      .map((p) => ({ name: str(p?.name, 31), side: SIDES.includes(p?.side as PortSide) ? (p.side as PortSide) : "left" }))
+      .filter((p) => /^[A-Za-z_][A-Za-z0-9_+-]{0,30}$/.test(p.name));
+    const params = (Array.isArray(d.params) ? d.params : [])
+      .slice(0, 32)
+      .map((p) => ({ key: str(p?.key, 31), default: str(p?.default, 100, "0") }))
+      .filter((p) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(p.key));
+    const def: ComponentDef = {
+      id,
+      rev,
+      name: str(d.name, 80, "Component") || "Component",
+      prefix: /^[A-Za-z]{1,4}$/.test(str(d.prefix, 4)) ? (d.prefix as string) : "U",
+      description: str(d.description, 500),
+      ports,
+      params,
+      circuit,
+      updated: Number(d.updated) || 0,
+    };
+    out[componentType(def)] = def;
+  }
+  return out;
+}
+
 /** Validate and normalize anything that claims to be a circuit. */
-export function parseCircuit(data: unknown): Circuit {
+export function parseCircuit(data: unknown, depth = 0): Circuit {
   const raw = (data as FileV1)?.format === FORMAT ? (data as FileV1).circuit : (data as Circuit);
   if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an OpenCircuits file.");
-  const parts = raw.parts.filter((p) => p && typeof p.type === "string" && PART_MAP[p.type]);
-  return {
+  // make the circuit's own components known before its parts are checked
+  registerComponents(parseComponents(raw.components, depth));
+  const parts = raw.parts.filter((p) => p && typeof p.type === "string" && knownType(p.type));
+  const c: Circuit = {
     title: String(raw.title ?? "Untitled circuit"),
     parts: parts.map((p) => ({
       id: String(p.id),
@@ -34,9 +83,13 @@ export function parseCircuit(data: unknown): Circuit {
       .map((w) => ({ id: String(w.id), points: w.points.map((q) => ({ x: Number(q.x) || 0, y: Number(q.y) || 0 })) })),
     analysis: { ...defaultAnalysis(), ...(raw.analysis ?? {}) },
   };
+  const components = collectComponents(c);
+  if (components) c.components = components;
+  if (typeof raw.makes === "string" && /^[\w-]{1,64}$/.test(raw.makes)) c.makes = raw.makes;
+  return c;
 }
 
-export const serialize = (c: Circuit) => JSON.stringify({ format: FORMAT, circuit: c } satisfies FileV1, null, 1);
+export const serialize = (c: Circuit) => JSON.stringify({ format: FORMAT, circuit: withComponents(c) } satisfies FileV1, null, 1);
 
 /** Which saved entry a working copy belongs to: its id, and whether it lives in this browser or the account. */
 export interface DocRef {
@@ -50,7 +103,7 @@ export interface DocRef {
  */
 export function autosave(c: Circuit, doc: DocRef | null = null) {
   try {
-    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ format: FORMAT, circuit: c, docId: doc?.id ?? null, where: doc?.where ?? null }));
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ format: FORMAT, circuit: withComponents(c), docId: doc?.id ?? null, where: doc?.where ?? null }));
   } catch {
     /* storage full or disabled */
   }
@@ -76,6 +129,8 @@ export function shareUrl(c: Circuit): string {
     p: c.parts.map((p) => [p.type, p.name, p.x, p.y, p.rot, p.mirror ? 1 : 0, p.params]),
     w: c.wires.map((w) => w.points.flatMap((q) => [q.x, q.y])),
     a: c.analysis,
+    ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
+    ...(c.makes ? { m: c.makes } : {}),
   };
   const url = new URL(window.location.href);
   url.hash = `c=${compressToEncodedURIComponent(JSON.stringify(compact))}`;
@@ -93,8 +148,12 @@ export function fromShareHash(hash: string): Circuit | null {
       p: [string, string, number, number, number, number, Record<string, string>][];
       w: number[][];
       a: Circuit["analysis"];
+      k?: Circuit["components"];
+      m?: string;
     };
     return parseCircuit({
+      components: d.k,
+      makes: d.m,
       title: d.t,
       parts: d.p.map(([type, name, x, y, rot, mirror, params], i) => ({ id: `p${i}`, type, name, x, y, rot, mirror: !!mirror, params })),
       wires: d.w.map((flat, i) => ({ id: `w${i}`, points: Array.from({ length: flat.length / 2 }, (_, k) => ({ x: flat[2 * k], y: flat[2 * k + 1] })) })),

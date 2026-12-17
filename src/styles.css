@@ -599,6 +599,15 @@ a.tbtn {
   stroke: var(--sel);
   stroke-width: 2;
 }
+.port-label path {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+.port-label.selected path {
+  stroke: var(--sel);
+  stroke-width: 2;
+}
 .pin-hover {
   fill: color-mix(in srgb, var(--sel) 25%, transparent);
   stroke: var(--sel);
@@ -2411,5 +2420,92 @@ a.tbtn {
   }
   .app.chat-open .parts-panel {
     display: flex;
+  }
+}
+
+/* ---------- my components ---------- */
+.comp-section {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.comp-section h3 {
+  margin: 0 0 6px;
+}
+.comp-section code {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.comp-actions {
+  margin: 4px 0 10px;
+}
+.comp-actions .btn-row {
+  margin-top: 6px;
+}
+.comp-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 18px;
+}
+.comp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.comp-form .lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.comp-form .check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.comp-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-weight: 400;
+}
+.comp-table td {
+  padding: 3px 6px 3px 0;
+  color: var(--text);
+}
+.comp-table td:first-child {
+  width: 40%;
+}
+.comp-table .mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.comp-table .bad {
+  color: var(--danger);
+}
+.comp-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px;
+  background: var(--panel-2);
+  border-radius: 10px;
+  align-self: start;
+  color: var(--text);
+}
+.comp-errors {
+  margin: 12px 0 0;
+  padding: 10px 10px 10px 28px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--danger) 10%, var(--panel));
+  color: var(--danger);
+  font-size: 13px;
+}
+.btn-row.end {
+  justify-content: flex-end;
+}
+@media (max-width: 640px) {
+  .comp-dialog {
+    grid-template-columns: 1fr;
   }
 }

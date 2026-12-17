@@ -3,6 +3,7 @@
  * The session is an HttpOnly cookie, so requests just go to the same origin.
  */
 import { parseCircuit } from "./persist";
+import { withComponents } from "../parts/user";
 import { LIBRARY_FORMAT, parseImport, type SavedCircuit, type SavedInfo } from "./library";
 import { ConflictError, type CircuitStore } from "./circuitStore";
 
@@ -39,8 +40,11 @@ export const cloudStore: CircuitStore = {
       throw e;
     }
   },
-  save: async (c, id, base) =>
-    entry(id ? await api<SavedCircuit>(`/${encodeURIComponent(id)}`, { method: "PUT", body: { circuit: c, base } }) : await api<SavedCircuit>("", { method: "POST", body: { circuit: c } })),
+  save: async (circuit, id, base) => {
+    // keep the definitions of the components it uses with it
+    const c = withComponents(circuit);
+    return entry(id ? await api<SavedCircuit>(`/${encodeURIComponent(id)}`, { method: "PUT", body: { circuit: c, base } }) : await api<SavedCircuit>("", { method: "POST", body: { circuit: c } }));
+  },
   rename: async (id, title) => void (await api(`/${encodeURIComponent(id)}`, { method: "PATCH", body: { title } })),
   duplicate: async (id) => entry(await api<SavedCircuit>(`/${encodeURIComponent(id)}/duplicate`, { method: "POST" })),
   remove: async (id) => void (await api(`/${encodeURIComponent(id)}`, { method: "DELETE" })),

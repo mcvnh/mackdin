@@ -583,7 +583,7 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
   const liveOp = play?.op ?? liveValues;
   const live = liveOn || !!play;
   const def = getDef(part.type);
-  if (part.type === "ground" || part.type === "label") return null;
+  if (part.type === "ground" || part.type === "label" || part.type === "port") return null;
   const v = (n: string) => (n === "0" ? 0 : liveOp?.nodeV[n.toLowerCase()]);
   const i = liveOp?.partI[part.id];
   const va = pinNets.length >= 2 ? v(pinNets[0]) : undefined;
@@ -770,7 +770,7 @@ export const PartView = memo(function PartView({
       : reading
         ? undefined
         : compact(def.summary?.(part.params) ?? "") || undefined;
-  const showName = part.type !== "ground" && part.type !== "label";
+  const showName = part.type !== "ground" && part.type !== "label" && part.type !== "port";
   // a meter with a lead out of its bottom (a wattmeter's N) shows its reading above, under its name
   const readingAbove =
     !!reading &&
@@ -783,15 +783,20 @@ export const PartView = memo(function PartView({
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
   let labelEl = null;
-  if (part.type === "label") {
+  if (part.type === "label" || part.type === "port") {
     const dir = toWorld({ x: 1, y: 0 }, { ...part, x: 0, y: 0 });
-    const text = part.params.net || "net";
+    const text = part.params.net || (part.type === "port" ? "pin" : "net");
     const w = text.length * 6.6 + 10;
     const lx = dir.x < 0 ? part.x - 6 - w : dir.x > 0 ? part.x + 6 : part.x - w / 2;
     const ly = dir.y < 0 ? part.y - 22 : dir.y > 0 ? part.y + 8 : part.y - 7;
     labelEl = (
-      <g className={`net-label${selected ? " selected" : ""}`}>
-        <rect x={lx} y={ly} width={w} height={14} rx={3} />
+      <g className={`net-label${part.type === "port" ? " port-label" : ""}${selected ? " selected" : ""}`}>
+        {part.type === "port" ? (
+          // a pin flag: pointed on the side away from the wire
+          <path d={dir.x < 0 ? `M${lx + w} ${ly}H${lx + 6}L${lx} ${ly + 7}L${lx + 6} ${ly + 14}H${lx + w}Z` : dir.x > 0 ? `M${lx} ${ly}H${lx + w - 6}L${lx + w} ${ly + 7}L${lx + w - 6} ${ly + 14}H${lx}Z` : `M${lx} ${ly}H${lx + w}V${ly + 14}H${lx}Z`} />
+        ) : (
+          <rect x={lx} y={ly} width={w} height={14} rx={3} />
+        )}
         <text x={lx + w / 2} y={ly + 10.5} textAnchor="middle">
           {text}
         </text>

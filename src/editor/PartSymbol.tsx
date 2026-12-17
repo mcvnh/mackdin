@@ -55,9 +55,9 @@ export function PartIcon({ type, size = 40, params }: { type: string; size?: num
   return (
     <svg width={size} height={size} viewBox={`${cx - side / 2} ${cy - side / 2} ${side} ${side}`} className="part-icon" aria-hidden>
       <SymbolShapes type={type} params={params ?? {}} />
-      {type === "label" && (
+      {(type === "label" || type === "port") && (
         <text x={8} y={4} fontSize={10} className="sym-text">
-          net
+          {type === "port" ? "pin" : "net"}
         </text>
       )}
     </svg>

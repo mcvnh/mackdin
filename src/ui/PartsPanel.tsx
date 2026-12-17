@@ -3,6 +3,10 @@ import { CATEGORIES, searchParts } from "../parts/library";
 import type { PartDef } from "../parts/types";
 import { PartIcon } from "../editor/PartSymbol";
 import { useStore } from "../store/store";
+import { getDef } from "../parts/library";
+import { componentType } from "../parts/user";
+import { useComponents } from "../io/components";
+import { editComponent, removeComponent } from "./ComponentDialog";
 
 export function PartsPanel() {
   const [q, setQ] = useState("");
@@ -16,7 +20,34 @@ export function PartsPanel() {
     if (count > prevCount.current && q && useStore.getState().tool.kind === "place") setQ("");
     prevCount.current = count;
   }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mine = useComponents((s) => s.list);
+  const s = q.trim().toLowerCase();
+  const myDefs = mine.map((c) => ({ c, d: getDef(componentType(c)) })).filter(({ c }) => !s || `${c.name} ${c.description}`.toLowerCase().includes(s));
   const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false }, selParts: [], selWires: [], drawer: null });
+
+  const myItem = ({ c, d }: (typeof myDefs)[number]) => (
+    <li key={c.id}>
+      <button
+        className={`part-item${tool.kind === "place" && tool.type === d.type ? " active" : ""}`}
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.setData("application/x-opencircuit-part", d.type);
+          e.dataTransfer.effectAllowed = "copy";
+        }}
+        onClick={() => place(d)}
+        title={`${c.name}${c.description ? `: ${c.description}` : ""} (click to place, or drag onto the canvas)`}
+      >
+        <PartIcon type={d.type} size={30} />
+        <span>{c.name}</span>
+      </button>
+      <button className="info-btn" aria-label={`Edit ${c.name}`} title="Edit its circuit" onClick={() => void editComponent(c)}>
+        ✎
+      </button>
+      <button className="info-btn" aria-label={`Delete ${c.name}`} title="Delete from My components" onClick={() => void removeComponent(c)}>
+        ×
+      </button>
+    </li>
+  );
 
   const item = (d: PartDef) => (
     <li key={d.type}>
@@ -55,6 +86,12 @@ export function PartsPanel() {
         />
       </div>
       <div className="parts-scroll">
+        {myDefs.length > 0 && (
+          <section>
+            <h3 className="cat">My components</h3>
+            <ul className="part-list">{myDefs.map(myItem)}</ul>
+          </section>
+        )}
         {q.trim() ? (
           <ul className="part-list">{results.map(item)}</ul>
         ) : (
@@ -65,7 +102,7 @@ export function PartsPanel() {
             </section>
           ))
         )}
-        {!results.length && <p className="muted pad">No parts match “{q}”.</p>}
+        {!results.length && !myDefs.length && <p className="muted pad">No parts match “{q}”.</p>}
       </div>
     </aside>
   );

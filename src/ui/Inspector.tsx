@@ -7,6 +7,7 @@ import { extractNets } from "../model/nets";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 import { overloadOf, partPower } from "../model/power";
+import { ComponentSection, UserPartActions } from "./ComponentDialog";
 
 /** Text field that commits on blur/Enter (one undo step per edit). */
 function CommitInput({
@@ -160,6 +161,7 @@ function CircuitInfo() {
       <p className="muted small">
         {circuit.parts.length} parts · {circuit.wires.length} wires. Select a part to edit its values.
       </p>
+      <ComponentSection />
     </section>
   );
 }
@@ -221,12 +223,14 @@ function PartInspector({ partId }: { partId: string }) {
         <PartIcon type={part.type} size={36} params={part.params} />
         <div>
           <h2 className="panel-title">{def.title}</h2>
-          <button className="link small" onClick={() => st.set({ modal: { kind: "part", type: part.type } })}>
-            Part details
-          </button>
+          {!part.type.startsWith("user:") && (
+            <button className="link small" onClick={() => st.set({ modal: { kind: "part", type: part.type } })}>
+              Part details
+            </button>
+          )}
         </div>
       </div>
-      {part.type !== "ground" && part.type !== "label" && (
+      {part.type !== "ground" && part.type !== "label" && part.type !== "port" && (
         <>
           <label className="lbl">Name</label>
           <CommitInput label="Name" value={part.name} onCommit={(v) => st.rename(part.id, v)} />
@@ -241,6 +245,7 @@ function PartInspector({ partId }: { partId: string }) {
           {field(q)}
         </div>
       ))}
+      <UserPartActions type={part.type} />
       {part.type === "fuse" && part.params.state === "blown" && (
         <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
           Replace fuse

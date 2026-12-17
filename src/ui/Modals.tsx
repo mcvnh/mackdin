@@ -8,6 +8,7 @@ import { CircuitBuilder } from "../io/examples";
 import { LibraryModal } from "./LibraryModal";
 import { ExamplesModal } from "./ExamplesModal";
 import { AccountModal } from "./AccountModal";
+import { MakeComponentModal } from "./ComponentDialog";
 
 export function Modal({ title, children, wide, className }: { title: string; children: ReactNode; wide?: boolean; className?: string }) {
   const set = useStore((s) => s.set);
@@ -37,6 +38,7 @@ export function Modals() {
   if (modal.kind === "search") return <SearchPalette />;
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
+  if (modal.kind === "component") return <MakeComponentModal />;
   return null;
 }
 

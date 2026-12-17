@@ -5,6 +5,7 @@
  */
 import { uid, type Circuit } from "../model/types";
 import { FORMAT, parseCircuit } from "./persist";
+import { withComponents } from "../parts/user";
 
 // Keep these ids as they are (see persist.ts): they identify stored data and exported files.
 export const LIBRARY_KEY = "opencircuit:library";
@@ -109,7 +110,9 @@ export function getSaved(id: string, store: Store = defaultStore()): SavedCircui
 }
 
 /** Save a circuit: overwrite entry `id` if it exists, else add a new one. The title follows the circuit's title. */
-export function saveCircuit(c: Circuit, id: string | null, store: Store = defaultStore()): SavedCircuit {
+export function saveCircuit(circuit: Circuit, id: string | null, store: Store = defaultStore()): SavedCircuit {
+  // keep the definitions of the components it uses with it
+  const c = withComponents(circuit);
   const list = read(store);
   const now = Date.now();
   const at = id ? list.findIndex((e) => e.id === id) : -1;

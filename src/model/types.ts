@@ -40,6 +40,37 @@ export interface Circuit {
   parts: PartInstance[];
   wires: Wire[];
   analysis: AnalysisConfig;
+  /**
+   * Definitions of the user-made components this circuit uses, keyed by part type
+   * ("user:<id>:<rev>"), so a file or share link always opens anywhere.
+   */
+  components?: Record<string, ComponentDef>;
+  /** When this circuit is the inside of a component in the user's library: that component's id. */
+  makes?: string;
+}
+
+export type PortSide = "left" | "right" | "top" | "bottom";
+
+/**
+ * A component the user made from a circuit. Pure data: it becomes a SPICE subcircuit generated
+ * by the app, so opening someone's circuit never runs their code.
+ */
+export interface ComponentDef {
+  /** stable across versions */
+  id: string;
+  /** version: every change makes a new one, so placed copies never change underneath a circuit */
+  rev: number;
+  name: string;
+  /** letters for instance names (U → U1, U2) */
+  prefix: string;
+  description: string;
+  /** outside connections, in pin order: each is a Component pin part in the circuit */
+  ports: { name: string; side: PortSide }[];
+  /** values used as {key} inside the circuit */
+  params: { key: string; default: string }[];
+  /** the inside (its own `components` hold the components it uses) */
+  circuit: Circuit;
+  updated: number;
 }
 
 export const defaultAnalysis = (): AnalysisConfig => ({

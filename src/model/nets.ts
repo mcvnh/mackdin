@@ -58,7 +58,7 @@ export function extractNets(c: Circuit): NetResult {
       bump(p);
     });
     if (part.type === "ground") dsu.union(key(ps[0]), "#GND");
-    if (part.type === "label") dsu.union(key(ps[0]), `#L:${sanitizeNet(part.params.net ?? "")}`);
+    if (part.type === "label" || part.type === "port") dsu.union(key(ps[0]), `#L:${sanitizeNet(part.params.net ?? "")}`);
   }
 
   const segments: [Pt, Pt][] = [];
@@ -120,6 +120,7 @@ export function extractNets(c: Circuit): NetResult {
     const nets = ps.map((p) => nameOf(key(p)));
     pinNets.set(part.id, nets);
     nets.forEach((nm, i) => {
+      // a component pin counts: on a component's inside, its outside connection comes later
       if (part.type !== "label" && part.type !== "ground" && part.type !== "vprobe") pinCount.set(nm, (pinCount.get(nm) ?? 0) + 1);
       netPoints.set(nm, [...(netPoints.get(nm) ?? []), ps[i]]);
     });

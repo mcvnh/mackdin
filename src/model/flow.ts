@@ -50,7 +50,7 @@ export function wireFlows(c: Circuit, nets: NetResult, pinI: Record<string, numb
       let into: number | undefined;
       if (vals && Number.isFinite(vals[i])) into = vals[i];
       else if (part.type === "vprobe") into = 0;
-      else if (!def.spice && part.type !== "ground" && part.type !== "label") into = 0;
+      else if (!def.spice && part.type !== "ground" && part.type !== "label" && part.type !== "port") into = 0;
       if (into === undefined) unknown.set(k, (unknown.get(k) ?? 0) + 1);
       else inj.set(k, (inj.get(k) ?? 0) - into); // current into the part leaves the wires
     });

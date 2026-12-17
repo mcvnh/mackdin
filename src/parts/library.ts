@@ -1263,6 +1263,24 @@ const label: PartDef = {
   params: [p("net", "Net name", "out")],
 };
 
+/** A component's outside connection: works like a net label, and becomes a pin of the component. */
+const port: PartDef = {
+  type: "port",
+  title: "Component pin",
+  category: "Probes & wiring",
+  prefix: "",
+  keywords: ["port", "pin", "subcircuit", "component", "interface", "io"],
+  description:
+    "Marks an outside connection when you turn this circuit into your own component (Make component, in the circuit panel). Its name becomes the pin name. In a normal circuit it works like a net label.",
+  pins: [{ name: "net", x: 0, y: 0 }],
+  box: { x: 0, y: -6, w: 10, h: 12 },
+  symbol: { paths: ["M0 0H4"] },
+  params: [p("net", "Pin name", "in"), select("side", "Side of the symbol", "auto", [["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["top", "Top"], ["bottom", "Bottom"]])],
+};
+
+/** Parts that name a net instead of being a device (net labels and component pins). */
+export const isNetLabel = (type: string) => type === "label" || type === "port";
+
 const vprobe: PartDef = {
   type: "vprobe",
   title: "Voltage probe",
@@ -2170,6 +2188,7 @@ export const PARTS: PartDef[] = [
   cd4017,
   ground,
   label,
+  port,
   vprobe,
   voltmeter,
   ammeter,
@@ -2180,11 +2199,34 @@ export const PART_MAP: Record<string, PartDef> = Object.fromEntries(PARTS.map((d
 
 export const CATEGORIES = [...new Set(PARTS.map((d) => d.category))];
 
+/** User-made components known in this session (see parts/user.ts), keyed by type. */
+const USER_DEFS = new Map<string, PartDef>();
+export const isUserType = (type: string) => type.startsWith("user:");
+export const registerUserDef = (d: PartDef) => void USER_DEFS.set(d.type, d);
+export const userDef = (type: string) => USER_DEFS.get(type);
+
+/** Stands in for a user component whose definition is missing, so a broken file still opens. */
+const missing = (type: string): PartDef => ({
+  type,
+  title: "Missing component",
+  category: "My components",
+  prefix: "U",
+  description: "This circuit uses a component whose definition isn't available.",
+  pins: [],
+  box: { x: -20, y: -20, w: 40, h: 40 },
+  symbol: { paths: ["M-20 -20H20V20H-20Z", "M-20 -20L20 20M20 -20L-20 20"] },
+  params: [],
+});
+
 export function getDef(type: string): PartDef {
-  const d = PART_MAP[type];
-  if (!d) throw new Error(`Unknown part type: ${type}`);
-  return d;
+  const d = PART_MAP[type] ?? USER_DEFS.get(type);
+  if (d) return d;
+  if (isUserType(type)) return missing(type);
+  throw new Error(`Unknown part type: ${type}`);
 }
+
+/** True when the type is a built-in part or a user component known in this session. */
+export const knownType = (type: string) => !!PART_MAP[type] || USER_DEFS.has(type);
 
 /** Symbol for an instance (switches change shape with state). */
 export function symbolFor(type: string, params: Record<string, string>): Symbol {
@@ -2267,6 +2309,7 @@ const DESIGNATORS: Record<string, string> = {
   wattmeter: "WM",
   ground: "GND",
   label: "LBL",
+  port: "PIN",
 };
 
 /** Reference-designator letter(s) used for new instance names (R1, U2, ...). */
