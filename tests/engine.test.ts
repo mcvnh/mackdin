@@ -122,6 +122,31 @@ describe("switches", () => {
     expect(no2).toBeCloseTo(5 / 12, 2);
     expect(nc2).toBeLessThan(1e-6);
   });
+  it("4-pin relay closes COM–NO only when the coil reaches pull-in, and has no NC contact", async () => {
+    // coil driven by V1; contact switches 12 V into a 120 Ω load
+    const drive = async (coilV: string) => {
+      const b = new CircuitBuilder("relay4");
+      const v1 = b.add("vdc", 0, 100, { params: { V: coilV } });
+      const v2 = b.add("vdc", 300, 100, { params: { V: "12" } });
+      const k = b.add("relay_spst", 150, 100, { params: { rcoil: "100", vpull: "3.75" } });
+      const load = b.add("resistor", 300, 250, { rot: 1, params: { R: "120" } });
+      const g = [b.add("ground", 0, 200), b.add("ground", 300, 350), b.add("ground", 400, 200)];
+      b.wire([v1, 0], [k, 0]).wire([k, 1], [v1, 1]).wire([v1, 1], [g[0], 0]);
+      b.wire([v2, 0], [k, 3]).wire([v2, 1], [g[2], 0]); // 12 V → COM
+      b.wire([k, 2], [load, 0]).wire([load, 1], [g[1], 0]); // NO → load → ground
+      const nl = generateNetlist(b.c, { analysis: "op", saveCurrents: true });
+      expect(nl.errors).toEqual([]);
+      expect(nl.text).not.toMatch(/_nc /);
+      const r = await runNetlist(nl.text);
+      expect(r.ok).toBe(true);
+      return Math.abs(r.vectors.find((v) => v.name === nl.currents.get(load))!.re[0]);
+    };
+    expect(await drive("2")).toBeLessThan(1e-6);
+    expect(await drive("5")).toBeCloseTo(12 / 120, 2);
+    const { getDef, isRelay } = await import("../src/parts/library");
+    expect(getDef("relay_spst").pins.map((p) => p.name)).toEqual(["A1", "A2", "NO", "COM"]);
+    expect(isRelay("relay_spst") && isRelay("relay") && !isRelay("switch")).toBe(true);
+  });
   it("relay pulls in only above its pull-in voltage, either polarity", async () => {
     const { relayEnergized } = await import("../src/parts/library");
     expect(relayEnergized({ rcoil: "100", vpull: "3.75" }, 0.03)).toBe(false);

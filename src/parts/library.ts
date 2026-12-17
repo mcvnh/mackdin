@@ -546,43 +546,45 @@ const button = (nc: boolean): PartDef => ({
   press: { pressed: "yes" },
 });
 
-const relaySym = (on: boolean): Symbol => ({
+/** Relay symbol: coil on the left, contacts on the right. `nc` adds the normally closed contact (SPDT). */
+const relaySym = (on: boolean, nc = true): Symbol => ({
   paths: [
     "M-30 -20H-15V-10 M-30 20H-15V10 M-22 -10H-8V10H-22Z M-22 10L-8 -10",
     "M-5 0H-1 M3 0H7",
-    "M30 -20H18 M30 0H18 M30 20H10",
+    nc ? "M30 -20H18 M30 0H18 M30 20H10" : "M30 -20H18 M30 20H10",
     on ? "M10 18 L17 -17" : "M10 18 L17 3",
   ],
-  circles: [
-    { cx: 18, cy: -20, r: 2.5 },
-    { cx: 18, cy: 0, r: 2.5 },
-    { cx: 10, cy: 20, r: 2.5 },
-  ],
-  texts: [
-    { x: 25, y: -24, t: "NO", size: 6 },
-    { x: 25, y: -4, t: "NC", size: 6 },
-  ],
+  circles: [{ cx: 18, cy: -20, r: 2.5 }, ...(nc ? [{ cx: 18, cy: 0, r: 2.5 }] : []), { cx: 10, cy: 20, r: 2.5 }],
+  texts: [{ x: 25, y: -24, t: "NO", size: 6 }, ...(nc ? [{ x: 25, y: -4, t: "NC", size: 6 }] : [])],
 });
 
 const vNode = (n: string) => (n === "0" ? "0" : `V(${n})`);
 
-const relay: PartDef = {
-  type: "relay",
-  title: "Relay (SPDT)",
+/**
+ * Relay with a coil (A1, A2) and either a changeover contact (SPDT: NO, NC, COM)
+ * or a single normally open one (4-pin SPST: NO, COM). NO and COM sit at the same
+ * place on both, so one can replace the other without rewiring.
+ */
+const relayDef = (nc: boolean): PartDef => ({
+  type: nc ? "relay" : "relay_spst",
+  title: nc ? "Relay (SPDT)" : "Relay (SPST)",
   category: "Switches",
   prefix: "R",
-  keywords: ["coil", "electromechanical", "contactor", "changeover"],
-  description:
-    "Electromechanical relay with one changeover contact. The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM switches from NC to NO. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.",
+  keywords: nc
+    ? ["coil", "electromechanical", "contactor", "changeover"]
+    : ["coil", "electromechanical", "contactor", "4 pin", "4-pin", "four pin", "automotive", "spst", "normally open", "make contact"],
+  description: nc
+    ? "Electromechanical relay with one changeover contact. The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM switches from NC to NO. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled."
+    : "4-pin relay with one normally open contact, like an automotive or module relay (coil 85/86, contact 30/87). The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM connects to NO, otherwise the contact is open. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.",
   pins: [
     { name: "A1", x: -30, y: -20 },
     { name: "A2", x: -30, y: 20 },
     { name: "NO", x: 30, y: -20 },
-    { name: "NC", x: 30, y: 0 },
+    ...(nc ? [{ name: "NC", x: 30, y: 0 }] : []),
     { name: "COM", x: 30, y: 20 },
   ],
   box: { x: -30, y: -28, w: 60, h: 54 },
-  symbol: relaySym(false),
+  symbol: relaySym(false, nc),
   params: [p("rcoil", "Coil resistance", "100", "Ω"), p("vpull", "Pull-in voltage", "3.75", "V"), ...contactParams],
   summary: (v) => `${withUnit(v.vpull, "V")} coil`,
   spice: (i, n, c) => {
@@ -590,19 +592,25 @@ const relay: PartDef = {
     const vt = parseSpice(i.params.vpull) || 3.75;
     const sw = (name: string, vtSigned: number) => `${name} SW(Ron=${onOff(true, i.params)} Roff=${onOff(false, i.params)} Vt=${vtSigned} Vh=0)`;
     const mOn = `OC_RLY_ON_${vt}`.replace(/[^\w]/g, "_");
-    const mOff = `OC_RLY_OFF_${vt}`.replace(/[^\w]/g, "_");
     c.model(`.model ${sw(mOn, vt)}`);
-    c.model(`.model ${sw(mOff, -vt)}`);
     const ctl = `${r}_ctl`;
-    return [
-      `${r} ${n[0]} ${n[1]} ${sv(i.params.rcoil, "Ω")}`,
-      `B${r}_c ${ctl} 0 V=abs(${vNode(n[0])}-${vNode(n[1])})`,
-      `S${r}_no ${n[4]} ${n[2]} ${ctl} 0 ${mOn}`,
-      `S${r}_nc ${n[4]} ${n[3]} 0 ${ctl} ${mOff}`,
-    ];
+    const com = n[nc ? 4 : 3];
+    const lines = [`${r} ${n[0]} ${n[1]} ${sv(i.params.rcoil, "Ω")}`, `B${r}_c ${ctl} 0 V=abs(${vNode(n[0])}-${vNode(n[1])})`, `S${r}_no ${com} ${n[2]} ${ctl} 0 ${mOn}`];
+    if (nc) {
+      const mOff = `OC_RLY_OFF_${vt}`.replace(/[^\w]/g, "_");
+      c.model(`.model ${sw(mOff, -vt)}`);
+      lines.push(`S${r}_nc ${com} ${n[3]} 0 ${ctl} ${mOff}`);
+    }
+    return lines;
   },
   current: rCurrent,
-};
+});
+
+const relay = relayDef(true);
+const relaySpst = relayDef(false);
+
+/** Part types that are relays (their contact follows the coil). */
+export const isRelay = (type: string) => type === "relay" || type === "relay_spst";
 
 /** Is a relay pulled in, given its live coil current? */
 export function relayEnergized(params: Record<string, string>, coilI: number | undefined): boolean {
@@ -1431,6 +1439,7 @@ export const PARTS: PartDef[] = [
   button(false),
   button(true),
   relay,
+  relaySpst,
   vdc,
   battery,
   vsin,
@@ -1487,7 +1496,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "switch") return switchSym(params.state === "closed");
   if (type === "spdt") return spdtSym(params.pos);
   if (type === "button_no" || type === "button_nc") return buttonSym(type === "button_nc", params.pressed === "yes");
-  if (type === "relay") return relaySym(params.energized === "1");
+  if (isRelay(type)) return relaySym(params.energized === "1", type === "relay");
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
   return getDef(type).symbol;
@@ -1528,6 +1537,7 @@ const DESIGNATORS: Record<string, string> = {
   button_no: "SW",
   button_nc: "SW",
   relay: "K",
+  relay_spst: "K",
   lamp: "LA",
   battery: "BT",
   ne555: "U",

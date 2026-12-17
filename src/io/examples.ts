@@ -216,7 +216,7 @@ export const EXAMPLES: Example[] = [
       const f = b.add("fuse", 170, 140, { params: { rating: "25" } });
       const s = b.add("switch", 300, 140, { name: "S1" });
       const d = b.add("diode", 370, 220, { rot: 3, params: { model: "D1N4001" } });
-      const k = b.add("relay", 440, 220, { params: { rcoil: "90", vpull: "7", ron: "5m" } });
+      const k = b.add("relay_spst", 440, 220, { params: { rcoil: "90", vpull: "7", ron: "5m" } });
       // a radiator fan: low-resistance armature, the blades' drag as load torque
       const m = b.add("motor", 580, 280, { params: { ra: "0.4", la: "0.5m", ke: "30m", j: "0.5m", b: "20u", tl: "0.12" } });
       const g = [b.add("ground", 80, 330), b.add("ground", 410, 290), b.add("ground", 580, 370)];
@@ -225,7 +225,7 @@ export const EXAMPLES: Example[] = [
       b.wire([s, 1], [k, 0]).wire([k, 1], [g[1], 0]); // switch → coil → ground
       b.wire([d, 1], [k, 0]).wire([d, 0], [k, 1]); // flyback diode across the coil, cathode to A1
       // heavy feed for the relay contact: from the fused line, under the coil, up into COM
-      const com = b.pin([k, 4]);
+      const com = b.pin([k, 3]);
       b.c.wires.push({ id: uid("w"), points: [{ x: 230, y: 140 }, { x: 230, y: 340 }, { x: com.x + 30, y: 340 }, { x: com.x + 30, y: com.y }, com] });
       b.wire([k, 2], [m, 0]).wire([m, 1], [g[2], 0]); // NO → fan motor → ground
       return b.analysis({ kind: "op", tran: { step: "1m", stop: "1", start: "0" } }).c;

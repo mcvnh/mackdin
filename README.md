@@ -39,12 +39,12 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-53 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+54 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
 | Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model) |
-| Switches | SPST, SPDT, push buttons (NO and NC, press and hold), relay |
+| Switches | SPST, SPDT, push buttons (NO and NC, press and hold), relays (SPDT changeover and SPST) |
 | Sources | DC, sine, pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
 | Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, NPN/PNP BJTs and N/P MOSFETs with vendor models |

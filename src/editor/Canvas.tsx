@@ -6,7 +6,7 @@ import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
-import { buzzerOn, defaultParams, getDef, lampResistance, motorNode, relayEnergized } from "../parts/library";
+import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -510,7 +510,7 @@ export function Canvas() {
               part={p}
               selected={selP.has(p.id)}
               glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id]) : undefined}
-              energized={p.type === "relay" && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
+              energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
               rpm={p.type === "motor" && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
