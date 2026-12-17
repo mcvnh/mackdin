@@ -1,0 +1,89 @@
+# Accounts: sign-in and circuits saved to an account
+
+OpenCircuits works without accounts. Once you set up accounts on a deployment, people can sign in with Google or GitHub and save circuits to their account, so the circuits open on any device. Circuits saved in the browser keep working as before.
+
+Until you finish this setup, the site behaves exactly as it does today, with no Sign in button. The app only shows accounts when `/api/config` reports at least one sign-in method.
+
+## How it fits together
+
+- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*` runs the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`).
+- [Better Auth](https://www.better-auth.com) handles sign-in, sessions and account deletion at `/api/auth/*` (`worker/auth.ts`). Sessions are an HttpOnly cookie.
+- Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user.
+- In the app, `src/io/circuitStore.ts` puts "this browser" and "your account" behind one interface. `src/io/cloud.ts` talks to the API, and `src/io/auth.ts` keeps track of who is signed in.
+
+## One-time setup on Cloudflare
+
+Replace `https://YOUR-SITE` below with the site's public address, for example `https://open-circuits.example.workers.dev` or your own domain.
+
+1. **Set the site address.** In `wrangler.jsonc`, set `vars.BETTER_AUTH_URL` to `https://YOUR-SITE`.
+
+2. **Create the database** and copy the `database_id` it prints into the `d1_databases` entry in `wrangler.jsonc`:
+   ```bash
+   npx wrangler d1 create opencircuits
+   ```
+
+3. **Create the tables:**
+   ```bash
+   npx wrangler d1 migrations apply DB --remote
+   ```
+   Run this again whenever a new file appears in `migrations/`. If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+
+4. **Set the session secret.** Paste a long random string when asked (`openssl rand -base64 32` makes one):
+   ```bash
+   npx wrangler secret put BETTER_AUTH_SECRET
+   ```
+
+5. **Add at least one sign-in provider.**
+   - **Google:** in Google Cloud Console, go to *APIs & Services → Credentials → Create credentials → OAuth client ID*, application type *Web application*.
+     - Authorized JavaScript origin: `https://YOUR-SITE`
+     - Authorized redirect URI: `https://YOUR-SITE/api/auth/callback/google`
+     - Set up the OAuth consent screen with the scopes `openid`, `email` and `profile` only.
+   - **GitHub:** go to *Settings → Developer settings → OAuth Apps → New OAuth App*.
+     - Homepage URL: `https://YOUR-SITE`
+     - Authorization callback URL: `https://YOUR-SITE/api/auth/callback/github`
+
+   Then store the IDs and secrets:
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_ID
+   ```
+   ```bash
+   npx wrangler secret put GOOGLE_CLIENT_SECRET
+   ```
+   ```bash
+   npx wrangler secret put GITHUB_CLIENT_ID
+   ```
+   ```bash
+   npx wrangler secret put GITHUB_CLIENT_SECRET
+   ```
+
+6. **Deploy** as usual (`pnpm build && npx wrangler deploy`). The Sign in button appears once a provider is configured.
+
+7. **Publish a privacy notice.** `docs/privacy.md` is a starting point that describes what this code stores. Review it, add who runs the site and how to contact them, and check what your local law requires.
+
+Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
+
+## Local development
+
+```bash
+cp .dev.vars.example .dev.vars
+```
+Edit `.dev.vars` and put a random string in `BETTER_AUTH_SECRET`. Then run the Worker and the app in two terminals:
+
+```bash
+pnpm dev:api
+```
+```bash
+pnpm dev:accounts
+```
+
+Open http://localhost:5179. `pnpm dev:api` applies the migrations to a local database in `.wrangler/` and runs the Worker on port 8787. `pnpm dev:accounts` runs Vite on port 5179 and forwards `/api` to it. With `DEV_LOGIN=1` in `.dev.vars`, the Sign in window has an email and password form, so you can test without setting up Google or GitHub. To test real providers locally, create OAuth clients with `http://localhost:5179` as the origin and `http://localhost:5179/api/auth/callback/<provider>` as the redirect, and put their IDs and secrets in `.dev.vars`.
+
+Plain `pnpm dev` still runs the app without accounts.
+
+## Limits
+
+- A circuit can be up to 512 KB of JSON. The largest bundled example is under 40 KB.
+- An account can hold up to 1,000 circuits.
+- The circuits API allows 120 requests a minute per user (the `API_LIMITER` binding).
+
+These are set in `worker/circuits.ts` and `wrangler.jsonc`.

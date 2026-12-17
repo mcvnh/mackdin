@@ -1,11 +1,11 @@
 # OpenCircuits
 
-A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account to create. Simulations run on your own machine, and your circuits stay in your browser.
+A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account needed. Simulations run on your own machine, and your circuits stay in your browser unless you choose to sign in and save them to an account.
 
 - **Draw** a schematic: drag parts in, then drag from pin to pin to wire them.
 - **Watch it live**: voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you edit.
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
-- **Keep** your work in *My circuits* in browser storage, export it all to a file, or share a circuit as a link.
+- **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, or share a circuit as a link.
 
 ![OpenCircuits playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
 
@@ -87,7 +87,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Saving, exporting and sharing
 
-Everything stays in your browser. Nothing is uploaded to a server.
+Without an account, everything stays in your browser and nothing is uploaded to a server.
 
 | Feature | What it does |
 | --- | --- |
@@ -100,6 +100,17 @@ Everything stays in your browser. Nothing is uploaded to a server.
 | **Share** | Copies a link that contains the whole circuit, compressed into the URL fragment (`#c=…`). The fragment never reaches a server, and opening the link loads the circuit |
 
 Browser storage is per browser and per site. Clearing site data deletes it, so use **Export all** to keep a backup. A full storage quota is reported with a message, and the save is refused rather than losing data.
+
+#### Accounts
+
+If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **Sign in** button appears in the toolbar. Sign in with Google or GitHub, and:
+
+- **Save** puts new circuits in your account, and *My circuits* gets two tabs: **Your account** and **This browser**.
+- The first time you sign in on a browser that already has saved circuits, OpenCircuits offers to copy them to your account. They stay in the browser too.
+- If a circuit was saved from another tab or device after you opened it, Save asks whether to overwrite that version or save yours as a copy, so nothing is lost silently.
+- **Account** (your picture in the toolbar) has Sign out and **Delete account**, which deletes the account and every circuit in it.
+
+What is stored is described in [docs/privacy.md](docs/privacy.md).
 
 ### Examples
 
@@ -118,10 +129,12 @@ The theme follows your system's light or dark setting. The header button or `Shi
 ## Development
 
 ```bash
-pnpm dev            # dev server with hot reload
+pnpm dev            # dev server with hot reload (no accounts)
+pnpm dev:api        # the Worker (sign-in, account saving) on :8787, with a local database
+pnpm dev:accounts   # dev server on :5179 that forwards /api to the Worker
 pnpm test           # unit and engine tests (Vitest)
 pnpm test:e2e       # browser end-to-end tests (Playwright)
-pnpm typecheck      # TypeScript, strict
+pnpm typecheck      # TypeScript, strict (app and Worker)
 pnpm build          # production build into dist/
 pnpm preview        # serve dist/ locally
 ```
@@ -139,7 +152,8 @@ npx playwright install chromium
   - every part type and every example simulating;
   - golden checks against hand calculations: voltage divider, RC time constant, −3 dB point, op-amp gain, motor speed and current, relay pull-in, fuse current;
   - share links and file round trips;
-  - the My circuits library: save, overwrite, rename, duplicate, delete, export and import, corrupt storage and a full quota.
+  - the My circuits library: save, overwrite, rename, duplicate, delete, export and import, corrupt storage and a full quota;
+  - the account circuits API on a real SQLite database with the migrations: users kept apart, save conflicts, rename, duplicate, size limits, and deleting a user deleting their circuits.
 - **`e2e/`** (Playwright, against the production build on port 5181): drives the real UI.
   - Builds an RC filter by dragging wires, simulates it and checks the exported CSV.
   - Checks Bode plots with cursors, and the fuse, relay and fan behaviour.
@@ -156,9 +170,11 @@ npx playwright install chromium
 | `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
 | `src/results/` | uPlot charts, cursors, Bode, CSV |
 | `src/netlist/` | CodeMirror SPICE language and autocomplete |
-| `src/io/` | File format, autosave, share links, My circuits library, example circuits |
+| `src/io/` | File format, autosave, share links, My circuits (browser and account), sign-in state, example circuits |
 | `src/store/` | Zustand store with undo/redo history |
 | `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
+| `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth) and the circuits API |
+| `migrations/` | D1 database tables |
 
 ### How it works
 
@@ -176,13 +192,13 @@ Add an entry to `EXAMPLES` in `src/io/examples.ts`, built with `CircuitBuilder`:
 
 ## Deploying
 
-`pnpm build` writes a static site to `dist/`, which can be hosted on any static host. No server code is needed.
+`pnpm build` writes a static site to `dist/`, which can be hosted on any static host. No server code is needed unless you want accounts, which use the Cloudflare Worker in `worker/` (see [docs/accounts.md](docs/accounts.md)).
 - The ngspice engine is a ~19 MB chunk, downloaded once and then cached. The editor is usable while it loads.
 - No special headers are required: the engine doesn't use `SharedArrayBuffer`, so cross-origin isolation isn't needed. Routes live in the URL fragment, so no rewrite rules are needed either.
 
 ### Cloudflare
 
-The repo is set up for a Cloudflare Worker that serves the static files (`wrangler.jsonc`, Worker name `open-circuits`). The largest file is under Cloudflare's 25 MiB per-file limit.
+The repo is set up for a Cloudflare Worker that serves the static files (`wrangler.jsonc`, Worker name `open-circuits`). The largest file is under Cloudflare's 25 MiB per-file limit. Accounts need a one-time setup (database, secrets, sign-in providers), described in [docs/accounts.md](docs/accounts.md). Until then the site works as before, without a Sign in button.
 
 To deploy from Git, connect the repository under **Workers & Pages → Create** in the Cloudflare dashboard, with:
 - Build command: `pnpm build`
@@ -205,7 +221,7 @@ npx wrangler deploy
 - About 67 built-in parts. There is no community part library or custom component editor yet.
 - Fuses blow based on the live operating point, not during transient runs. (Circuit breakers and RCDs trip in both.)
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
-- Saved circuits live in one browser. There are no accounts or cloud sync, so use Export all and Import to move them.
+- Without an account, saved circuits live in one browser, so use Export all and Import to move them. Account saving is explicit (Save), not live sync between open tabs.
 
 ## Licences
 
