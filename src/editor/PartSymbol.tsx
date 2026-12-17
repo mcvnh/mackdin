@@ -1,9 +1,13 @@
 import { memo } from "react";
 import { getDef, symbolFor } from "../parts/library";
 
-/** Draws a symbol in local coordinates (caller applies the transform). */
-export const SymbolShapes = memo(function SymbolShapes({ type, params }: { type: string; params: Record<string, string> }) {
+/**
+ * Draws a symbol in local coordinates (caller applies the transform). Pass the part's `rot` and
+ * `mirror` to keep its lettering readable: each text is turned back so it reads left to right.
+ */
+export const SymbolShapes = memo(function SymbolShapes({ type, params, rot = 0, mirror = false }: { type: string; params: Record<string, string>; rot?: number; mirror?: boolean }) {
   const s = symbolFor(type, params);
+  const upright = rot % 4 !== 0 || mirror;
   return (
     <>
       {s.paths.map((d, i) => (
@@ -18,11 +22,22 @@ export const SymbolShapes = memo(function SymbolShapes({ type, params }: { type:
       {s.circles?.map((c, i) => (
         <circle key={`c${i}`} cx={c.cx} cy={c.cy} r={c.r} className={c.fill ? "sym-fill" : "sym-stroke"} />
       ))}
-      {s.texts?.map((t, i) => (
-        <text key={`t${i}`} x={t.x} y={t.y} fontSize={t.size ?? 10} textAnchor="middle" className="sym-text">
-          {t.t}
-        </text>
-      ))}
+      {s.texts?.map((t, i) => {
+        const size = t.size ?? 10;
+        if (!upright)
+          return (
+            <text key={`t${i}`} x={t.x} y={t.y} fontSize={size} textAnchor="middle" className="sym-text">
+              {t.t}
+            </text>
+          );
+        // turn the text about its own centre (the baseline sits about 0.35 em below it)
+        const cy = t.y - size * 0.35;
+        return (
+          <text key={`t${i}`} transform={`translate(${t.x} ${cy}) scale(${mirror ? -1 : 1} 1) rotate(${-rot * 90})`} fontSize={size} textAnchor="middle" dominantBaseline="central" className="sym-text">
+            {t.t}
+          </text>
+        );
+      })}
     </>
   );
 });

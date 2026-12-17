@@ -713,7 +713,7 @@ export const PartView = memo(function PartView({
       {overload && <rect x={b.x1 - 6} y={b.y1 - 6} width={b.x2 - b.x1 + 12} height={b.y2 - b.y1 + 12} rx={5} className="overload-box" />}
       {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={4} className="sel-box" />}
       <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>
-        <SymbolShapes type={part.type} params={symParams} />
+        <SymbolShapes type={part.type} params={symParams} rot={part.rot} mirror={part.mirror} />
       </g>
       {labelEl}
       {showName &&
