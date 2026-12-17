@@ -63,6 +63,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
   - Fuses blow when the current exceeds their rating.
   - Moving dots show the current in each wire, as electron flow or conventional current (choose in the Simulation panel, or turn it off).
   - Double-click switches and buttons to operate them. Hover a part for its voltage, current and power.
+  - Parts driven past their rating get a red outline and a warning: a resistor above its power rating (250 mW by default), an LED above its maximum current, or a lamp well over its wattage. The Inspector shows each part's current and power.
   - Unconnected pins are listed above the results, naming the part and pin.
 - **Analyses** (Simulation panel, then **Run** or `Ctrl Enter`):
   - **DC op**: every node voltage and branch current.

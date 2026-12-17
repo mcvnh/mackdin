@@ -13,6 +13,7 @@ import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { LED_COLORS } from "../parts/models";
 import { eng, parseSpice } from "../model/units";
+import { overloads } from "../model/power";
 
 type Gesture =
   | { kind: "none" }
@@ -457,6 +458,7 @@ export function Canvas() {
   }, [live, liveOp, circuit.wires, nets]);
 
   const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
+  const over = useMemo(() => (live ? overloads(circuit, liveOp) : new Map()), [live, circuit, liveOp]);
 
   return (
     <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -512,6 +514,7 @@ export function Canvas() {
               glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id]) : undefined}
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
+              overload={over.has(p.id)}
               rpm={p.type === "motor" && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
@@ -652,6 +655,7 @@ const PartView = memo(function PartView({
   glow,
   energized,
   lit,
+  overload,
   rpm,
   probeColor,
   pinNets,
@@ -662,6 +666,7 @@ const PartView = memo(function PartView({
   glow?: { color: string; level: number };
   energized?: boolean;
   lit?: string;
+  overload?: boolean;
   rpm?: number;
   probeColor?: string;
   pinNets?: string[];
@@ -698,6 +703,7 @@ const PartView = memo(function PartView({
       {glow && glow.level > 0.005 && (
         <circle cx={center.x} cy={center.y} r={16} fill={glow.color} opacity={Math.min(0.85, 0.15 + glow.level * 0.7)} className="led-glow" />
       )}
+      {overload && <rect x={b.x1 - 6} y={b.y1 - 6} width={b.x2 - b.x1 + 12} height={b.y2 - b.y1 + 12} rx={5} className="overload-box" />}
       {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={4} className="sel-box" />}
       <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>
         <SymbolShapes type={part.type} params={symParams} />

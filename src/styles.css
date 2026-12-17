@@ -1753,3 +1753,31 @@ a.tbtn {
   margin: 0;
 }
 
+/* ---------- parts over their rating ---------- */
+.canvas .overload-box {
+  fill: color-mix(in srgb, var(--danger) 10%, transparent);
+  stroke: var(--danger);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  animation: overload-pulse 1.2s ease-in-out infinite;
+}
+@keyframes overload-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas .overload-box {
+    animation: none;
+  }
+}
+.overload-msg {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+}
+

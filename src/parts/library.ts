@@ -57,7 +57,7 @@ const resistor: PartDef = {
   pins: H2,
   box: { x: -30, y: -8, w: 60, h: 16 },
   symbol: { paths: [ZIGZAG] },
-  params: [p("R", "Resistance", "1k", "Ω")],
+  params: [p("R", "Resistance", "1k", "Ω"), p("prated", "Power rating", "250m", "W", { help: "warns when it would overheat" })],
   summary: (v) => withUnit(v.R, "Ω"),
   spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${sv(i.params.R, "Ω")}`],
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
@@ -947,6 +947,7 @@ const led: PartDef = {
       options: Object.keys(LED_COLORS).map((k) => ({ value: k, label: k[0].toUpperCase() + k.slice(1) })),
     }),
     p("irated", "Rated current", "20m", "A"),
+    p("imax", "Max current", "30m", "A", { help: "warns above this" }),
   ],
   summary: (v) => v.color,
   spice: (i, n, c) => {

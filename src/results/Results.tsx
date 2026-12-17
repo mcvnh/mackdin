@@ -7,6 +7,7 @@ import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
 import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
+import { overloads } from "../model/power";
 
 export function BottomPanel() {
   const tab = useStore((s) => s.bottomTab);
@@ -124,9 +125,15 @@ function HintBox({ msg }: { msg: string }) {
 
 /** Schematic warnings (loose pins…) shown with the results, not only in the Log. */
 function WarningStrip() {
-  const warnings = useStore((s) => s.resultNetlist?.warnings);
+  const schematic = useStore((s) => s.resultNetlist?.warnings);
+  const live = useStore((s) => s.live);
+  const liveOp = useStore((s) => s.liveOp);
+  const circuit = useStore((s) => s.circuit);
   const set = useStore((s) => s.set);
-  if (!warnings?.length) return null;
+  // parts over their rating come first: they mean the real circuit would be damaged
+  const over = useMemo(() => (live ? [...overloads(circuit, liveOp).values()].map((o) => o.message) : []), [live, circuit, liveOp]);
+  const warnings = [...over, ...(schematic ?? [])];
+  if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">
       <span aria-hidden>⚠</span>

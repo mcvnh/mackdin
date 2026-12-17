@@ -6,6 +6,7 @@ import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
+import { overloadOf, partPower } from "../model/power";
 
 /** Text field that commits on blur/Enter (one undo step per edit). */
 function CommitInput({
@@ -168,6 +169,9 @@ function PartInspector({ partId }: { partId: string }) {
   const st = useStore();
   const def = getDef(part.type);
   const i = st.liveOp?.partI[part.id];
+  const pinNets = extractNets(st.circuit).pinNets.get(part.id);
+  const power = st.live ? partPower(pinNets, st.liveOp?.nodeV, i) : undefined;
+  const over = st.live ? overloadOf(part, power, i) : null;
 
   const field = (q: ParamDef) => {
     const val = part.params[q.key] ?? q.default;
@@ -251,7 +255,18 @@ function PartInspector({ partId }: { partId: string }) {
         <dl className="kv live-vals">
           <dt>Current</dt>
           <dd>{eng(i, "A", 4)}</dd>
+          {power !== undefined && (
+            <>
+              <dt>Power</dt>
+              <dd>{eng(power, "W", 3)}</dd>
+            </>
+          )}
         </dl>
+      )}
+      {over && (
+        <p className="overload-msg" role="alert">
+          {over.message}
+        </p>
       )}
       <div className="btn-row">
         <button className="btn" onClick={st.rotateSelection} title="Rotate (R)">
