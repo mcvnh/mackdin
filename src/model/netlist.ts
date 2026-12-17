@@ -1,4 +1,4 @@
-import { getDef } from "../parts/library";
+import { getDef, powerNode } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
 import { spiceValue as sv } from "./units";
@@ -79,6 +79,8 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       probes.push({ label: inst.name, vector: net === "0" ? "" : `v(${net.toLowerCase()})` });
       continue;
     }
+    // a voltmeter to ground also marks its node for plotting, like a voltage probe
+    if (inst.type === "voltmeter" && pinNets[1] === "0" && pinNets[0] !== "0") probes.push({ label: inst.name, vector: `v(${pinNets[0].toLowerCase()})` });
     if (!def.spice) continue;
     const primary = spiceName(inst, def.prefix);
     spiceNames.set(inst.id, primary);
@@ -116,6 +118,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
       if (cur.save && (kind === "op" || kind === "tran" || (kind === "dc" && inst.type !== "capacitor"))) saves.push(cur.save);
       if (inst.type === "ammeter") probes.push({ label: inst.name, vector: cur.vector });
+      if (inst.type === "wattmeter") probes.push({ label: `P(${inst.name})`, vector: `v(${powerNode(primary)})` });
     }
     if (def.channels) {
       const chs = def.channels(primary);

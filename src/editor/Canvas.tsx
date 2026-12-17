@@ -15,6 +15,8 @@ import { usePlayback } from "../sim/playback";
 import { LED_COLORS } from "../parts/models";
 import { eng, parseSpice } from "../model/units";
 import { overloads } from "../model/power";
+import { useMeterReadings } from "./meters";
+import type { MeterReading } from "../model/measure";
 
 type Gesture =
   | { kind: "none" }
@@ -57,6 +59,7 @@ export function Canvas() {
   const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
 
   const nets = useMemo(() => extractNets(circuit), [circuit]);
+  const readings = useMeterReadings(circuit, nets.pinNets);
   // flow geometry follows the circuit the simulation ran on, so it is recomputed per result, not per edit
   const flowOn = live && flow !== "off" && !!liveOp?.pinI && !!liveOp.circuit;
   const flowSegs = useMemo<FlowSegment[]>(
@@ -523,6 +526,7 @@ export function Canvas() {
               overload={over.has(p.id)}
               rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
+              reading={readings.get(p.id)?.display}
               pinNets={nets.pinNets.get(p.id)}
               dangling={nets.dangling}
             />
@@ -548,7 +552,7 @@ export function Canvas() {
       </svg>
       <FlowCanvas segs={flowSegs} rotors={rotors} waves={waves} electrons={flow === "electron"} />
       {hovered && screenPos && (
-        <HoverCard part={hovered} pos={screenPos} pinNets={nets.pinNets.get(hovered.id) ?? []} />
+        <HoverCard part={hovered} pos={screenPos} pinNets={nets.pinNets.get(hovered.id) ?? []} reading={readings.get(hovered.id)} />
       )}
       {circuit.parts.length === 0 && tool.kind !== "place" && <EmptyHint />}
     </div>
@@ -572,7 +576,7 @@ function EmptyHint() {
 
 const SOURCES = new Set(["vdc", "vsin", "vpulse", "vpwl", "idc", "isin"]);
 
-function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: number; y: number }; pinNets: string[] }) {
+function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: { x: number; y: number }; pinNets: string[]; reading?: MeterReading }) {
   const play = usePlayback();
   const liveValues = useStore((s) => s.liveOp);
   const liveOn = useStore((s) => s.live);
@@ -591,7 +595,21 @@ function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: numbe
         <b>{part.name}</b> <span>{def.title}</span>
       </div>
       {def.summary && <div>{def.summary(part.params)}</div>}
-      {live && liveOp?.ok && (
+      {reading ? (
+        <div className="hc-vals">
+          <table className="hc-meter">
+            <tbody>
+              {reading.rows.map(([k, v]) => (
+                <tr key={k}>
+                  <th>{k}</th>
+                  <td>{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {reading.note && <p className="hc-note">{reading.note}</p>}
+        </div>
+      ) : live && liveOp?.ok && (
         <div className="hc-vals">
           {part.type === "vprobe" && v(pinNets[0]) !== undefined && <div>V = {eng(v(pinNets[0])!, "V")}</div>}
           {vd !== undefined && pinNets.length === 2 && <div>V = {eng(vd, "V")}</div>}
@@ -652,6 +670,27 @@ function WiperArms({ parts, nodeV }: { parts: PartInstance[]; nodeV: Record<stri
   );
 }
 
+/** A meter's reading, in a small display beside it (below a horizontal meter, right of a vertical one). */
+const meterHeight = (lines: string[]) => lines.length * 11 + 5;
+
+function MeterDisplay({ lines, box, horizontal, above }: { lines: string[]; box: { x1: number; y1: number; x2: number; y2: number }; horizontal: boolean; above?: boolean }) {
+  // 8.5 px monospace is about 5.1 px a character
+  const w = Math.max(...lines.map((l) => l.length)) * 5.2 + 6;
+  const h = meterHeight(lines);
+  const x = horizontal ? (box.x1 + box.x2) / 2 - w / 2 : box.x2 + 5;
+  const y = above ? box.y1 - 4 - h : horizontal ? box.y2 + 4 : (box.y1 + box.y2) / 2 - h / 2;
+  return (
+    <g className="meter-lcd" pointerEvents="none">
+      <rect x={x} y={y} width={w} height={h} rx={2.5} />
+      {lines.map((l, k) => (
+        <text key={k} x={x + w / 2} y={y + 11 + k * 11} textAnchor="middle" className={k ? "sub" : undefined}>
+          {l}
+        </text>
+      ))}
+    </g>
+  );
+}
+
 /** Current written on each wire branch (static SVG text; the moving dots are on FlowCanvas). */
 const FlowLabels = memo(function FlowLabels({ segs, electrons }: { segs: FlowSegment[]; electrons: boolean }) {
   const labels = useMemo(() => flowBranches(segs), [segs]);
@@ -699,6 +738,7 @@ export const PartView = memo(function PartView({
   overload,
   rpm,
   probeColor,
+  reading,
   pinNets,
   dangling,
 }: {
@@ -710,6 +750,8 @@ export const PartView = memo(function PartView({
   overload?: boolean;
   rpm?: number;
   probeColor?: string;
+  /** a meter's display lines */
+  reading?: string[];
   pinNets?: string[];
   dangling?: Set<string>;
 }) {
@@ -725,8 +767,19 @@ export const PartView = memo(function PartView({
           ? `${Math.round(wipesPerMinute(part.params, (rpm * 2 * Math.PI) / 60))} wipes/min`
           : "parked"
         : `${Math.round(rpm).toLocaleString("en-US")} rpm`
-      : compact(def.summary?.(part.params) ?? "") || undefined;
+      : reading
+        ? undefined
+        : compact(def.summary?.(part.params) ?? "") || undefined;
   const showName = part.type !== "ground" && part.type !== "label";
+  // a meter with a lead out of its bottom (a wattmeter's N) shows its reading above, under its name
+  const readingAbove =
+    !!reading &&
+    horizontal &&
+    def.pins.some((pin) => {
+      const w = toWorld(pin, part);
+      return w.y >= b.y2 - 0.5 && w.x > b.x1 + 0.5 && w.x < b.x2 - 0.5;
+    });
+  const nameY = readingAbove ? b.y1 - 4 - meterHeight(reading!) - 5 : b.y1 - 5;
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
   let labelEl = null;
@@ -757,10 +810,11 @@ export const PartView = memo(function PartView({
         <SymbolShapes type={part.type} params={symParams} rot={part.rot} mirror={part.mirror} />
       </g>
       {labelEl}
+      {reading && <MeterDisplay lines={reading} box={b} horizontal={horizontal} above={readingAbove} />}
       {showName &&
         (horizontal ? (
           <>
-            <text x={(b.x1 + b.x2) / 2} y={b.y1 - 5} textAnchor="middle" className="part-name">
+            <text x={(b.x1 + b.x2) / 2} y={nameY} textAnchor="middle" className="part-name">
               {part.name}
             </text>
             {summary && (

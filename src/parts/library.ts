@@ -1276,6 +1276,17 @@ const vprobe: PartDef = {
   params: [],
 };
 
+/** The node whose voltage is a wattmeter's instantaneous power (W), for plotting. */
+export const powerNode = (spiceName: string) => `${spiceName.toLowerCase()}_pw`;
+
+const METER_READING = select("reading", "Reading", "auto", [
+  ["auto", "Auto: RMS with AC sources, else DC"],
+  ["dc", "DC / average"],
+  ["rms", "RMS (AC + DC)"],
+  ["peak", "Peak"],
+  ["pp", "Peak-to-peak"],
+]);
+
 const ammeter: PartDef = {
   type: "ammeter",
   title: "Ammeter",
@@ -1286,8 +1297,57 @@ const ammeter: PartDef = {
   pins: H2,
   box: { x: -30, y: -12, w: 60, h: 24 },
   symbol: { paths: ["M-30 0H-12 M12 0H30", "M-6 5L0 -6L6 5 M-3.5 1H3.5"], circles: [{ cx: 0, cy: 0, r: 12 }] },
-  params: [],
+  params: [METER_READING],
   spice: (_i, n, c) => [`${c.name("V")} ${n[0]} ${n[1]} DC 0`],
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+};
+
+const voltmeter: PartDef = {
+  type: "voltmeter",
+  title: "Voltmeter",
+  category: "Probes & wiring",
+  prefix: "R",
+  keywords: ["multimeter", "measure voltage", "rms", "peak", "meter", "dmm"],
+  description:
+    "Measures the voltage from its + lead to its − lead, like a 10 MΩ digital multimeter, and shows the reading on the schematic. In live simulation it reads the steady value. After a transient run it reads the waveform over whole cycles of the AC sources: RMS, average, peak or peak-to-peak, with the frequency and distortion when you hover over it.",
+  pins: [
+    { name: "+", x: -30, y: 0 },
+    { name: "−", x: 30, y: 0 },
+  ],
+  box: { x: -30, y: -12, w: 60, h: 24 },
+  symbol: {
+    paths: ["M-30 0H-12 M12 0H30", "M-5 -6L0 6L5 -6", "M-26 -8H-20 M-23 -11V-5", "M20 -8H26"],
+    circles: [{ cx: 0, cy: 0, r: 12 }],
+  },
+  params: [METER_READING],
+  spice: (_i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} 10Meg`],
+};
+
+const wattmeter: PartDef = {
+  type: "wattmeter",
+  title: "Wattmeter (power meter)",
+  category: "Probes & wiring",
+  prefix: "V",
+  keywords: ["power meter", "energy", "power factor", "watt", "va", "reactive", "plug-in meter"],
+  description:
+    "Measures the power flowing through it, like a plug-in power meter: wire the supply's live to L in, the load to L out, and N to neutral. After a transient run it shows the real power (W) and the power factor, with the apparent (VA) and reactive (var) power when you hover. A heater has a power factor of 1; a motor's current lags the voltage, so it draws more current than its watts suggest. Live simulation can only show V × I.",
+  pins: [
+    { name: "L in", x: -30, y: 0 },
+    { name: "L out", x: 30, y: 0 },
+    { name: "N", x: 0, y: 30 },
+  ],
+  box: { x: -30, y: -14, w: 60, h: 44 },
+  symbol: {
+    paths: ["M-30 0H-12 M12 0H30 M0 12V30", "M-7 -5L-4 5L0 -2L4 5L7 -5"],
+    circles: [{ cx: 0, cy: 0, r: 12 }],
+    texts: [{ x: 6, y: 26, t: "N", size: 7 }],
+  },
+  params: [],
+  spice: (_i, n, c) => {
+    const v = c.name("V");
+    // the power as a signal to plot: p = v·i, positive when it flows from L in to L out
+    return [`${v} ${n[0]} ${n[1]} DC 0`, `B${v}_pw ${powerNode(v)} 0 V=(V(${n[0]})-V(${n[2]}))*I(${v})`];
+  },
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
 };
 
@@ -2111,7 +2171,9 @@ export const PARTS: PartDef[] = [
   ground,
   label,
   vprobe,
+  voltmeter,
   ammeter,
+  wattmeter,
 ];
 
 export const PART_MAP: Record<string, PartDef> = Object.fromEntries(PARTS.map((d) => [d.type, d]));
@@ -2201,6 +2263,8 @@ const DESIGNATORS: Record<string, string> = {
   potentiometer: "RV",
   vprobe: "P",
   ammeter: "AM",
+  voltmeter: "VM",
+  wattmeter: "WM",
   ground: "GND",
   label: "LBL",
 };

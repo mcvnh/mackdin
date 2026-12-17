@@ -4,7 +4,7 @@ import { simulate, warm } from "./client";
 import type { SimResult } from "./engine";
 import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
-import { getDef, motorNode } from "../parts/library";
+import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
@@ -32,6 +32,9 @@ export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getSta
     if (p.type === "motor") {
       const sn = nl.spiceNames.get(p.id);
       if (sn) out[`v(${motorNode(sn).toLowerCase()})`] = `ω(${p.name}) rad/s`;
+    } else if (p.type === "wattmeter") {
+      const sn = nl.spiceNames.get(p.id);
+      if (sn) out[`v(${powerNode(sn)})`] = `P(${p.name})`;
     }
   return out;
 }

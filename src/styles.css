@@ -2014,3 +2014,41 @@ a.tbtn {
 .wiper-pivot {
   fill: var(--accent);
 }
+
+/* meter readouts on the schematic */
+.meter-lcd rect {
+  fill: var(--panel);
+  stroke: var(--accent);
+  stroke-width: 0.8;
+}
+.meter-lcd text {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-weight: 600;
+  fill: var(--text);
+}
+.meter-lcd text.sub {
+  font-weight: 400;
+  fill: var(--muted);
+}
+.hc-meter {
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.hc-meter th {
+  text-align: left;
+  font-weight: 400;
+  color: var(--muted);
+  padding: 1px 10px 1px 0;
+  font-family: var(--sans, inherit);
+}
+.hc-meter td {
+  text-align: right;
+}
+.hc-note {
+  margin: 4px 0 0;
+  max-width: 240px;
+  font-size: 11px;
+  color: var(--muted);
+}
