@@ -28,17 +28,21 @@ interface Props {
   onCursor(which: "a" | "b", x: number): void;
   sync?: string;
   title?: string;
+  /** playback position on the x axis: a solid line */
+  marker?: number | null;
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
 
-export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title }: Props) {
+export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title, marker = null }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const cur = useRef(cursors);
   const onCur = useRef(onCursor);
+  const mark = useRef(marker);
   cur.current = cursors;
   onCur.current = onCursor;
+  mark.current = marker;
 
   const theme = useStore((s) => s.theme);
   const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme]);
@@ -100,6 +104,19 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
           (u) => {
             const ctx = u.ctx;
             const { top, height } = u.bbox;
+            if (mark.current != null) {
+              const px = u.valToPos(mark.current, "x", true);
+              if (px >= u.bbox.left && px <= u.bbox.left + u.bbox.width) {
+                ctx.save();
+                ctx.strokeStyle = css("--accent");
+                ctx.lineWidth = 2 * devicePixelRatio;
+                ctx.beginPath();
+                ctx.moveTo(px, top);
+                ctx.lineTo(px, top + height);
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
             for (const [k, colr] of [
               ["a", "#f59e0b"],
               ["b", "#8b5cf6"],
@@ -171,7 +188,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
 
   useEffect(() => {
     plot.current?.redraw(false);
-  }, [cursors.a, cursors.b]);
+  }, [cursors.a, cursors.b, marker]);
 
   return <div ref={el} className="plot" />;
 }

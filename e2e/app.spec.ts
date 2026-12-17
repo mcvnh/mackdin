@@ -589,3 +589,24 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await expect(dlg).toHaveCount(0);
   await expect(page.locator(".title-box")).toContainText(picked);
 });
+
+test("a transient run plays back on the schematic", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await chooseExample(page, "Windscreen wipers with intermittent and wipe-after-wash");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  const play = page.getByRole("button", { name: "Play back on the schematic" });
+  await expect(play).toBeVisible();
+  // pick a moment mid-wipe with the slider: the time shows, and the motor reads its speed then
+  const slider = page.getByLabel("Playback time");
+  await slider.focus();
+  await page.keyboard.press("Home");
+  for (let k = 0; k < 5; k++) await page.keyboard.press("PageUp");
+  await expect(page.locator(".playback-time")).not.toHaveText("—");
+  await expect(page.locator('g.part[data-part="wiper_motor"]')).toContainText(/wipes\/min/);
+  await expect(page.locator(".wiper-blade")).toHaveCount(1);
+  // Play runs on by itself; Stop returns to the live view
+  await play.click();
+  await expect(page.getByRole("button", { name: "Pause playback" })).toBeVisible();
+  await page.getByRole("button", { name: "Stop playback" }).click();
+  await expect(page.locator(".playback-time")).toHaveText("—");
+});

@@ -2,11 +2,12 @@ import { useStore, PALETTE, type TraceStyle } from "../store/store";
 import { generateNetlist, type NetlistResult } from "../model/netlist";
 import { simulate, warm } from "./client";
 import type { SimResult } from "./engine";
-import { fusesToBlow } from "../model/fuse";
+import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepLabel, sweepTarget, withValue } from "./sweep";
+import { opFromValues } from "./snapshot";
 
 let seq = 0;
 let liveSeq = 0;
@@ -177,25 +178,9 @@ function replaced(ran: Circuit): boolean {
 }
 
 function toLiveOp(r: SimResult, nl: NetlistResult, circuit: Circuit) {
-  const nodeV: Record<string, number> = {};
-  for (const v of r.vectors) {
-    const m = /^v\((.+)\)$/.exec(v.name);
-    if (m && v.type === "voltage") nodeV[m[1]] = v.re[0];
-  }
-  const partI: Record<string, number> = {};
-  for (const [id, vec] of nl.currents) {
-    const v = r.vectors.find((x) => x.name === vec);
-    if (v) partI[id] = v.re[0];
-  }
-  let pinI: Record<string, number[]> | undefined;
-  if (nl.pinVectors.size) {
-    const byName = new Map(r.vectors.map((v) => [v.name, v.re[0]]));
-    pinI = {};
-    for (const [id, vecs] of nl.pinVectors) pinI[id] = vecs.map((v) => byName.get(v) ?? NaN);
-  }
-  const partCh: Record<string, number[]> = {};
-  for (const [id, vecs] of nl.channelVectors) partCh[id] = vecs.map((v) => r.vectors.find((x) => x.name === v)?.re[0] ?? NaN);
-  return { nodeV, partI, pinI, partCh, circuit, ok: true };
+  const byName = new Map(r.vectors.map((v) => [v.name, v.re[0]]));
+  const volts = r.vectors.filter((v) => v.type === "voltage").map((v) => v.name);
+  return opFromValues(nl, circuit, volts, (n) => byName.get(n));
 }
 
 async function runLive() {
@@ -245,13 +230,15 @@ export function initSimulation() {
     if (s.live && s.liveOp && s.liveOp !== prev.liveOp && !s.gestureBase) {
       const blow = fusesToBlow(s.circuit.parts, s.liveOp.partI);
       if (blow.length) {
-        const ids = new Set(blow.map((b) => b.id));
+        const next = new Map(blow.map((b) => [b.id, b.state]));
         s.commit((d) => {
-          for (const p of d.parts) if (ids.has(p.id)) p.params.state = "blown";
+          for (const p of d.parts) if (next.has(p.id)) p.params.state = next.get(p.id)!;
         });
-        s.showToast(blow.map((b) => `${b.name} blew: ${eng(b.current, "A")} > ${eng(b.rating, "A")} rating`).join(" · "));
+        s.showToast(blow.map((b) => tripMessage(b, eng)).join(" · "));
       }
     }
+    // playback shows the run's values on the circuit it ran on: an edit ends it
+    if (s.circuit !== prev.circuit && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
     if (s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });

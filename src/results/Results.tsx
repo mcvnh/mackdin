@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../store/store";
 import { isInternal, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
@@ -132,7 +132,8 @@ function WarningStrip() {
   const set = useStore((s) => s.set);
   // parts over their rating come first: they mean the real circuit would be damaged
   const over = useMemo(() => (live ? [...overloads(circuit, liveOp).values()].map((o) => o.message) : []), [live, circuit, liveOp]);
-  const warnings = [...over, ...(schematic ?? [])];
+  const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
+  const warnings = [...(stopped ? [stopped] : []), ...over, ...(schematic ?? [])];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">
@@ -258,6 +259,7 @@ function Charts({ r }: { r: SimResult }) {
   const circuit = useStore((s) => s.circuit);
   const [cursors, setCursors] = useState<Cursors>({});
   const [filter, setFilter] = useState("");
+  const playT = useStore((s) => (r.kind === "tran" ? s.playT : null));
   const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
   const xi = xInfo(r);
   const x = r.x?.re ?? [];
@@ -308,9 +310,9 @@ function Charts({ r }: { r: SimResult }) {
     const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : left.length === 1 ? left[0] : left.length ? "" : "V", "A"];
     plots =
       plotMode === "stack" ? (
-        visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} />)
+        visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />)
       ) : (
-        <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} />
+        <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />
       );
   }
 
@@ -370,6 +372,7 @@ function Charts({ r }: { r: SimResult }) {
             Export CSV
           </button>
         </div>
+        {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
         <div className={`plots n${r.complex ? 2 : plotMode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
         {(cursors.a != null || cursors.b != null) && visible.length > 0 && (
           <div className="cursor-wrap">
@@ -440,5 +443,88 @@ function CursorTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+const SPEEDS: [string, string][] = [
+  ["fit", "Whole run in 10 s"],
+  ["1", "Real time"],
+  ["0.1", "1/10 speed"],
+  ["0.01", "1/100 speed"],
+  ["0.001", "1/1000 speed"],
+];
+
+/**
+ * Plays a transient run back on the schematic: the slider picks the moment shown, and Play sweeps
+ * it through the run. Stop returns the schematic to its live values.
+ */
+function PlaybackBar({ t0, t1 }: { t0: number; t1: number }) {
+  const playT = useStore((s) => s.playT);
+  const playing = useStore((s) => s.playing);
+  const set = useStore((s) => s.set);
+  const [speed, setSpeed] = useState("fit");
+  const span = t1 - t0;
+  const rate = speed === "fit" ? span / 10 : Number(speed); // simulated seconds per real second
+
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      const cur = useStore.getState().playT ?? t0;
+      const next = cur + dt * rate;
+      if (next >= t1) {
+        set({ playT: t1, playing: false });
+        return;
+      }
+      set({ playT: next });
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [playing, rate, t0, t1, set]);
+
+  const play = () => {
+    // from the end, start again
+    const from = playT === null || playT >= t1 ? t0 : playT;
+    set({ playT: from, playing: true });
+  };
+  const steps = 1000;
+  const pos = playT === null ? 0 : Math.round(((playT - t0) / span) * steps);
+  return (
+    <div className="playback" role="group" aria-label="Play back on the schematic">
+      {playing ? (
+        <button className="btn small" onClick={() => set({ playing: false })} aria-label="Pause playback">
+          ❚❚ Pause
+        </button>
+      ) : (
+        <button className="btn small primary" onClick={play} aria-label="Play back on the schematic" title="Show this run on the schematic, moment by moment">
+          ▶ Play on schematic
+        </button>
+      )}
+      <input
+        type="range"
+        min={0}
+        max={steps}
+        value={pos}
+        aria-label="Playback time"
+        onChange={(e) => set({ playT: t0 + (Number(e.target.value) / steps) * span, playing: false })}
+      />
+      <span className="mono small playback-time">{playT === null ? "—" : `${eng(playT, "s")} / ${eng(t1, "s")}`}</span>
+      <select className="input small" aria-label="Playback speed" value={speed} onChange={(e) => setSpeed(e.target.value)}>
+        {SPEEDS.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+      </select>
+      {playT !== null && (
+        <button className="btn small" onClick={() => set({ playT: null, playing: false })} aria-label="Stop playback">
+          ■ Stop
+        </button>
+      )}
+    </div>
   );
 }

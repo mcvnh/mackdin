@@ -65,6 +65,9 @@ interface State {
   live: boolean;
   flow: FlowMode;
   liveOp: LiveOp | null;
+  /** transient playback: the time shown on the schematic (null: not playing back) */
+  playT: number | null;
+  playing: boolean;
   netlistMode: "schematic" | "custom";
   customNetlist: string;
   traces: Record<string, TraceStyle>;
@@ -193,6 +196,8 @@ export const useStore = create<Store>()((set, get) => ({
   live: true,
   flow: loadFlow(),
   liveOp: null,
+  playT: null,
+  playing: false,
   netlistMode: "schematic",
   customNetlist: "",
   traces: {},
@@ -251,6 +256,8 @@ export const useStore = create<Store>()((set, get) => ({
       result: null,
       resultNetlist: null,
       liveOp: null,
+      playT: null,
+      playing: false,
       netlistMode: "schematic",
       tool: { kind: "select" },
       doc: opts?.docId ? { id: opts.docId, saved: fingerprint(c) } : null,

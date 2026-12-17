@@ -6,11 +6,12 @@ import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
-import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
+import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
+import { usePlayback } from "../sim/playback";
 import { LED_COLORS } from "../parts/models";
 import { eng, parseSpice } from "../model/units";
 import { overloads } from "../model/power";
@@ -32,8 +33,12 @@ export function Canvas() {
   const tool = useStore((s) => s.tool);
   const selParts = useStore((s) => s.selParts);
   const selWires = useStore((s) => s.selWires);
-  const liveOp = useStore((s) => s.liveOp);
-  const live = useStore((s) => s.live);
+  const liveValues = useStore((s) => s.liveOp);
+  const liveOn = useStore((s) => s.live);
+  // transient playback draws the run's values at the chosen time in place of the live ones
+  const play = usePlayback();
+  const liveOp = play?.op ?? liveValues;
+  const live = liveOn || !!play;
   const flow = useStore((s) => s.flow);
   const traces = useStore((s) => s.traces);
   const resultNetlist = useStore((s) => s.resultNetlist);
@@ -458,7 +463,8 @@ export function Canvas() {
   }, [live, liveOp, circuit.wires, nets]);
 
   const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
-  const over = useMemo(() => (live ? overloads(circuit, liveOp) : new Map()), [live, circuit, liveOp]);
+  // ratings are judged on steady values, not on one instant of a waveform
+  const over = useMemo(() => (liveOn && !play ? overloads(circuit, liveValues) : new Map()), [liveOn, play, circuit, liveValues]);
 
   return (
     <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -521,6 +527,7 @@ export function Canvas() {
               dangling={nets.dangling}
             />
           ))}
+          {live && liveOp && <WiperArms parts={circuit.parts} nodeV={liveOp.nodeV} />}
           {ghost && (
             <g opacity={0.5} pointerEvents="none" className="ghost">
               <PartView part={ghost} selected={false} />
@@ -566,8 +573,11 @@ function EmptyHint() {
 const SOURCES = new Set(["vdc", "vsin", "vpulse", "vpwl", "idc", "isin"]);
 
 function HoverCard({ part, pos, pinNets }: { part: PartInstance; pos: { x: number; y: number }; pinNets: string[] }) {
-  const liveOp = useStore((s) => s.liveOp);
-  const live = useStore((s) => s.live);
+  const play = usePlayback();
+  const liveValues = useStore((s) => s.liveOp);
+  const liveOn = useStore((s) => s.live);
+  const liveOp = play?.op ?? liveValues;
+  const live = liveOn || !!play;
   const def = getDef(part.type);
   if (part.type === "ground" || part.type === "label") return null;
   const v = (n: string) => (n === "0" ? 0 : liveOp?.nodeV[n.toLowerCase()]);
@@ -609,6 +619,37 @@ const compact = (s: string) => s.replace(/(\d)\s+(?=[a-zA-Zµμ°Ω%])/g, "$1");
 function motorRpm(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
   const w = nodeV?.[motorNode(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
   return w === undefined ? undefined : (w * 60) / (2 * Math.PI);
+}
+
+/**
+ * The blade each wiper motor drives, drawn above it at the shaft's simulated angle. The crank and
+ * linkage turn one shaft revolution into one sweep out and back, resting flat at the park position.
+ */
+function WiperArms({ parts, nodeV }: { parts: PartInstance[]; nodeV: Record<string, number> }) {
+  const SWEEP = (110 * Math.PI) / 180;
+  const L = 56;
+  return (
+    <g pointerEvents="none" className="wiper-arms">
+      {parts
+        .filter((p) => p.type === "wiper_motor")
+        .map((p) => {
+          const th = nodeV[`${spiceName(p, getDef(p.type).prefix)}_th`.toLowerCase()];
+          if (th === undefined) return null;
+          // below and right of the motor, clear of its pins: the blade parks pointing right and sweeps up
+          const pivot = { x: p.x + 60, y: p.y + 90 };
+          const a = SWEEP * (0.5 - 0.5 * Math.cos(th - PARK_CENTRE));
+          const end = { x: pivot.x + L * Math.cos(a), y: pivot.y - L * Math.sin(a) };
+          const arcEnd = { x: pivot.x + L * Math.cos(SWEEP), y: pivot.y - L * Math.sin(SWEEP) };
+          return (
+            <g key={p.id}>
+              <path d={`M${pivot.x + L} ${pivot.y} A${L} ${L} 0 0 0 ${arcEnd.x} ${arcEnd.y}`} className="wiper-screen" />
+              <line x1={pivot.x} y1={pivot.y} x2={end.x} y2={end.y} className="wiper-blade" />
+              <circle cx={pivot.x} cy={pivot.y} r={3} className="wiper-pivot" />
+            </g>
+          );
+        })}
+    </g>
+  );
 }
 
 /** Current written on each wire branch (static SVG text; the moving dots are on FlowCanvas). */

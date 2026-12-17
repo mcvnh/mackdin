@@ -985,6 +985,27 @@ a.tbtn {
   padding: 6px 10px;
   flex: none;
 }
+/* transient playback on the schematic */
+.playback {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 10px 6px;
+  flex: none;
+}
+.playback input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+.playback-time {
+  min-width: 110px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.playback select {
+  width: auto;
+}
 .chart-toolbar .hint {
   flex: 1;
   overflow: hidden;
@@ -1975,4 +1996,21 @@ a.tbtn {
   .ex-actions .btn {
     flex: 1;
   }
+}
+
+/* a wiper motor's blade, at the shaft angle of the live or played-back run */
+.wiper-screen {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.6;
+}
+.wiper-blade {
+  stroke: var(--accent);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.wiper-pivot {
+  fill: var(--accent);
 }
