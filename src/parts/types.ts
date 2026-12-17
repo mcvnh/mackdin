@@ -19,6 +19,8 @@ export interface Symbol {
   fills?: string[];
   circles?: { cx: number; cy: number; r: number; fill?: boolean }[];
   texts?: { x: number; y: number; t: string; size?: number }[];
+  /** filled shapes in their own colour (lit display segments) */
+  lit?: { d: string; color: string }[];
 }
 
 export interface EmitCtx {

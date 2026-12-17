@@ -452,6 +452,60 @@ const rgbLed: PartDef = {
   channelNames: ["R", "G", "B"],
 };
 
+/* 7-segment display: seven LEDs (a–g) with a common cathode; segments light from their live current. */
+const SEGS = ["a", "b", "c", "d", "e", "f", "g"] as const;
+/** segment outlines on a 16 × 30 digit centred at (6, 0), slanted slightly like a real display */
+const SEG_SHAPES: Record<(typeof SEGS)[number], string> = {
+  a: "M-0.5 -15H12.5L10.5 -13H1.5Z",
+  b: "M13 -14.5L13.6 -1.5L11.8 -0.5L11 -12.5Z",
+  c: "M13.6 0.5L14.2 13.5L12.2 11.5L11.8 1.5Z",
+  d: "M1 13H12L14 15H-1Z",
+  e: "M-1.6 0.5L0.4 1.5L-0.2 11.5L-2.2 13.5Z",
+  f: "M-2 -14.5L0 -12.5L-0.6 -1.5L-2.4 -0.5Z",
+  g: "M0 0H12L11 1H1Z M0 0H12L11 -1H1Z",
+};
+const seg7Sym = (lit: string, color = "red"): Symbol => ({
+  paths: [
+    "M-16 -26H28V26H-16Z",
+    SEGS.map((_, i) => `M-30 ${-30 + 10 * i}H-16`).join(" "),
+    "M0 26V40",
+    ...SEGS.filter((k) => !lit.includes(k)).map((k) => SEG_SHAPES[k]),
+  ],
+  lit: SEGS.filter((k) => lit.includes(k)).map((k) => ({ d: SEG_SHAPES[k], color: (LED_COLORS[color] ?? LED_COLORS.red).color })),
+  texts: SEGS.map((k, i) => ({ x: -21, y: -31.5 + 10 * i, t: k, size: 5 })),
+});
+
+const seg7: PartDef = {
+  type: "seg7",
+  title: "7-segment display (common cathode)",
+  category: "Semiconductors",
+  prefix: "D",
+  keywords: ["7 segment", "seven segment", "7-segment", "display", "digit", "numeric", "led display"],
+  description:
+    "One digit of seven LED segments a–g with a shared cathode (COM to ground). Drive each segment through its own resistor (about 330 Ω from 5 V). In live simulation a segment lights when its current passes about 5% of the rated current.",
+  pins: [...SEGS.map((k, i) => ({ name: k, x: -30, y: -30 + 10 * i })), { name: "COM", x: 0, y: 40 }],
+  box: { x: -30, y: -34, w: 58, h: 74 },
+  symbol: seg7Sym(""),
+  params: [select("color", "Colour", "red", Object.keys(LED_COLORS).map((k) => [k, k[0].toUpperCase() + k.slice(1)] as [string, string])), p("irated", "Rated current (each)", "20m", "A")],
+  summary: (v) => v.color,
+  spice: (i, n, c) => {
+    const d = c.name("D");
+    const col = LED_COLORS[i.params.color] ?? LED_COLORS.red;
+    const name = `DLED_${i.params.color in LED_COLORS ? i.params.color : "red"}`.toUpperCase();
+    c.model(`.model ${name} D(Is=${col.is} N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)`);
+    return SEGS.map((k, j) => `${d}_${k} ${n[j]} ${n[7]} ${name}`);
+  },
+  channels: (s) => SEGS.map((k) => ({ save: `@${s.toLowerCase()}_${k}[id]`, vector: `i(@${s.toLowerCase()}_${k}[id])` })),
+  channelNames: [...SEGS],
+};
+
+/** Which segments of a 7-segment display are lit, from their live currents. */
+export function seg7Lit(params: Record<string, string>, ch: number[] | undefined): string {
+  if (!ch) return "";
+  const ir = parseSpice(params.irated) || 0.02;
+  return SEGS.filter((_, k) => ch[k] > 0.05 * ir).join("");
+}
+
 /* ----------------------------- switches ----------------------------- */
 
 const LEAD_H2 = "M-30 0H-14 M14 0H30";
@@ -1142,6 +1196,15 @@ const and = gate("and", "AND gate", 2, { paths: [AND_SHAPE, IN2, "M18 0H30"] }, 
 const nand = gate("nand", "NAND gate", 2, { paths: [NAND_SHAPE, IN2, "M18 0H30"], circles: [{ cx: 18, cy: 0, r: 4 }] }, (a, b) => `(1-${a}*${b})`, []);
 const or = gate("or", "OR gate", 2, { paths: [OR_SHAPE, IN2_OR, "M18 0H30"] }, (a, b) => `(1-(1-${a})*(1-${b}))`, []);
 const xor = gate("xor", "XOR gate", 2, { paths: [OR_SHAPE, "M-27 -18Q-17 0 -27 18", IN2_OR, "M18 0H30"] }, (a, b) => `(${a}+${b}-2*${a}*${b})`, ["exclusive"]);
+const nor = gate("nor", "NOR gate", 2, { paths: [OR_SHAPE, IN2_OR, "M26 0H30"], circles: [{ cx: 22, cy: 0, r: 4 }] }, (a, b) => `((1-${a})*(1-${b}))`, ["not or"]);
+const xnor = gate(
+  "xnor",
+  "XNOR gate",
+  2,
+  { paths: [OR_SHAPE, "M-27 -18Q-17 0 -27 18", IN2_OR, "M26 0H30"], circles: [{ cx: 22, cy: 0, r: 4 }] },
+  (a, b) => `(1-(${a}+${b}-2*${a}*${b}))`,
+  ["exclusive nor", "equivalence", "equality"],
+);
 
 /* ----------------------------- ICs ----------------------------- */
 
@@ -1422,6 +1485,122 @@ const schmitt: PartDef = {
   },
 };
 
+/*
+ * Sequential logic. Each latch stores its bit on a 1 nF capacitor: while it loads, a behavioural
+ * current source pulls the capacitor to the new value within nanoseconds; while it holds, no
+ * current flows at all, so the bit is kept however long the simulator's time step is (a short
+ * RC delay would forget its state on steps much longer than the delay). The 1 TΩ leak only gives
+ * the node a DC path; it would take minutes to discharge.
+ */
+const latch = (name: string, when: string, value: string, reset?: string) => [
+  `${name} 0 ${name}d I=${reset ? `(${reset}) ? (-V(${name}d)) : ` : ""}((${when}) ? ((${value})-V(${name}d)) : 0)`,
+  `C${name} ${name}d 0 1n`,
+  `R${name} ${name}d 0 1T`,
+];
+const hi = (net: string, vdd: number) => `(V(${net}) > ${vdd / 2})`;
+const bit = (latchName: string) => `(V(${latchName}d) > 0.5)`;
+/** a 50 Ω logic output driving `net` to vdd × (0 or 1) */
+const drive = (name: string, net: string, vdd: number, expr: string) => [`${name} ${name} 0 V=${vdd}*((${expr}) ? 1 : 0)`, `R${name} ${name} ${net} 50`];
+
+const dff: PartDef = {
+  type: "dff",
+  title: "D flip-flop",
+  category: "Logic",
+  prefix: "B",
+  keywords: ["flip flop", "flip-flop", "dff", "74hc74", "register", "latch", "edge triggered", "divide by two", "memory"],
+  description:
+    "Rising-edge D flip-flop (like half a 74HC74): on each rising edge of CLK, Q takes the value of D and holds it until the next rising edge; Q̅ is its inverse. Wire Q̅ back to D to divide a clock by two. It powers up with Q low. Inputs switch at half the logic-high voltage.",
+  pins: [
+    { name: "D", x: -30, y: -10 },
+    { name: "CLK", x: -30, y: 10 },
+    { name: "Q", x: 30, y: -10 },
+    { name: "Q̅", x: 30, y: 10 },
+  ],
+  box: { x: -30, y: -22, w: 60, h: 44 },
+  symbol: {
+    paths: [box(18, 20), "M-30 -10H-18 M-30 10H-18 M18 -10H30 M18 10H30", "M-18 5L-12 10L-18 15"],
+    texts: [
+      { x: -12, y: -7.5, t: "D", size: 7 },
+      { x: 11, y: -7.5, t: "Q", size: 7 },
+      { x: 11, y: 12.5, t: "Q̅", size: 7 },
+      { x: -4, y: 12.5, t: "CLK", size: 5 },
+    ],
+  },
+  params: logicParams,
+  spice: (i, n, c) => {
+    const vdd = parseSpice(i.params.vdd) || 5;
+    const b = c.name("B");
+    const [d, clk, q, qn] = n;
+    return [
+      // master follows D while CLK is low; slave copies the master while CLK is high
+      ...latch(`${b}_m`, `!${hi(clk, vdd)}`, `${hi(d, vdd)} ? 1 : 0`),
+      ...latch(`${b}_s`, hi(clk, vdd), `${bit(`${b}_m`)} ? 1 : 0`),
+      ...drive(`${b}_q`, q, vdd, bit(`${b}_s`)),
+      ...drive(`${b}_n`, qn, vdd, `!${bit(`${b}_s`)}`),
+      `R${b}_d ${d} 0 1G`,
+      `R${b}_c ${clk} 0 1G`,
+    ];
+  },
+};
+
+const CD4017_OUT = [3, 2, 4, 7, 10, 1, 5, 6, 9, 11]; // datasheet pin numbers of Q0…Q9, for reference in the description
+
+const cd4017: PartDef = {
+  type: "cd4017",
+  title: "Decade counter (4017)",
+  category: "Logic",
+  prefix: "B",
+  keywords: ["4017", "cd4017", "counter", "decade", "johnson", "led chaser", "sequencer", "divide by ten"],
+  description: `CD4017 decade counter: one of its ten outputs Q0…Q9 is high at a time, and each rising edge of CLK moves it to the next, wrapping from Q9 back to Q0 (an LED chaser with a 555). CO (carry out) is high for counts 0–4, so it divides the clock by ten. RST high returns it to Q0 at once; EN (clock inhibit) high stops counting. EN and RST may be left open (they read low). Inside it is a five-stage Johnson counter, as in the real chip (package pins ${CD4017_OUT.join(", ")} for Q0–Q9).`,
+  pins: [
+    { name: "CLK", x: -40, y: -50 },
+    { name: "EN", x: -40, y: -30 },
+    { name: "RST", x: -40, y: -10 },
+    ...Array.from({ length: 10 }, (_, k) => ({ name: `Q${k}`, x: 40, y: -50 + 10 * k })),
+    { name: "CO", x: 40, y: 60 },
+  ],
+  box: { x: -40, y: -60, w: 80, h: 130 },
+  symbol: {
+    paths: [
+      "M-25 -60H25V70H-25Z",
+      "M-40 -50H-25 M-40 -30H-25 M-40 -10H-25",
+      Array.from({ length: 10 }, (_, k) => `M25 ${-50 + 10 * k}H40`).join(" ") + " M25 60H40",
+      "M-25 -55L-19 -50L-25 -45",
+    ],
+    texts: [
+      { x: -12, y: -48, t: "CLK", size: 5 },
+      { x: -16, y: -28, t: "EN", size: 5 },
+      { x: -15, y: -8, t: "RST", size: 5 },
+      ...Array.from({ length: 10 }, (_, k) => ({ x: 18, y: -48 + 10 * k, t: `Q${k}`, size: 5 })),
+      { x: 18, y: 62, t: "CO", size: 5 },
+      { x: -6, y: 30, t: "4017", size: 8 },
+    ],
+  },
+  params: logicParams,
+  spice: (i, n, c) => {
+    const vdd = parseSpice(i.params.vdd) || 5;
+    const b = c.name("B");
+    const [clk, en, rst] = n;
+    const tick = `(${hi(clk, vdd)} && !${hi(en, vdd)})`;
+    const reset = hi(rst, vdd);
+    const s = (k: number) => bit(`${b}_s${k}`);
+    const lines: string[] = [];
+    // five-stage Johnson counter: each stage takes the previous one, the first takes the last inverted
+    for (let k = 0; k < 5; k++) {
+      const d = k === 0 ? `!${s(4)}` : s(k - 1);
+      lines.push(...latch(`${b}_m${k}`, `!${tick}`, `${d} ? 1 : 0`, reset));
+      lines.push(...latch(`${b}_s${k}`, tick, `${bit(`${b}_m${k}`)} ? 1 : 0`, reset));
+    }
+    // decode the ten states 00000, 10000, 11000 … 11111, 01111 … 00001 (stage 0 first)
+    const decode = (k: number) =>
+      k === 0 ? `!${s(0)} && !${s(4)}` : k < 5 ? `${s(k - 1)} && !${s(k)}` : k === 5 ? `${s(0)} && ${s(4)}` : `!${s(k - 6)} && ${s(k - 5)}`;
+    for (let k = 0; k < 10; k++) lines.push(...drive(`${b}_q${k}`, n[3 + k], vdd, decode(k)));
+    lines.push(...drive(`${b}_co`, n[13], vdd, `!${s(4)}`));
+    lines.push(`R${b}_c ${clk} 0 1G`, `R${b}_e ${en} 0 1G`, `R${b}_r ${rst} 0 1G`);
+    return lines;
+  },
+};
+
 /* ----------------------------- registry ----------------------------- */
 
 export const PARTS: PartDef[] = [
@@ -1454,6 +1633,7 @@ export const PARTS: PartDef[] = [
   schottky,
   led,
   rgbLed,
+  seg7,
   npn,
   pnp,
   nmos,
@@ -1474,7 +1654,11 @@ export const PARTS: PartDef[] = [
   nand,
   or,
   xor,
+  nor,
+  xnor,
   schmitt,
+  dff,
+  cd4017,
   ground,
   label,
   vprobe,
@@ -1496,6 +1680,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "switch") return switchSym(params.state === "closed");
   if (type === "spdt") return spdtSym(params.pos);
   if (type === "button_no" || type === "button_nc") return buttonSym(type === "button_nc", params.pressed === "yes");
+  if (type === "seg7") return seg7Sym(params.lit ?? "", params.color);
   if (isRelay(type)) return relaySym(params.energized === "1", type === "relay");
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
@@ -1532,6 +1717,11 @@ const DESIGNATORS: Record<string, string> = {
   nand: "U",
   or: "U",
   xor: "U",
+  nor: "U",
+  xnor: "U",
+  dff: "U",
+  cd4017: "U",
+  seg7: "DS",
   switch: "S",
   spdt: "S",
   button_no: "SW",

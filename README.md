@@ -40,7 +40,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-54 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+59 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
@@ -48,10 +48,10 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold), relays (SPDT changeover and SPST) |
 | Sources | DC, sine, pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
-| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, NPN/PNP BJTs and N/P MOSFETs with vendor models |
+| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
 | ICs | 555 timer, 78xx and LM317 regulators |
-| Logic | NOT, AND, NAND, OR, XOR, Schmitt-trigger inverter |
+| Logic | NOT, AND, NAND, OR, NOR, XOR, XNOR, Schmitt-trigger inverter, D flip-flop, 4017 decade counter |
 | Controlled sources | VCVS, VCCS, CCVS, CCCS |
 | Probes & wiring | Ground, net label, voltage probe, ammeter |
 
@@ -196,7 +196,7 @@ npx wrangler deploy
 
 ## Limitations
 
-- About 50 built-in parts. There is no community part library or custom component editor yet.
+- About 60 built-in parts. There is no community part library or custom component editor yet.
 - Fuses blow based on the live operating point, not during transient runs.
 - Saved circuits live in one browser. There are no accounts or cloud sync, so use Export all and Import to move them.
 

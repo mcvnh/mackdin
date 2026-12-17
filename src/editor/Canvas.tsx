@@ -6,7 +6,7 @@ import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
-import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized } from "../parts/library";
+import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, relayEnergized, seg7Lit } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -511,6 +511,7 @@ export function Canvas() {
               selected={selP.has(p.id)}
               glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id]) : undefined}
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
+              lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               rpm={p.type === "motor" && live ? motorRpm(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               pinNets={nets.pinNets.get(p.id)}
@@ -650,6 +651,7 @@ const PartView = memo(function PartView({
   selected,
   glow,
   energized,
+  lit,
   rpm,
   probeColor,
   pinNets,
@@ -659,6 +661,7 @@ const PartView = memo(function PartView({
   selected: boolean;
   glow?: { color: string; level: number };
   energized?: boolean;
+  lit?: string;
   rpm?: number;
   probeColor?: string;
   pinNets?: string[];
@@ -666,7 +669,7 @@ const PartView = memo(function PartView({
 }) {
   const def = getDef(part.type);
   const b = partBox(part);
-  const symParams = energized ? { ...part.params, energized: "1" } : part.params;
+  const symParams = energized || lit ? { ...part.params, ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
   const horizontal = b.x2 - b.x1 >= b.y2 - b.y1;
   const summary = rpm !== undefined ? `${Math.round(rpm).toLocaleString("en-US")} rpm` : compact(def.summary?.(part.params) ?? "") || undefined;

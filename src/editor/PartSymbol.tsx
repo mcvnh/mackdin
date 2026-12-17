@@ -12,6 +12,9 @@ export const SymbolShapes = memo(function SymbolShapes({ type, params }: { type:
       {s.fills?.map((d, i) => (
         <path key={`f${i}`} d={d} className="sym-fill" />
       ))}
+      {s.lit?.map((l, i) => (
+        <path key={`l${i}`} d={l.d} fill={l.color} className="sym-lit" />
+      ))}
       {s.circles?.map((c, i) => (
         <circle key={`c${i}`} cx={c.cx} cy={c.cy} r={c.r} className={c.fill ? "sym-fill" : "sym-stroke"} />
       ))}

@@ -402,3 +402,94 @@ describe("relay-controlled cooling fan example", () => {
     expect(Math.abs(cur.re[cur.re.length - 1])).toBeLessThan(6);
   });
 });
+
+describe("digital parts", () => {
+  /** SPICE for one part with its pins on the given nodes (plus the models it needs). */
+  const partSpice = async (type: string, nets: string[], params: Record<string, string> = {}) => {
+    const { getDef, defaultParams } = await import("../src/parts/library");
+    const def = getDef(type);
+    const models: string[] = [];
+    const inst = { id: "u", type, name: "U1", x: 0, y: 0, rot: 0 as const, mirror: false, params: { ...defaultParams(def), ...params } };
+    const lines = def.spice!(inst, nets, { model: (t) => void (models.includes(t) || models.push(t)), include() {}, name: (p = def.prefix) => `${p}U1` });
+    return [...models, ...lines].join("\n");
+  };
+  const at = (r: Awaited<ReturnType<typeof runNetlist>>, node: string, t: number) => {
+    const x = r.x!.re;
+    const v = r.vectors.find((q) => q.name === `v(${node})`)!.re;
+    const k = x.findIndex((q) => q >= t);
+    return v[k < 0 ? v.length - 1 : k];
+  };
+
+  it.each([
+    ["nor", [1, 0, 0, 0]],
+    ["xnor", [1, 0, 0, 1]],
+  ])("%s truth table", async (type, want) => {
+    for (const [k, [a, b]] of [
+      [0, 0],
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ].entries()) {
+      const r = await runNetlist(`${type}\n${await partSpice(type, ["a", "b", "y"])}\nVa a 0 ${a * 5}\nVb b 0 ${b * 5}\nRl y 0 10k\n.op\n.end`);
+      expect(r.ok).toBe(true);
+      expect(r.vectors.find((v) => v.name === "v(y)")!.re[0], `${type}(${a},${b})`).toBeCloseTo(want[k] * 5 * (10e3 / 10050), 1);
+    }
+  });
+
+  it("D flip-flop with Q̅ fed back to D divides the clock by two", async () => {
+    const ff = await partSpice("dff", ["qn", "clk", "q", "qn"]);
+    const r = await runNetlist(`dff\n${ff}\nVc clk 0 PULSE(0 5 0.5m 1u 1u 0.5m 1m)\n.tran 5u 8m\n.end`);
+    expect(r.ok, r.errors.join()).toBe(true);
+    // rising edges at 0.5, 1.5, 2.5 … ms toggle Q: high, low, high …
+    const q = [1, 2, 3, 4, 5, 6].map((t) => at(r, "q", t * 1e-3) > 2.5);
+    expect(q).toEqual([true, false, true, false, true, false]);
+    expect(at(r, "qn", 1e-3)).toBeLessThan(0.5);
+  });
+
+  it("D flip-flop only changes on the rising edge", async () => {
+    const ff = await partSpice("dff", ["d", "clk", "q", "qn"]);
+    // D goes high at 0.2 ms, between clock edges; Q follows only at the 0.5 ms edge
+    const r = await runNetlist(`dff\n${ff}\nVc clk 0 PULSE(0 5 0.5m 1u 1u 0.5m 1m)\nVd d 0 PULSE(0 5 0.2m 1u 1u 10m 20m)\n.tran 5u 2m\n.end`);
+    expect(r.ok, r.errors.join()).toBe(true);
+    expect(at(r, "q", 0.4e-3)).toBeLessThan(0.5);
+    expect(at(r, "q", 0.7e-3)).toBeGreaterThan(4.5);
+  });
+
+  it("4017 steps one output per clock, wraps after Q9, and resets", async () => {
+    const outs = Array.from({ length: 10 }, (_, k) => `q${k}`);
+    const ic = await partSpice("cd4017", ["clk", "en", "rst", ...outs, "co"]);
+    const loads = [...outs, "co"].map((o) => `Rl_${o} ${o} 0 100k`).join("\n");
+    // rising edges at 0.5, 1.5, … ms; reset pulse 12.2–12.4 ms
+    const r = await runNetlist(`cd4017\n${ic}\n${loads}\nVc clk 0 PULSE(0 5 0.5m 1u 1u 0.5m 1m)\nVe en 0 0\nVr rst 0 PULSE(0 5 12.2m 1u 1u 0.2m 100m)\n.tran 5u 13m\n.end`);
+    expect(r.ok, r.errors.join()).toBe(true);
+    const high = (t: number) => outs.filter((o) => at(r, o, t) > 2.5);
+    expect(high(0.2e-3)).toEqual(["q0"]);
+    for (let k = 1; k <= 11; k++) expect(high((k + 0.2) * 1e-3), `after ${k} edges`).toEqual([`q${k % 10}`]);
+    // carry out: high for counts 0–4
+    expect(at(r, "co", 3.2e-3)).toBeGreaterThan(2.5);
+    expect(at(r, "co", 7.2e-3)).toBeLessThan(2.5);
+    // reset at 12.2 ms (count was 1): back to Q0
+    expect(high(12.3e-3)).toEqual(["q0"]);
+  });
+
+  it("4017 ignores the clock while EN is high", async () => {
+    const outs = Array.from({ length: 10 }, (_, k) => `q${k}`);
+    const ic = await partSpice("cd4017", ["clk", "en", "rst", ...outs, "co"]);
+    const r = await runNetlist(`cd4017\n${ic}\nVc clk 0 PULSE(0 5 0.5m 1u 1u 0.5m 1m)\nVe en 0 5\nVr rst 0 0\n.tran 5u 4m\n.end`);
+    expect(r.ok, r.errors.join()).toBe(true);
+    expect(at(r, "q0", 3.8e-3)).toBeGreaterThan(2.5);
+  });
+
+  it("7-segment display lights the driven segments", async () => {
+    const { seg7Lit } = await import("../src/parts/library");
+    const segs = ["a", "b", "c", "d", "e", "f", "g"];
+    const disp = await partSpice("seg7", [...segs, "0"]);
+    // show a "1": only b and c driven through 330 Ω from 5 V
+    const drive = segs.map((s) => `V${s} s${s} 0 ${s === "b" || s === "c" ? 5 : 0}\nR${s} s${s} ${s} 330`).join("\n");
+    const r = await runNetlist(`seg7\n${disp}\n${drive}\n.save all @du1_a[id] @du1_b[id] @du1_c[id] @du1_d[id] @du1_e[id] @du1_f[id] @du1_g[id]\n.op\n.end`);
+    expect(r.ok, r.errors.join()).toBe(true);
+    const ch = segs.map((s) => r.vectors.find((v) => v.name === `i(@du1_${s}[id])`)!.re[0]);
+    expect(ch[1]).toBeGreaterThan(5e-3);
+    expect(seg7Lit({ irated: "20m" }, ch)).toBe("bc");
+  });
+});
