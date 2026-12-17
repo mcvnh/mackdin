@@ -38,30 +38,30 @@ interface Row {
   updated: number;
 }
 
-interface CircuitLike {
+export interface CircuitLike {
   title: string;
   parts: unknown[];
   wires: unknown[];
   [k: string]: unknown;
 }
 
-const json = (data: unknown, status = 200) =>
+export const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-const fail = (status: number, error: string) => json({ error }, status);
+export const fail = (status: number, error: string) => json({ error }, status);
 
 const info = (r: Row) => ({ id: r.id, title: r.title, created: r.created, updated: r.updated, parts: r.parts, wires: r.wires });
 const full = (r: Row) => ({ id: r.id, title: r.title, created: r.created, updated: r.updated, circuit: JSON.parse(r.body) as CircuitLike });
 
-const cleanTitle = (t: unknown, fallback: string) => (typeof t === "string" && t.trim() ? t.trim().slice(0, MAX_TITLE) : fallback);
+export const cleanTitle = (t: unknown, fallback: string) => (typeof t === "string" && t.trim() ? t.trim().slice(0, MAX_TITLE) : fallback);
 
 /** Light shape check: the app normalizes circuits fully (parseCircuit) whenever it opens one. */
-function readCircuit(c: unknown): CircuitLike | string {
+export function readCircuit(c: unknown): CircuitLike | string {
   const x = c as CircuitLike;
   if (!x || typeof x !== "object" || !Array.isArray(x.parts) || !Array.isArray(x.wires)) return "Not a circuit.";
   return { ...x, title: cleanTitle(x.title, "Untitled circuit") };
 }
 
-async function readJson(req: Request): Promise<Record<string, unknown> | Response> {
+export async function readJson(req: Request): Promise<Record<string, unknown> | Response> {
   const text = await req.text();
   if (text.length > MAX_BODY) return fail(413, `The circuit is too large to save (over ${MAX_BODY / 1024} KB).`);
   try {

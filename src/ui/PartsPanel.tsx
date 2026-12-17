@@ -40,7 +40,12 @@ export function PartsPanel() {
         <PartIcon type={d.type} size={30} />
         <span>{c.name}</span>
       </button>
-      <button className="info-btn" aria-label={`Edit ${c.name}`} title="Edit its circuit" onClick={() => void editComponent(c)}>
+      <button
+        className="info-btn"
+        aria-label={`Edit ${c.name}`}
+        title={c.spice !== undefined ? "Edit its model" : "Edit its circuit"}
+        onClick={() => (c.spice !== undefined ? set({ modal: { kind: "spice", id: c.id } }) : void editComponent(c))}
+      >
         ✎
       </button>
       <button className="info-btn" aria-label={`Delete ${c.name}`} title="Delete from My components" onClick={() => void removeComponent(c)}>
@@ -86,10 +91,15 @@ export function PartsPanel() {
         />
       </div>
       <div className="parts-scroll">
-        {myDefs.length > 0 && (
+        {(myDefs.length > 0 || !s) && (
           <section>
             <h3 className="cat">My components</h3>
             <ul className="part-list">{myDefs.map(myItem)}</ul>
+            {!s && (
+              <button className="link-btn small pad-x" onClick={() => set({ modal: { kind: "spice" }, drawer: null })} title="Make a component from a manufacturer's SPICE model (.subckt)">
+                + Import a SPICE model…
+              </button>
+            )}
           </section>
         )}
         {q.trim() ? (

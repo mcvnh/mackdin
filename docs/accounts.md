@@ -26,7 +26,7 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
    ```bash
    npx wrangler d1 migrations apply DB --remote
    ```
-   Run this again whenever a new file appears in `migrations/`. If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+   Run this again whenever a new file appears in `migrations/` (for example `0003_components_shares.sql`, which adds My components in accounts and short share links). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
 
 4. **Set the session secret.** Paste a long random string when asked (`openssl rand -base64 32` makes one):
    ```bash

@@ -4,6 +4,8 @@ import { emptyCircuit, type Circuit } from "../src/model/types";
 import { extractNets } from "../src/model/nets";
 import { runNetlist } from "../src/sim/engine";
 import { EXAMPLES } from "../src/io/examples";
+import { useComponents } from "../src/io/components";
+import type { ComponentDef } from "../src/model/types";
 
 function env(start: Circuit = emptyCircuit()) {
   let c = start;
@@ -192,5 +194,32 @@ describe("AI tools", () => {
     const v = (n: string, u: string) => Number(n) * (u === "m" ? 1e-3 : 1);
     // a 20 mV peak-to-peak input comes out much larger
     expect(v(m![3], m![4]) - v(m![1], m![2])).toBeGreaterThan(0.3);
+  });
+
+  it("finds the user's components and builds with them", async () => {
+    const amp: ComponentDef = {
+      id: "aitest", rev: 2, name: "Gain stage", prefix: "A", description: "Multiplies its input by G.",
+      ports: [{ name: "in", side: "left", node: "i" }, { name: "out", side: "right", node: "o" }],
+      params: [{ key: "G", default: "2" }],
+      circuit: emptyCircuit(), spice: ".subckt gain i o params: G=2\nRin i 0 1Meg\nE1 o 0 i 0 {G}\n.ends gain", updated: 1,
+    };
+    useComponents.setState({ list: [amp] });
+    const { registerComponent } = await import("../src/parts/user");
+    registerComponent(amp);
+    const e = env();
+    expect(await call(e, "list_components")).toMatch(/user:aitest:2: Gain stage\. Multiplies its input by G\. Pins: in, out\. Params: G=2\./);
+    await call(e, "new_circuit", { title: "Uses gain" });
+    await call(e, "add_part", { type: "vdc", params: { V: "1.5" } });
+    await call(e, "add_part", { type: "user:aitest:2", params: { G: "{gain}" } });
+    await call(e, "add_part", { type: "vprobe", name: "out" });
+    await call(e, "connect", { from: "V1.+", to: "A1.in" });
+    await call(e, "connect", { from: "V1.-", to: "GND" });
+    await call(e, "connect", { from: "out.tip", to: "A1.out" });
+    await call(e, "set_analysis", { kind: "op", directives: ".param gain=4" });
+    expect(describeCircuit(e.c())).toContain(`the user's component "Gain stage"`);
+    expect(await call(e, "run_simulation")).toMatch(/out \(probe, v\(\w+\)\) = 6(\.00)? V/i);
+    expect((await runTool("set_analysis", { kind: "op", directives: ".control\nquit\n.endc" }, e)).isError).toBe(true);
+    expect((await runTool("add_part", { type: "user:nope:1" }, e)).content).toMatch(/list_components/);
+    useComponents.setState({ list: [] });
   });
 });

@@ -8,6 +8,9 @@ import { askConfirm } from "../ui/ConfirmDialog";
 import { useAuth } from "./auth";
 import { cloudStore, uploadAll } from "./cloud";
 import { fingerprint, getSaved, listSaved, type SavedCircuit } from "./library";
+import { setSyncErrorHandler, syncComponents } from "./components";
+
+setSyncErrorHandler((msg) => useStore.getState().showToast(msg));
 
 const offeredKey = (userId: string) => `opencircuit:offered-upload:${userId}`;
 
@@ -26,6 +29,7 @@ export async function restoreCloudDoc(id: string) {
 export async function onSignedIn() {
   const user = useAuth.getState().user;
   if (!user) return;
+  void syncComponents();
   const key = offeredKey(user.id);
   try {
     if (localStorage.getItem(key)) return;

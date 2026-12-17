@@ -2492,6 +2492,9 @@ a.tbtn {
   border-radius: 10px;
   align-self: start;
   color: var(--text);
+  /* stays in view while a long form scrolls */
+  position: sticky;
+  top: 0;
 }
 .comp-errors {
   margin: 12px 0 0;
@@ -2508,4 +2511,162 @@ a.tbtn {
   .comp-dialog {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------- share dialog ---------- */
+.share-modal p {
+  margin: 0 0 12px;
+}
+.share-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.share-copy {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+.share-copy .input {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+}
+.share-list {
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.share-list summary {
+  cursor: pointer;
+  font-size: 13px;
+}
+.share-list ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.share-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+.share-list li a {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- embed view (/e/<id>) ---------- */
+.embed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 40px minmax(0, 1fr) var(--bottom-h, 220px);
+  height: 100vh;
+  background: var(--bg);
+}
+.embed.bottom-collapsed {
+  grid-template-rows: 40px minmax(0, 1fr) 36px;
+}
+.embed .stage {
+  grid-column: 1;
+}
+.embed-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.embed-brand {
+  display: flex;
+}
+.embed-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.embed-bar a.tbtn {
+  text-decoration: none;
+  color: inherit;
+}
+.embed-msg {
+  margin: auto;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+@media (max-width: 520px) {
+  .embed-bar a.tbtn {
+    display: none;
+  }
+}
+
+/* ---------- the editor opened inside another site's frame ---------- */
+.framed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100vh;
+  text-align: center;
+  padding: 16px;
+}
+
+/* ---------- symbol editor, SPICE import ---------- */
+.comp-move {
+  white-space: nowrap;
+  width: 1%;
+}
+.comp-move .icon-btn {
+  padding: 0 4px;
+}
+.sym-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 6px 10px;
+  margin-top: 4px;
+}
+.sym-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sym-controls label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  align-self: end;
+}
+.spice-text {
+  font-size: 11px;
+  white-space: pre;
+  overflow-x: auto;
+}
+.parts-panel .link-btn.pad-x {
+  padding: 2px 10px 8px;
+  font-size: 12px;
+}
+label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
 }

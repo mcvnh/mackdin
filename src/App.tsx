@@ -19,14 +19,49 @@ import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
+import { openShare, shareRoute } from "./io/shares";
+import { EmbedView, loadEmbed } from "./ui/EmbedView";
 
 let booted = false;
 
 let pendingCloudDoc: string | null = null;
 
+/** The embed view: the shared circuit only. No account, no autosave, nothing written to storage. */
+function bootEmbed(id: string) {
+  const st = useStore.getState();
+  useStore.setState({ embed: id, bottomOpen: false });
+  initSimulation();
+  useStore.setState({ theme: applyTheme(st.themePref) });
+  void loadEmbed(id);
+}
+
+/** /s/<id>: open a short share link on the board (undo brings back what was there), then tidy the address. */
+async function openShortLink(id: string) {
+  const { showToast, loadCircuit } = useStore.getState();
+  try {
+    loadCircuit(await openShare(id), { keepHistory: true });
+    requestAnimationFrame(fitView);
+  } catch (e) {
+    showToast((e as Error).message);
+  }
+  history.replaceState(null, "", "/");
+}
+
+/** The full editor inside someone else's frame could be used to trick signed-in people into clicks. */
+const framed = (() => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
 function boot() {
   if (booted) return;
   booted = true;
+  const route = shareRoute();
+  if (route?.mode === "embed") return bootEmbed(route.id);
+  if (framed) return;
   const st = useStore.getState();
   // your components first, so circuits that use them open with the same versions
   initComponents();
@@ -58,6 +93,7 @@ function boot() {
   });
   void initAuth();
   if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
+  if (route?.mode === "open") void openShortLink(route.id);
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
   onSystemThemeChange(() => {
@@ -95,6 +131,21 @@ function boot() {
 
 export function App() {
   useEffect(boot, []);
+  const embed = useStore((s) => s.embed);
+  if (embed) return <EmbedView id={embed} />;
+  if (framed)
+    return (
+      <div className="framed">
+        <p>The OpenCircuits editor can't run inside another page. To embed a circuit, use Share in the editor to get embed code.</p>
+        <a className="btn primary" href={location.href} target="_blank" rel="noreferrer">
+          Open OpenCircuits ↗
+        </a>
+      </div>
+    );
+  return <Editor />;
+}
+
+function Editor() {
   useShortcuts();
   const tool = useStore((s) => s.tool);
   const toast = useStore((s) => s.toast);

@@ -124,6 +124,8 @@ function summarizeCall(name: string, input: unknown, result?: string): string {
       return "Tidied the layout";
     case "get_circuit":
       return "Read the circuit";
+    case "list_components":
+      return "Looked at your components";
     case "new_circuit":
       return `New circuit “${a.title}”`;
   }

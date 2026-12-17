@@ -6,7 +6,9 @@
  * wire routes are computed here, and every connection is checked so a wire can never silently
  * join the wrong nets.
  */
-import { defaultParams, designator, getDef, PART_MAP } from "../parts/library";
+import { defaultParams, designator, getDef, isUserType, PART_MAP, userDef } from "../parts/library";
+import { componentType, collectComponents } from "../parts/user";
+import { useComponents } from "../io/components";
 import { extractNets } from "../model/nets";
 import { generateNetlist } from "../model/netlist";
 import { routeWire, partBox } from "../editor/router";
@@ -36,6 +38,12 @@ export const TOOLS: ToolDef[] = [
   {
     name: "get_circuit",
     description: "Describe the circuit on the board: every part with its values, which net each pin is on, unconnected pins, and the analysis settings. Call this before changing a circuit you did not build in this conversation.",
+    input_schema: obj({}),
+  },
+  {
+    name: "list_components",
+    description:
+      "List the user's own components (from My components, and any already used in this circuit): their part type (user:…), pins and settings. Use these types with add_part like any part. Call it when the user mentions their components, or before building something one of them might already do.",
     input_schema: obj({}),
   },
   {
@@ -103,6 +111,7 @@ export const TOOLS: ToolDef[] = [
         dc_start: str("dc: start value"),
         dc_stop: str("dc: stop value"),
         dc_step: str("dc: step"),
+        directives: str("Optional extra SPICE lines, replacing any set before, e.g. \".param R=1k\" to give a value for parts whose value is written {R}"),
       },
       ["kind"],
     ),
@@ -379,6 +388,19 @@ const wiresAt = (c: Circuit, pts: Pt[]) => c.wires.filter((w) => pts.some((p) =>
 
 // ---------- describing the circuit ----------
 
+/** The user's components: the library's newest versions, plus versions this circuit uses. */
+export function listComponents(c: Circuit): string {
+  const types = new Set([...useComponents.getState().list.map(componentType), ...Object.keys(collectComponents(c) ?? {})]);
+  const lines: string[] = [];
+  for (const type of types) {
+    const d = userDef(type);
+    if (!d) continue;
+    const params = d.params.map((p) => `${p.key}=${p.default}`).join(", ");
+    lines.push(`- ${type}: ${d.title}. ${d.description} Pins: ${d.pins.map((p) => p.name).join(", ")}.${params ? ` Params: ${params}.` : ""}`);
+  }
+  return lines.length ? `The user's components (use the type with add_part):\n${lines.join("\n")}` : "The user has no components yet.";
+}
+
 export function describeCircuit(c: Circuit): string {
   if (!c.parts.length) return `Title: ${c.title}\nThe board is empty.`;
   const nets = extractNets(c);
@@ -395,7 +417,7 @@ export function describeCircuit(c: Circuit): string {
       .filter(([, v]) => v !== "")
       .map(([k, v]) => `${k}=${v}`)
       .join(" ");
-    lines.push(`- ${p.name}: ${p.type}${params ? ` ${params}` : ""} | pins ${def.pins.map((pin, i) => `${pin.name}→${pn[i] === "0" ? "GND" : (pn[i] ?? "?")}`).join(", ")}`);
+    lines.push(`- ${p.name}: ${p.type}${isUserType(p.type) ? ` (the user's component "${def.title}")` : ""}${params ? ` ${params}` : ""} | pins ${def.pins.map((pin, i) => `${pin.name}→${pn[i] === "0" ? "GND" : (pn[i] ?? "?")}`).join(", ")}`);
   }
   const open: string[] = [];
   lines.push("Nets:");
@@ -704,6 +726,9 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
     case "get_circuit":
       return describeCircuit(c);
 
+    case "list_components":
+      return listComponents(c);
+
     case "new_circuit": {
       env.update({ ...emptyCircuit(), title: String(a.title).slice(0, 120) });
       env.autoLayout = true;
@@ -712,7 +737,7 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
 
     case "add_part": {
       const type = String(a.type);
-      const def = PART_MAP[type] ?? fail(`Unknown part type "${type}". Use a type from the parts list.`);
+      const def = PART_MAP[type] ?? (isUserType(type) ? userDef(type) : undefined) ?? fail(`Unknown part type "${type}". Use a type from the parts list, or from list_components for the user's own components.`);
       const params = { ...defaultParams(def) };
       for (const [k, v] of Object.entries((a.params as Record<string, string>) ?? {})) {
         const q = def.params.find((p) => p.key === k) ?? fail(`${type} has no parameter "${k}". Its parameters: ${def.params.map((p) => p.key).join(", ") || "none"}.`);
@@ -789,6 +814,11 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
         const src = s("source");
         if (src) findPart(c, src);
         an.dc = { source: src ?? an.dc.source, start: s("dc_start") ?? an.dc.start, stop: s("dc_stop") ?? an.dc.stop, step: s("dc_step") ?? an.dc.step };
+      }
+      const dir = s("directives");
+      if (dir !== undefined) {
+        if (/^\s*\.(control|endc|include|inc|lib|end)\b/im.test(dir)) fail("Directives can't contain .control, .include, .lib or .end.");
+        an.extra = dir.slice(0, 2000);
       }
       const next = { ...c, analysis: an };
       env.update(next);

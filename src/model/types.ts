@@ -65,12 +65,27 @@ export interface ComponentDef {
   prefix: string;
   description: string;
   /** outside connections, in pin order: each is a Component pin part in the circuit */
-  ports: { name: string; side: PortSide }[];
+  ports: { name: string; side: PortSide; /** imported models: the model's node this pin connects to */ node?: string }[];
   /** values used as {key} inside the circuit */
   params: { key: string; default: string }[];
-  /** the inside (its own `components` hold the components it uses) */
+  /** the inside (its own `components` hold the components it uses); empty for an imported SPICE model */
   circuit: Circuit;
+  /** an imported SPICE model instead of a drawn inside: one .subckt block (plus any .model lines) */
+  spice?: string;
+  /** how the symbol is drawn (the symbol editor); defaults give a plain box with pin names */
+  symbol?: SymbolStyle;
   updated: number;
+}
+
+export interface SymbolStyle {
+  shape?: "box" | "triangle";
+  /** extra width and height, in 20 px grid steps */
+  w?: number;
+  h?: number;
+  /** show pin names inside the body (default true) */
+  pinNames?: boolean;
+  /** text in the middle instead of the component's name ("" for none) */
+  label?: string;
 }
 
 export const defaultAnalysis = (): AnalysisConfig => ({

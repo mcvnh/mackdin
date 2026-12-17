@@ -3,6 +3,8 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits";
 import { EXAMPLES } from "../src/io/examples";
+import { handleComponents } from "../worker/components";
+import { SHARE_ID, handleShares, openShare } from "../worker/shares";
 
 /** A D1-shaped wrapper around node:sqlite, with the real migrations applied. */
 function testDb(): DB & { raw: DatabaseSync } {
@@ -109,5 +111,79 @@ describe("circuits API (worker)", () => {
     await client(db, "bob")("POST", "", { circuit: ex(1) });
     db.raw.prepare(`delete from "user" where id = ?`).run("alice");
     expect(db.raw.prepare(`select user_id from circuits`).all()).toEqual([{ user_id: "bob" }]);
+  });
+});
+
+/** Like client(), for another API area. */
+function area(db: DB, user: string, name: "components" | "shares") {
+  return async (method: string, path: string, body?: unknown) => {
+    const url = new URL(`https://oc.test/api/${name}${path}`);
+    const req = new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await (name === "components" ? handleComponents : handleShares)(req, url, db, user);
+    return { status: res.status, data: res.status === 204 ? null : await res.json() };
+  };
+}
+
+const comp = (id: string, rev: number, name = "Amp") => ({ id, rev, name, prefix: "U", ports: [], params: [], circuit: { title: "", parts: [], wires: [] }, updated: rev });
+
+describe("components API (worker)", () => {
+  it("keeps the newest version of each, per user", async () => {
+    const db = testDb();
+    const alice = area(db, "alice", "components");
+    const bob = area(db, "bob", "components");
+    expect((await alice("PUT", "/amp1", { component: comp("amp1", 1) })).status).toBe(200);
+    expect((await alice("PUT", "/amp1", { component: comp("amp1", 3, "Amp v3") })).data.component.rev).toBe(3);
+    // an older version arriving late doesn't replace the newer one
+    expect((await alice("PUT", "/amp1", { component: comp("amp1", 2) })).data.component).toMatchObject({ rev: 3, name: "Amp v3" });
+    await alice("PUT", "/div", { component: comp("div", 1, "Divider") });
+    expect((await alice("GET", "")).data.components.map((c: { id: string }) => c.id)).toEqual(["amp1", "div"]);
+    expect((await bob("GET", "")).data.components).toEqual([]);
+    await bob("DELETE", "/amp1");
+    expect((await alice("GET", "")).data.components).toHaveLength(2);
+    expect((await alice("DELETE", "/amp1")).status).toBe(204);
+    expect((await alice("GET", "")).data.components.map((c: { id: string }) => c.id)).toEqual(["div"]);
+  });
+
+  it("rejects mismatched ids and non-components", async () => {
+    const alice = area(testDb(), "alice", "components");
+    expect((await alice("PUT", "/a", { component: comp("b", 1) })).status).toBe(400);
+    expect((await alice("PUT", "/a", { component: { id: "a", rev: 0 } })).status).toBe(400);
+    expect((await alice("PUT", "/bad id!", { component: comp("bad id!", 1) })).status).toBe(404);
+  });
+});
+
+describe("shares API (worker)", () => {
+  it("makes short links anyone can open, that only the owner can delete", async () => {
+    const db = testDb();
+    const alice = area(db, "alice", "shares");
+    const bob = area(db, "bob", "shares");
+    const c0 = ex(0);
+    const made = await alice("POST", "", { circuit: c0 });
+    expect(made.status).toBe(201);
+    expect(made.data.id).toMatch(SHARE_ID);
+    const opened = await openShare(made.data.id, db);
+    expect(opened.headers.get("cache-control")).toContain("public");
+    expect((await opened.json()).circuit.parts).toEqual(c0.parts);
+    expect((await alice("GET", "")).data.shares.map((x: { id: string }) => x.id)).toEqual([made.data.id]);
+    expect((await bob("GET", "")).data.shares).toEqual([]);
+    await bob("DELETE", `/${made.data.id}`);
+    expect((await openShare(made.data.id, db)).status).toBe(200);
+    await alice("DELETE", `/${made.data.id}`);
+    expect((await openShare(made.data.id, db)).status).toBe(404);
+    expect((await openShare("../../x", db)).status).toBe(404);
+  });
+
+  it("rejects things that aren't circuits", async () => {
+    const alice = area(testDb(), "alice", "shares");
+    expect((await alice("POST", "", { circuit: { parts: 1 } })).status).toBe(400);
+  });
+
+  it("deleting a user deletes their links and components", async () => {
+    const db = testDb();
+    await area(db, "alice", "shares")("POST", "", { circuit: ex(0) });
+    await area(db, "alice", "components")("PUT", "/a", { component: comp("a", 1) });
+    db.raw.prepare(`delete from "user" where id = ?`).run("alice");
+    expect(db.raw.prepare(`select count(*) as n from shares`).get()).toEqual({ n: 0 });
+    expect(db.raw.prepare(`select count(*) as n from components`).get()).toEqual({ n: 0 });
   });
 });

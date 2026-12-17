@@ -1,20 +1,14 @@
 /** Making, editing and updating your own components. */
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
-import { uid, type Circuit, type ComponentDef, type PortSide } from "../model/types";
-import { componentId, componentOf, componentType, detectParams, paramDefaults, portsOf, previewDef, validateComponent, withComponents } from "../parts/user";
+import { uid, type Circuit, type ComponentDef, type SymbolStyle } from "../model/types";
+import { componentId, componentOf, componentType, updateCopies, detectParams, paramDefaults, portsOf, validateComponent, withComponents } from "../parts/user";
 import { deleteComponent, getComponent, newerVersion, saveComponent, useComponents } from "../io/components";
 import { isUserType } from "../parts/library";
 import type { Symbol } from "../parts/types";
 import { askConfirm } from "./ConfirmDialog";
 import { Modal } from "./Modals";
-
-const SIDES: { value: PortSide; label: string }[] = [
-  { value: "left", label: "Left" },
-  { value: "right", label: "Right" },
-  { value: "top", label: "Top" },
-  { value: "bottom", label: "Bottom" },
-];
+import { Preview, SymbolEditor, cleanStyle, toPorts, type PinRow } from "./SymbolEditor";
 
 /** Draws a symbol (for previews of components that aren't registered yet). */
 export function SymbolPreview({ symbol, box, size = 120 }: { symbol: Symbol; box: { x: number; y: number; w: number; h: number }; size?: number }) {
@@ -70,7 +64,13 @@ export function MakeComponentModal() {
   const [name, setName] = useState(existing?.name ?? circuit.title);
   const [prefix, setPrefix] = useState(existing?.prefix ?? "U");
   const [description, setDescription] = useState(existing?.description ?? "");
-  const [sides, setSides] = useState<Record<string, PortSide>>(() => Object.fromEntries(found.map((p) => [p.partId, existing?.ports.find((q) => q.name === p.name)?.side ?? p.side])));
+  // pins in the order and on the sides the existing version had; new pins after them
+  const [pins, setPins] = useState<PinRow[]>(() => {
+    const rows = found.map((p) => ({ key: p.partId, name: p.name, side: existing?.ports.find((q) => q.name === p.name)?.side ?? p.side }));
+    const at = (n: string) => existing?.ports.findIndex((q) => q.name === n) ?? -1;
+    return existing ? [...rows].sort((a, b) => (at(a.name) < 0 ? 1e9 : at(a.name)) - (at(b.name) < 0 ? 1e9 : at(b.name))) : rows;
+  });
+  const [style, setStyle] = useState<SymbolStyle>(existing?.symbol ?? {});
   const [params, setParams] = useState<Record<string, string>>(() =>
     Object.fromEntries(detectParams(circuit).map((k) => [k, existing?.params.find((p) => p.key === k)?.default ?? defaults[k] ?? ""])),
   );
@@ -80,12 +80,9 @@ export function MakeComponentModal() {
   const draft = (): ComponentDef => {
     const keep = existing && !asNew;
     const { makes: _m, ...inside } = circuit;
-    // pins in symbol order: by side, then along it
-    const order: PortSide[] = ["left", "right", "top", "bottom"];
-    const ports = found
-      .map((p, i) => ({ name: p.name, side: sides[p.partId] ?? p.side, i }))
-      .sort((a, b) => order.indexOf(a.side) - order.indexOf(b.side) || a.i - b.i)
-      .map(({ name, side }) => ({ name, side }));
+    // pins found in the circuit (one may have been added or renamed since the dialog opened)
+    const live = new Map(found.map((p) => [p.partId, p.name]));
+    const ports = toPorts(pins.filter((p) => live.has(p.key)).map((p) => ({ ...p, name: live.get(p.key)! })));
     return {
       id: keep ? existing.id : uid("cmp"),
       rev: keep ? existing.rev + 1 : 1,
@@ -95,14 +92,12 @@ export function MakeComponentModal() {
       ports,
       params: Object.entries(params).map(([key, v]) => ({ key, default: v.trim() })),
       circuit: withComponents(inside as Circuit),
+      symbol: cleanStyle(style),
       updated: Date.now(),
     };
   };
 
-  const preview = useMemo(() => {
-    const d = draft();
-    return d.ports.length ? previewDef(d) : null;
-  }, [name, sides, params]); // eslint-disable-line react-hooks/exhaustive-deps
+  const previewDraft = useMemo(draft, [name, pins, params, style]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () => {
     const d = draft();
@@ -138,27 +133,7 @@ export function MakeComponentModal() {
             Description <span className="muted">(optional)</span>
             <textarea className="input" rows={2} value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} />
           </label>
-          <div className="lbl">
-            Pins
-            <table className="comp-table">
-              <tbody>
-                {found.map((p) => (
-                  <tr key={p.partId}>
-                    <td className="mono">{p.name || <span className="bad">no name</span>}</td>
-                    <td>
-                      <select className="input small" aria-label={`Side for pin ${p.name}`} value={sides[p.partId]} onChange={(e) => setSides({ ...sides, [p.partId]: e.target.value as PortSide })}>
-                        {SIDES.map((s) => (
-                          <option key={s.value} value={s.value}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <SymbolEditor pins={pins} setPins={setPins} style={style} setStyle={setStyle} name={name} />
           {Object.keys(params).length > 0 && (
             <div className="lbl">
               Settings <span className="muted">(each {"{name}"} used in the circuit, with its default)</span>
@@ -182,10 +157,7 @@ export function MakeComponentModal() {
             </label>
           )}
         </div>
-        <div className="comp-preview">
-          {preview ? <SymbolPreview symbol={preview.symbol} box={preview.box} size={170} /> : <div className="muted small">No pins yet</div>}
-          <span className="muted small">Symbol preview</span>
-        </div>
+        <Preview draft={previewDraft} />
       </div>
       {errors.length > 0 && (
         <ul className="comp-errors" role="alert">
@@ -244,33 +216,42 @@ export function UserPartActions({ type }: { type: string }) {
   return (
     <div className="comp-actions">
       <p className="muted small">
-        Your component, version {rev}
+        {def?.spice !== undefined ? "Imported SPICE model" : "Your component"}, version {rev}
         {def?.description ? `: ${def.description}` : "."}
       </p>
       {newer && (
         <button
           className="btn"
-          title="Pins that no longer exist lose their wires"
+          title="Wires follow pins that moved; pins that no longer exist lose their wires"
           onClick={() => {
-            const to = componentType(newer);
-            const keys = new Set(newer.params.map((p) => p.key));
+            const { circuit: next, labels } = updateCopies(st.circuit, type, componentType(newer));
             st.commit((c) => {
-              for (const p of c.parts)
-                if (p.type === type) {
-                  p.type = to;
-                  p.params = Object.fromEntries([...newer.params.map((q) => [q.key, q.default]), ...Object.entries(p.params).filter(([k]) => keys.has(k))]);
-                }
+              c.parts = next.parts;
+              c.wires = next.wires;
             });
-            st.showToast(`Updated ${count} ${count === 1 ? "copy" : "copies"} to version ${newer.rev}.`);
+            st.showToast(
+              `Updated ${count} ${count === 1 ? "copy" : "copies"} to version ${newer.rev}.` +
+                (labels ? ` Where a wire couldn't follow a moved pin, net labels connect it (${labels}).` : ""),
+            );
           }}
         >
           {count > 1 ? `Update all ${count} to version ${newer.rev}` : `Update to version ${newer.rev}`}
         </button>
       )}
       <div className="btn-row">
-        {def && (
+        {def && def.spice === undefined && (
           <button className="btn small" onClick={() => void editComponent(getComponent(id) ?? def)}>
             Edit inside
+          </button>
+        )}
+        {def && def.spice !== undefined && inLibrary && (
+          <button className="btn small" onClick={() => st.set({ modal: { kind: "spice", id } })}>
+            Edit model
+          </button>
+        )}
+        {def && (
+          <button className="btn small" onClick={() => st.set({ modal: { kind: "symbol", type } })}>
+            Edit symbol
           </button>
         )}
         {def && !inLibrary && (

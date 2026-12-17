@@ -9,6 +9,11 @@ import { LibraryModal } from "./LibraryModal";
 import { ExamplesModal } from "./ExamplesModal";
 import { AccountModal } from "./AccountModal";
 import { MakeComponentModal } from "./ComponentDialog";
+import { ShareModal } from "./ShareModal";
+import { ImportSpiceModal } from "./SpiceImport";
+import { EditSymbolModal } from "./SymbolEditor";
+import { getComponent } from "../io/components";
+import { componentId, componentOf } from "../parts/user";
 
 export function Modal({ title, children, wide, className }: { title: string; children: ReactNode; wide?: boolean; className?: string }) {
   const set = useStore((s) => s.set);
@@ -38,6 +43,13 @@ export function Modals() {
   if (modal.kind === "search") return <SearchPalette />;
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
+  if (modal.kind === "share") return <ShareModal />;
+  if (modal.kind === "spice") return <ImportSpiceModal edit={modal.id ? (getComponent(modal.id) ?? undefined) : undefined} />;
+  if (modal.kind === "symbol") {
+    // the library's newest version when it has one, otherwise the placed copy's own
+    const def = getComponent(componentId(modal.type) ?? "") ?? componentOf(modal.type);
+    return def ? <EditSymbolModal def={def} /> : null;
+  }
   if (modal.kind === "component") return <MakeComponentModal />;
   return null;
 }

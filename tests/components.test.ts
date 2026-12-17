@@ -4,9 +4,11 @@ import { generateNetlist } from "../src/model/netlist";
 import { extractNets } from "../src/model/nets";
 import type { Circuit, ComponentDef } from "../src/model/types";
 import { getDef } from "../src/parts/library";
-import { componentType, detectParams, layoutPorts, paramDefaults, portsOf, registerComponent, subckt, validateComponent, withComponents } from "../src/parts/user";
+import { updateCopies, componentType, detectParams, layoutPorts, paramDefaults, portsOf, registerComponent, subckt, validateComponent, withComponents } from "../src/parts/user";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
 import { runNetlist } from "../src/sim/engine";
+import { parseSpice, pinName, renameSpice } from "../src/parts/spiceImport";
+import { emptyCircuit } from "../src/model/types";
 
 let n = 0;
 const nextId = () => `t${Date.now().toString(36)}${n++}`;
@@ -140,8 +142,9 @@ describe("user components", () => {
     const back = parseCircuit(JSON.parse(serialize(c)));
     expect(back.components?.[type]?.name).toBe("Divider");
     expect(back.parts.find((p) => p.type === type)?.params.R).toBe("2k");
-    Object.assign(globalThis, { window: { location: { href: "https://x.test/" } } });
-    const shared = fromShareHash(new URL(shareUrl(c)).hash)!;
+    // (no stand-in window: the SPICE engine changes how it runs if one ever existed)
+    const url = shareUrl(c, "https://x.test/");
+    const shared = fromShareHash(new URL(url).hash)!;
     expect(shared.components?.[type]?.circuit.parts.length).toBe(def.circuit.parts.length);
     expect(extractNets(shared).pinNets.get(shared.parts.find((p) => p.type === type)!.id)?.length).toBe(2);
   });
@@ -194,5 +197,131 @@ describe("user components", () => {
     expect(lay.pins[3].y).toBeLessThan(lay.body.y);
     expect(lay.pins[4].y).toBeGreaterThan(lay.body.y + lay.body.h);
     expect(lay.pins[2].y).toBe(0); // a lone right pin sits in the middle
+  });
+
+  it("updating copies to a version with moved pins keeps their connections", async () => {
+    const v1 = makeDef(dividerInside());
+    const t1 = registerComponent(v1);
+    // version 2: "out" moves to the bottom, "in" to the top
+    const t2 = registerComponent({ ...v1, rev: 2, ports: [{ name: "in", side: "top" }, { name: "out", side: "bottom" }] });
+    const c = useIn(t1);
+    expect(await opValue(c)).toBeCloseTo(5, 3);
+    const { circuit: up, labels } = updateCopies(c, t1, t2);
+    expect(labels).toBe(0);
+    expect(up.parts.some((p) => p.type === t2)).toBe(true);
+    const u = up.parts.find((p) => p.type === t2)!;
+    const before = extractNets(c).pinNets.get(c.parts.find((p) => p.type === t1)!.id);
+    expect(extractNets(up).pinNets.get(u.id)?.map((n) => (n === "0" ? "gnd" : "net"))).toEqual(before?.map((n) => (n === "0" ? "gnd" : "net")));
+    // wires stay square
+    for (const w of up.wires) for (let i = 1; i < w.points.length; i++) expect(w.points[i].x === w.points[i - 1].x || w.points[i].y === w.points[i - 1].y).toBe(true);
+    expect(await opValue(up)).toBeCloseTo(5, 3);
+  });
+
+  it("draws a triangle symbol with styled size, hidden pin names and its own label", () => {
+    const def = makeDef(dividerInside(), { symbol: { shape: "triangle", w: 2, h: 1, pinNames: false, label: "½" } });
+    const part = getDef(registerComponent(def));
+    expect(part.symbol.paths[0]).toMatch(/^M-?\d+ -?\d+L\d+ 0L/);
+    expect(part.symbol.texts?.map((t) => t.t)).toEqual(["½"]);
+    expect(part.pins.every((p) => p.x % 10 === 0 && p.y % 10 === 0)).toBe(true);
+    const plain = getDef(registerComponent(makeDef(dividerInside())));
+    expect(part.box.w).toBeGreaterThan(plain.box.w);
+  });
+});
+
+/** A small op-amp model in the style of vendor files: comments, continuations, a helper model. */
+const OPAMP = `* Simple op-amp
+.SUBCKT MYAMP inp inn
++ out params: GAIN=100k
+Rin inp inn 1Meg
+E1 mid 0 inp inn {GAIN}
+Ro mid out 10 ; output resistance
+D1 out 0 DCLAMP
+.ENDS MYAMP
+.model DCLAMP D(Is=1e-14 N=40)
+.end`;
+
+describe("imported SPICE models", () => {
+  it("reads subcircuits: pins, parameters, comments and continuation lines", () => {
+    const p = parseSpice(OPAMP);
+    expect(p.errors).toEqual([]);
+    expect(p.subckts).toEqual([{ name: "MYAMP", nodes: ["inp", "inn", "out"], params: [{ key: "GAIN", default: "100k" }] }]);
+  });
+
+  it("refuses anything that could run outside the model", () => {
+    for (const bad of [".control\nshell rm -rf /\n.endc", ".include /etc/passwd", "V1 1 0 5", ".subckt A 1 2\nR1 1 2 1k\n.tran 1m 1"])
+      expect(parseSpice(bad).errors.length, bad).toBeGreaterThan(0);
+    expect(parseSpice("x".repeat(300_000)).errors[0]).toMatch(/too large/);
+  });
+
+  it("renames the model and its helpers so two imports can't clash", () => {
+    const { block, extra } = renameSpice(OPAMP, "MYAMP", "oc_abc_r1");
+    expect(block.split("\n")[0]).toMatch(/^\.SUBCKT oc_abc_r1 inp inn out params:/);
+    expect(block).toContain("D1 out 0 oc_abc_r1_dclamp");
+    expect(block).toMatch(/\.ENDS oc_abc_r1$/);
+    expect(extra).toEqual([".model oc_abc_r1_dclamp D(Is=1e-14 N=40)"]);
+  });
+
+  it("makes usable pin names from node names", () => {
+    const used = new Set<string>();
+    expect(["1", "IN+", "a b", "1"].map((n) => pinName(n, used))).toEqual(["p1", "IN+", "a_b", "p1_2"]);
+  });
+
+  it("simulates as a component: a follower made from the imported op-amp", async () => {
+    const def: ComponentDef = {
+      id: nextId(), rev: 1, name: "My amp", prefix: "U", description: "",
+      ports: [{ name: "inp", side: "left" }, { name: "inn", side: "left" }, { name: "out", side: "right" }],
+      params: [{ key: "GAIN", default: "100k" }],
+      circuit: emptyCircuit(), spice: OPAMP, updated: 1,
+    };
+    expect(validateComponent(def)).toEqual([]);
+    const type = registerComponent(def);
+    // 2 V on +, output tied back to - : the output follows at 2 V
+    const b = new CircuitBuilder("Follower");
+    const v = b.add("vdc", 60, 160, { params: { V: "2" } });
+    const u = b.add(type, 220, 140);
+    const pr = b.add("vprobe", 340, 100, { name: "out" });
+    const g = b.add("ground", 60, 240);
+    b.wire([v, 0], [u, 0]);
+    b.wire([u, 2], [u, 1]);
+    b.wire([u, 2], [pr, 0]);
+    b.wire([v, 1], [g, 0]);
+    const c = b.c;
+    c.analysis.kind = "op";
+    expect(await opValue(c)).toBeCloseTo(2, 3);
+    // and it survives a file round trip
+    const back = parseCircuit(JSON.parse(serialize(c)));
+    expect(back.components?.[type]?.spice).toBe(OPAMP);
+  });
+
+  it("swapping two input pins in a new version keeps a follower a follower", async () => {
+    const base: ComponentDef = {
+      id: nextId(), rev: 1, name: "Amp", prefix: "U", description: "",
+      ports: [{ name: "inp", side: "left", node: "inp" }, { name: "inn", side: "left", node: "inn" }, { name: "out", side: "right", node: "out" }],
+      params: [{ key: "GAIN", default: "100k" }], circuit: emptyCircuit(), spice: OPAMP, updated: 1,
+    };
+    const t1 = registerComponent(base);
+    const t2 = registerComponent({ ...base, rev: 2, ports: [base.ports[1], base.ports[0], base.ports[2]] });
+    const b = new CircuitBuilder("Follower");
+    const v = b.add("vdc", 60, 160, { params: { V: "2" } });
+    const u = b.add(t1, 220, 140);
+    const pr = b.add("vprobe", 340, 100, { name: "out" });
+    const g = b.add("ground", 60, 240);
+    b.wire([v, 0], [u, 0]);
+    b.wire([u, 2], [u, 1]);
+    b.wire([u, 2], [pr, 0]);
+    b.wire([v, 1], [g, 0]);
+    const c = b.c;
+    c.analysis.kind = "op";
+    const xline = (cc: Circuit) => generateNetlist(cc).text.split("\n").find((l) => l.startsWith("XU1"))!.replace(/ oc_\S+/, "");
+    const { circuit: up } = updateCopies(c, t1, t2);
+    // same connections, by net (label names may replace generated ones)
+    const shape = (cc: Circuit) => { const ids = new Map<string, number>(); return xline(cc).split(" ").slice(1, 4).map((n) => (ids.has(n) ? ids.get(n) : (ids.set(n, ids.size), ids.size - 1))); };
+    expect(shape(up)).toEqual(shape(c));
+    expect(await opValue(up)).toBeCloseTo(2, 3);
+  });
+
+  it("flags a pin count that doesn't match the model", () => {
+    const def: ComponentDef = { id: nextId(), rev: 1, name: "Bad", prefix: "U", description: "", ports: [{ name: "a", side: "left" }], params: [], circuit: emptyCircuit(), spice: OPAMP, updated: 1 };
+    expect(validateComponent(def).join()).toMatch(/3 pins but the component has 1/);
   });
 });

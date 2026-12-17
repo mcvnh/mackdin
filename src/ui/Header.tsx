@@ -1,6 +1,5 @@
 import { useStore } from "../store/store";
 import { askConfirm } from "./ConfirmDialog";
-import { shareUrl } from "../io/persist";
 import { useUnsaved } from "./LibraryModal";
 import { fitView } from "./shortcuts";
 import { emptyCircuit } from "../model/types";
@@ -30,16 +29,7 @@ export function Header() {
   const savesToAccount = st.doc ? st.doc.where === "cloud" : auth.status === "signedIn";
   const saveWhere = savesToAccount ? "your account" : "My circuits in this browser";
 
-  const share = async () => {
-    const url = shareUrl(circuit);
-    history.replaceState(null, "", url);
-    try {
-      await navigator.clipboard.writeText(url);
-      st.showToast("Share link copied. The whole circuit is in the link.");
-    } catch {
-      st.showToast("Share link is in the address bar.");
-    }
-  };
+  const share = () => st.set({ modal: { kind: "share" } });
 
   return (
     <header className="header">
@@ -145,7 +135,7 @@ export function Header() {
             <span className="tlabel">Request feature</span>
           </a>
           <ExportImageMenu />
-          <button className="tbtn labeled" onClick={share} title="Copy a link containing this circuit">
+          <button className="tbtn labeled" onClick={share} title="Share a link to this circuit, or embed it in a web page">
             <Icon name="share" />
             <span className="tlabel">Share</span>
           </button>

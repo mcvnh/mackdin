@@ -202,9 +202,11 @@ test("share link restores the circuit in a new tab", async ({ page, context }) =
   await expect(page.locator(".title-box .title-text")).toHaveText("Common-emitter amplifier");
   const parts = await summary(page).textContent();
 
+  // no accounts on this server: the Share dialog offers the link with the whole circuit in it
   await page.getByRole("button", { name: "Share" }).click();
-  await expect(page).toHaveURL(/#c=/);
-  const url = page.url();
+  const link = page.getByRole("dialog", { name: "Share" }).getByRole("textbox");
+  await expect(link).toHaveValue(/#c=/);
+  const url = await link.inputValue();
 
   const other = await context.newPage();
   await other.addInitScript(() => localStorage.clear());

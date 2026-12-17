@@ -89,7 +89,9 @@ interface State {
   bottomH: number;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string };
+  /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
+  embed: string | null;
   /**
    * The saved entry being edited: where it lives (this browser or the account), its canonical saved
    * form (for the unsaved-changes dot), and its `updated` time when opened or last saved, which
@@ -226,6 +228,7 @@ export const useStore = create<Store>()((set, get) => ({
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
   drawer: null,
   modal: null,
+  embed: null,
   doc: null,
   toast: null,
   themePref: loadPref(),

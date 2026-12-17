@@ -2,7 +2,8 @@
  * User-made components: a ComponentDef (pure data) becomes a part like any other, with a
  * generated box symbol and a SPICE subcircuit generated from its inner circuit.
  */
-import type { Circuit, ComponentDef, PortSide } from "../model/types";
+import { toWorld, uid, type Circuit, type ComponentDef, type PortSide, type Pt, type SymbolStyle } from "../model/types";
+import { parseSpice, renameSpice } from "./spiceImport";
 import { generateNetlist } from "../model/netlist";
 import { spiceValue as sv } from "../model/units";
 import { getDef, isUserType, registerUserDef, userDef } from "./library";
@@ -54,6 +55,9 @@ export function withComponents(c: Circuit): Circuit {
 const STEP = 20;
 const LEAD = 20;
 
+/** To the 10 px grid. */
+const snap = (v: number) => Math.round(v / 10) * 10;
+
 export interface Layout {
   pins: { name: string; x: number; y: number }[];
   body: { x: number; y: number; w: number; h: number };
@@ -65,8 +69,13 @@ const NAME_FIT = 16;
 const pinTextW = (s: string) => s.length * 4.3;
 const nameTextW = (s: string) => Math.min(s.length, NAME_FIT) * 5;
 
+/** The text in the middle of a symbol. */
+const labelOf = (name: string, st: SymbolStyle = {}) => st.label ?? name;
+
 /** Pins on the sides of a box, on the 10 px grid, each at the end of a 20 px lead; wide enough for the pin names and the title. */
-export function layoutPorts(ports: { name: string; side: PortSide }[], title = ""): Layout {
+export function layoutPorts(ports: { name: string; side: PortSide }[], title = "", st: SymbolStyle = {}): Layout {
+  const names = st.pinNames !== false;
+  const tri = st.shape === "triangle";
   const on = (s: PortSide) => ports.map((p, i) => ({ ...p, i })).filter((p) => p.side === s);
   const L = on("left");
   const R = on("right");
@@ -74,46 +83,68 @@ export function layoutPorts(ports: { name: string; side: PortSide }[], title = "
   const B = on("bottom");
   const rows = Math.max(L.length, R.length, 1);
   const cols = Math.max(T.length, B.length, 1);
-  const sideText = Math.max(0, ...L.map((p) => pinTextW(p.name) + 5)) + Math.max(0, ...R.map((p) => pinTextW(p.name) + 5));
+  const sideText = names ? Math.max(0, ...L.map((p) => pinTextW(p.name) + 5)) + (tri ? 0 : Math.max(0, ...R.map((p) => pinTextW(p.name) + 5))) : 0;
+  const label = labelOf(title, st);
+  const extraW = Math.max(0, Math.min(20, Math.round(st.w ?? 0))) * STEP;
+  const extraH = Math.max(0, Math.min(20, Math.round(st.h ?? 0))) * STEP;
+  // a triangle's right-hand pins must stay well inside its slanted sides
+  const h = Math.max(40, (rows + 1) * STEP, tri ? (R.length + 1) * 2 * STEP : 0) + extraH;
   // the title sits between the left and right pin names, in steps of 20
-  const w = Math.max(40, (cols + 1) * STEP, Math.ceil((sideText + nameTextW(title) + 10) / STEP) * STEP);
-  const h = Math.max(40, (rows + 1) * STEP);
+  const w = Math.max(40, (cols + 1) * STEP * (tri ? 2 : 1), Math.ceil((sideText + nameTextW(label) * (tri ? 1.6 : 1) + 10) / STEP) * STEP, tri ? h : 0) + extraW;
   const pins: Layout["pins"] = new Array(ports.length);
   const place = (list: typeof L, at: (k: number, n: number) => { x: number; y: number }) => list.forEach((p, k) => (pins[p.i] = { name: p.name, ...at(k, list.length) }));
-  // centre each side's pins: the first sits half the spare rows down
-  place(L, (k, n) => ({ x: -w / 2 - LEAD, y: -h / 2 + STEP + (rows - n) * (STEP / 2) + k * STEP }));
-  place(R, (k, n) => ({ x: w / 2 + LEAD, y: -h / 2 + STEP + (rows - n) * (STEP / 2) + k * STEP }));
-  place(T, (k, n) => ({ x: -w / 2 + STEP + (cols - n) * (STEP / 2) + k * STEP, y: -h / 2 - LEAD }));
-  place(B, (k, n) => ({ x: -w / 2 + STEP + (cols - n) * (STEP / 2) + k * STEP, y: h / 2 + LEAD }));
+  const span = (n: number) => (k: number) => -((n - 1) * STEP) / 2 + k * STEP;
+  // centre each side's pins on the body (the body's size is a multiple of 20, so pins stay on the grid)
+  place(L, (k, n) => ({ x: -w / 2 - LEAD, y: snap(span(n)(k)) }));
+  // a triangle's right-hand pins sit close to its tip
+  place(R, (k, n) => ({ x: w / 2 + LEAD, y: snap(span(n)(k)) }));
+  // a triangle's top and bottom pins sit on the wide half, where its sides are
+  const tx = tri ? -w / 4 : 0;
+  place(T, (k, n) => ({ x: snap(tx + span(n)(k)), y: -h / 2 - LEAD }));
+  place(B, (k, n) => ({ x: snap(tx + span(n)(k)), y: h / 2 + LEAD }));
   return { pins, body: { x: -w / 2, y: -h / 2, w, h } };
 }
 
 function symbolOf(d: ComponentDef, lay: Layout): Symbol {
+  const st = d.symbol ?? {};
+  const tri = st.shape === "triangle";
+  const names = st.pinNames !== false;
   const { body: b } = lay;
-  const paths = [`M${b.x} ${b.y}H${b.x + b.w}V${b.y + b.h}H${b.x}Z`];
+  const half = b.h / 2;
+  // where a lead meets the body: a triangle's slanted sides, or the box's edges
+  const rightEdge = (y: number) => (tri ? b.x + b.w * (1 - Math.abs(y) / half) : b.x + b.w);
+  const topEdge = (x: number) => (tri ? -half + ((x - b.x) / b.w) * half : b.y);
+  const paths = [tri ? `M${b.x} ${b.y}L${b.x + b.w} 0L${b.x} ${b.y + b.h}Z` : `M${b.x} ${b.y}H${b.x + b.w}V${b.y + b.h}H${b.x}Z`];
   const texts: NonNullable<Symbol["texts"]> = [];
+  const r1 = (v: number) => Math.round(v * 10) / 10;
   d.ports.forEach((port, i) => {
     const p = lay.pins[i];
     const n = pinTextW(port.name) / 2 + 3;
     if (port.side === "left") {
       paths.push(`M${p.x} ${p.y}H${b.x}`);
-      texts.push({ x: b.x + n, y: p.y + 2.5, t: port.name, size: 7 });
+      if (names) texts.push({ x: b.x + n, y: p.y + 2.5, t: port.name, size: 7 });
     } else if (port.side === "right") {
-      paths.push(`M${p.x} ${p.y}H${b.x + b.w}`);
-      texts.push({ x: b.x + b.w - n, y: p.y + 2.5, t: port.name, size: 7 });
+      paths.push(`M${p.x} ${p.y}H${r1(rightEdge(p.y))}`);
+      if (names && !tri) texts.push({ x: b.x + b.w - n, y: p.y + 2.5, t: port.name, size: 7 });
     } else if (port.side === "top") {
-      paths.push(`M${p.x} ${p.y}V${b.y}`);
-      texts.push({ x: p.x, y: b.y + 9, t: port.name, size: 7 });
+      const e = r1(topEdge(p.x));
+      paths.push(`M${p.x} ${p.y}V${e}`);
+      if (names) texts.push({ x: p.x, y: e + 9, t: port.name, size: 7 });
     } else {
-      paths.push(`M${p.x} ${p.y}V${b.y + b.h}`);
-      texts.push({ x: p.x, y: b.y + b.h - 4, t: port.name, size: 7 });
+      const e = r1(-topEdge(p.x));
+      paths.push(`M${p.x} ${p.y}V${e}`);
+      if (names) texts.push({ x: p.x, y: e - 4, t: port.name, size: 7 });
     }
   });
-  // the component's name in the middle (between the pin names), shortened if long
-  const name = d.name.length > NAME_FIT ? `${d.name.slice(0, NAME_FIT - 1)}…` : d.name;
-  const leftW = Math.max(0, ...d.ports.filter((p) => p.side === "left").map((p) => pinTextW(p.name) + 5));
-  const rightW = Math.max(0, ...d.ports.filter((p) => p.side === "right").map((p) => pinTextW(p.name) + 5));
-  texts.push({ x: (leftW - rightW) / 2, y: 3, t: name, size: 8 });
+  // the label in the middle (between the pin names), shortened if long
+  const label = labelOf(d.name, st);
+  if (label) {
+    const t = label.length > NAME_FIT ? `${label.slice(0, NAME_FIT - 1)}…` : label;
+    const side = (s: PortSide) => (names ? Math.max(0, ...d.ports.filter((p) => p.side === s).map((p) => pinTextW(p.name) + 5)) : 0);
+    // a triangle's label sits in its wide half
+    const x = tri ? b.x + side("left") + nameTextW(t) / 2 + 6 : (side("left") - side("right")) / 2;
+    texts.push({ x: r1(x), y: 3, t, size: 8 });
+  }
   return { paths, texts };
 }
 
@@ -121,6 +152,7 @@ function symbolOf(d: ComponentDef, lay: Layout): Symbol {
 
 /** The .subckt block for a component, and lines that must sit at the top level of the netlist. */
 export function subckt(d: ComponentDef): { text: string; includes: string[]; topLevel: string[]; errors: string[] } {
+  if (d.spice !== undefined) return spiceSubckt(d);
   const inner = d.circuit;
   const nl = generateNetlist(inner, { analysis: "none", saveCurrents: false });
   // a component needn't have its own ground: it may sit between its pins
@@ -154,11 +186,31 @@ export function subckt(d: ComponentDef): { text: string; includes: string[]; top
   return { text: [header, ...body, `.ends ${subcktName(d)}`].join("\n"), includes, topLevel, errors };
 }
 
+/** An imported model: its main .subckt renamed for this version; helper blocks go to the top level. */
+function spiceSubckt(d: ComponentDef) {
+  const parsed = parseSpice(d.spice ?? "");
+  const errors = [...parsed.errors];
+  const main = parsed.subckts[0];
+  if (!main) return { text: "", includes: [], topLevel: [], errors };
+  if (main.nodes.length !== d.ports.length) errors.push(`The model has ${main.nodes.length} pins but the component has ${d.ports.length}.`);
+  else if (d.ports.some((p) => p.node !== undefined) && main.nodes.some((n) => d.ports.filter((p) => p.node === n).length !== 1))
+    errors.push("Each of the model's nodes needs exactly one pin.");
+  const { block, extra } = renameSpice(d.spice ?? "", main.name, subcktName(d));
+  return { text: block, includes: [], topLevel: extra, errors };
+}
+
+/** An imported model's nets in the model's node order (its pins can be in any order on the symbol). */
+function modelOrder(d: ComponentDef, nets: string[]): string[] {
+  if (d.spice === undefined || !d.ports.some((p) => p.node !== undefined)) return nets;
+  const nodes = parseSpice(d.spice).subckts[0]?.nodes ?? [];
+  return nodes.map((n) => nets[d.ports.findIndex((p) => p.node === n)] ?? "0");
+}
+
 /** The part a draft would become, without making it known (for previews). */
 export const previewDef = (d: ComponentDef) => buildPartDef(d);
 
 function buildPartDef(d: ComponentDef): PartDef {
-  const lay = layoutPorts(d.ports, d.name);
+  const lay = layoutPorts(d.ports, d.name, d.symbol);
   const { body: b } = lay;
   const ext = lay.pins.reduce((a, p) => ({ x1: Math.min(a.x1, p.x), y1: Math.min(a.y1, p.y), x2: Math.max(a.x2, p.x), y2: Math.max(a.y2, p.y) }), { x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h });
   let block: ReturnType<typeof subckt> | null = null;
@@ -167,7 +219,7 @@ function buildPartDef(d: ComponentDef): PartDef {
     title: d.name,
     category: "My components",
     prefix: d.prefix || "U",
-    description: d.description || "A component you made from a circuit.",
+    description: d.description || (d.spice !== undefined ? "A component made from an imported SPICE model." : "A component you made from a circuit."),
     keywords: ["custom", "component", "subcircuit", ...d.ports.map((p) => p.name)],
     pins: lay.pins,
     box: { x: ext.x1, y: ext.y1, w: ext.x2 - ext.x1, h: ext.y2 - ext.y1 },
@@ -180,9 +232,132 @@ function buildPartDef(d: ComponentDef): PartDef {
       for (const t of block.topLevel) ctx.model(t);
       ctx.model(block.text);
       const values = d.params.map((p) => `${p.key}=${sv(inst.params[p.key] ?? p.default)}`).join(" ");
-      return [`${ctx.name("X")} ${nets.join(" ")} ${subcktName(d)}${values ? ` ${values}` : ""}`];
+      return [`${ctx.name("X")} ${modelOrder(d, nets).join(" ")} ${subcktName(d)}${values ? ` ${values}` : ""}`];
     },
   };
+}
+
+// ---------- updating placed copies ----------
+
+/**
+ * Switch every copy of `from` to `to` (a newer version). Each wire that ended on a pin moves with
+ * that pin (matched by name), so reordered or moved pins keep their connections; values that still
+ * exist are kept. Pins that no longer exist keep their wires where they were.
+ */
+export function updateCopies(c: Circuit, from: string, to: string): { circuit: Circuit; labels: number } {
+  const oldDef = getDef(from);
+  const newDef = getDef(to);
+  const keys = new Set(newDef.params.map((p) => p.key));
+  /** old pin position → new position, and the direction pointing away from the body */
+  const moves = new Map<string, { to: Pt; dir: Pt; pin: string; part: string }>();
+  const parts = c.parts.map((p) => {
+    if (p.type !== from) return p;
+    const next = { ...p, type: to };
+    const centre = toWorld({ x: 0, y: 0 }, next);
+    oldDef.pins.forEach((pin) => {
+      const now = newDef.pins.find((q) => q.name === pin.name);
+      if (!now) return;
+      const a = toWorld(pin, p);
+      const b = toWorld(now, next);
+      const dx = b.x - centre.x;
+      const dy = b.y - centre.y;
+      const dir = Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx) || 1, y: 0 } : { x: 0, y: Math.sign(dy) || 1 };
+      if (a.x !== b.x || a.y !== b.y) moves.set(`${a.x},${a.y}`, { to: b, dir, pin: pin.name, part: p.name });
+    });
+    return { ...next, params: Object.fromEntries([...newDef.params.map((q) => [q.key, q.default]), ...Object.entries(p.params).filter(([k]) => keys.has(k))]) };
+  });
+  if (!moves.size) return { circuit: { ...c, parts }, labels: 0 };
+
+  // every pin on the board after the update: a re-routed wire mustn't touch one by accident
+  const pins = parts.flatMap((p) => getDef(p.type).pins.map((q) => toWorld(q, p)));
+  const same = (a: Pt, b: Pt) => a.x === b.x && a.y === b.y;
+  const onSeg = (q: Pt, a: Pt, b: Pt) => (a.x === b.x ? q.x === a.x && q.y >= Math.min(a.y, b.y) && q.y <= Math.max(a.y, b.y) : q.y === a.y && q.x >= Math.min(a.x, b.x) && q.x <= Math.max(a.x, b.x));
+  const at = (q: Pt) => moves.get(`${q.x},${q.y}`);
+
+  // first lift every moved end off its old pin, so wires waiting their turn don't block (or join) anything
+  type Job = { wi: number; atStart: boolean; to: Pt; dir: Pt; pin: string; part: string };
+  /** where each wire's re-routed ends are: wires may meet there, nowhere else */
+  const routedTo = new Map<number, Pt[]>();
+  const jobs: Job[] = [];
+  const wires = c.wires.map((w, wi) => {
+    let pts = [...w.points];
+    const last = pts.length > 1 ? at(pts[pts.length - 1]) : undefined;
+    if (last) {
+      pts = pts.slice(0, -1);
+      jobs.push({ wi, atStart: false, ...last });
+    }
+    const first = at(pts[0]);
+    if (first && pts.length > 1) {
+      pts = pts.slice(1);
+      jobs.push({ wi, atStart: true, ...first });
+    } else if (first) {
+      // both ends were on moved pins with nothing between: start at the first pin's new place
+      pts = [first.to];
+      routedTo.set(wi, [first.to]);
+    }
+    return { ...w, points: pts };
+  });
+
+  /** A square path from `from` (kept) to the pin at `end`, touching nothing it shouldn't; null if there's none. */
+  const route = (wi: number, from: Pt, end: Pt, dir: Pt): Pt[] | null => {
+    const others = wires.filter((_, i) => i !== wi);
+    const sharedEnd = (o: (typeof wires)[number], q: Pt) => same(q, end) && (routedTo.get(wires.indexOf(o)) ?? []).some((e) => same(e, end));
+    const clean = (path: Pt[]) => {
+      const pts = [from, ...path];
+      const segs = pts.slice(1).map((q, i) => [pts[i], q] as const);
+      for (const o of others) {
+        for (const q of o.points) if (!same(q, from) && !sharedEnd(o, q) && segs.some(([a, b]) => onSeg(q, a, b))) return false;
+        for (let i = 1; i < o.points.length; i++)
+          for (const q of path) if (onSeg(q, o.points[i - 1], o.points[i]) && !(same(q, end) && (sharedEnd(o, o.points[i - 1]) || sharedEnd(o, o.points[i])))) return false;
+      }
+      for (const q of pins) if (!same(q, end) && !same(q, from) && segs.some(([a, b]) => onSeg(q, a, b))) return false;
+      return true;
+    };
+    const square = (a: Pt, b: Pt): Pt[][] => (a.x === b.x || a.y === b.y ? [[b]] : [[{ x: b.x, y: a.y }, b], [{ x: a.x, y: b.y }, b]]);
+    const tries: Pt[][] = [...square(from, end)];
+    // step out from the pin first, then across; then also around, beside the pin
+    for (let k = 1; k <= 8; k++) {
+      const out = { x: end.x + dir.x * 10 * k, y: end.y + dir.y * 10 * k };
+      for (const p of square(from, out)) tries.push([...p, end]);
+      for (let m = 1; m <= 8; m++)
+        for (const sgn of [-1, 1]) {
+          // a sideways jog: out from the pin, aside, then over to the wire
+          const side = dir.x ? { x: out.x, y: out.y + sgn * 10 * m } : { x: out.x + sgn * 10 * m, y: out.y };
+          for (const p of square(from, side)) tries.push([...p, out, end]);
+        }
+    }
+    const tidy = (t: Pt[]) => t.filter((q, i) => !same(q, i === 0 ? from : t[i - 1]));
+    return tries.map(tidy).find(clean) ?? null;
+  };
+
+  // where no wire fits, a pair of net labels makes the connection instead
+  let labels = 0;
+  const added: Circuit["parts"] = [];
+  const taken = new Set(c.parts.filter((p) => p.type === "label").map((p) => (p.params.net ?? "").toLowerCase()));
+  const rotFor = (d: Pt): 0 | 1 | 2 | 3 => (d.x > 0 ? 0 : d.y > 0 ? 1 : d.x < 0 ? 2 : 3);
+  const label = (q: Pt, d: Pt, net: string) => added.push({ id: uid("p"), type: "label", name: net, x: q.x, y: q.y, rot: rotFor(d), mirror: false, params: { net } });
+  for (const j of jobs) {
+    const w = wires[j.wi];
+    const from = j.atStart ? w.points[0] : w.points[w.points.length - 1];
+    const path = from ? route(j.wi, from, j.to, j.dir) : null;
+    if (!path) {
+      // in+ → U1_inp, in- → U1_inn: readable, and different
+      const base = `${j.part}_${j.pin}`.replace(/\+/g, "p").replace(/-/g, "n").replace(/[^A-Za-z0-9_]/g, "_");
+      let net = base;
+      for (let k = 2; taken.has(net.toLowerCase()); k++) net = `${base}_${k}`;
+      taken.add(net.toLowerCase());
+      // at the wire's loose end, pointing on along the wire; and at the pin, pointing away from the part
+      const near = j.atStart ? w.points[1] : w.points[w.points.length - 2];
+      const along = near ? { x: Math.sign(from.x - near.x), y: Math.sign(from.y - near.y) } : { x: -j.dir.x, y: -j.dir.y };
+      label(from, along.x || along.y ? along : { x: -j.dir.x, y: -j.dir.y }, net);
+      label(j.to, j.dir, net);
+      labels++;
+      continue;
+    }
+    w.points = j.atStart ? [...[...path].reverse(), ...w.points] : [...w.points, ...path];
+    routedTo.set(j.wi, [...(routedTo.get(j.wi) ?? []), j.to]);
+  }
+  return { circuit: { ...c, parts: [...parts, ...added], wires }, labels };
 }
 
 // ---------- making a component from a circuit ----------
@@ -246,6 +421,10 @@ export function validateComponent(d: ComponentDef): string[] {
   for (const p of d.params) {
     if (!IDENT.test(p.key)) errs.push(`Parameter “${p.key}” must be a name like R or gain.`);
     if (!p.default.trim()) errs.push(`Give parameter ${p.key} a default value.`);
+  }
+  if (d.spice !== undefined) {
+    if (!errs.length) errs.push(...subckt(d).errors);
+    return errs;
   }
   if (!d.circuit.parts.some((p) => getDef(p.type).spice)) errs.push("The circuit has no components inside.");
   if (d.circuit.parts.some((p) => isUserType(p.type) && !userDef(p.type))) errs.push("The circuit uses a component whose definition is missing.");

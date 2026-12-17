@@ -1,5 +1,6 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
-import { defaultAnalysis, type Circuit, type ComponentDef, type PortSide } from "../model/types";
+import { defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
+import { MAX_SPICE } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 
@@ -20,6 +21,17 @@ const str = (v: unknown, max: number, fallback = "") => (typeof v === "string" ?
  * Validate component definitions from a file or link (untrusted): anything malformed is dropped.
  * Nesting is limited, since each definition carries the components it uses.
  */
+function parseSymbol(raw: SymbolStyle): SymbolStyle {
+  const steps = (v: unknown) => Math.max(0, Math.min(20, Math.round(Number(v) || 0)));
+  const out: SymbolStyle = {};
+  if (raw.shape === "triangle") out.shape = "triangle";
+  if (raw.w) out.w = steps(raw.w);
+  if (raw.h) out.h = steps(raw.h);
+  if (raw.pinNames === false) out.pinNames = false;
+  if (typeof raw.label === "string") out.label = raw.label.slice(0, 40);
+  return out;
+}
+
 export function parseComponents(raw: unknown, depth = 0): Record<string, ComponentDef> {
   const out: Record<string, ComponentDef> = {};
   if (!raw || typeof raw !== "object" || depth > 6) return out;
@@ -29,15 +41,16 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
     const id = str(d.id, 64);
     const rev = Number(d.rev);
     if (!/^[\w-]{1,64}$/.test(id) || !Number.isInteger(rev) || rev < 1) continue;
+    const spice = typeof d.spice === "string" && d.spice.length <= MAX_SPICE ? d.spice : undefined;
     let circuit: Circuit;
     try {
-      circuit = parseCircuit(d.circuit, depth + 1);
+      circuit = spice !== undefined ? emptyCircuit() : parseCircuit(d.circuit, depth + 1);
     } catch {
       continue;
     }
     const ports = (Array.isArray(d.ports) ? d.ports : [])
       .slice(0, 64)
-      .map((p) => ({ name: str(p?.name, 31), side: SIDES.includes(p?.side as PortSide) ? (p.side as PortSide) : "left" }))
+      .map((p) => ({ name: str(p?.name, 31), side: SIDES.includes(p?.side as PortSide) ? (p.side as PortSide) : "left", ...(typeof p?.node === "string" ? { node: p.node.slice(0, 64) } : {}) }))
       .filter((p) => /^[A-Za-z_][A-Za-z0-9_+-]{0,30}$/.test(p.name));
     const params = (Array.isArray(d.params) ? d.params : [])
       .slice(0, 32)
@@ -52,6 +65,8 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
       ports,
       params,
       circuit,
+      ...(spice !== undefined ? { spice } : {}),
+      ...(d.symbol && typeof d.symbol === "object" ? { symbol: parseSymbol(d.symbol) } : {}),
       updated: Number(d.updated) || 0,
     };
     out[componentType(def)] = def;
@@ -123,7 +138,7 @@ export function loadAutosave(): { circuit: Circuit; doc: DocRef | null } | null 
 }
 
 /** Compact share link: the whole circuit compressed into the URL fragment (never sent to a server). */
-export function shareUrl(c: Circuit): string {
+export function shareUrl(c: Circuit, base = window.location.href): string {
   const compact = {
     t: c.title,
     p: c.parts.map((p) => [p.type, p.name, p.x, p.y, p.rot, p.mirror ? 1 : 0, p.params]),
@@ -132,7 +147,7 @@ export function shareUrl(c: Circuit): string {
     ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
     ...(c.makes ? { m: c.makes } : {}),
   };
-  const url = new URL(window.location.href);
+  const url = new URL(base);
   url.hash = `c=${compressToEncodedURIComponent(JSON.stringify(compact))}`;
   return url.toString();
 }

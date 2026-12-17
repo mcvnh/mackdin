@@ -5,7 +5,7 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Draw** a schematic: drag parts in, then drag from pin to pin to wire them.
 - **Watch it live**: voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you edit.
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
-- **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, or share a circuit as a link.
+- **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, share a circuit as a short link, or embed it in a web page.
 
 ![OpenCircuits playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
 
@@ -97,7 +97,7 @@ Without an account, everything stays in your browser and nothing is uploaded to 
 | **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
 | Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
 | Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
-| **Share** | Copies a link that contains the whole circuit, compressed into the URL fragment (`#c=…`). The fragment never reaches a server, and opening the link loads the circuit |
+| **Share** | With an account: a short link and embed code (see [Sharing and embedding](#sharing-and-embedding)). On a site without accounts: a link that contains the whole circuit, compressed into the URL fragment (`#c=…`), which never reaches a server |
 
 Browser storage is per browser and per site. Clearing site data deletes it, so use **Export all** to keep a backup. A full storage quota is reported with a message, and the save is refused rather than losing data.
 
@@ -112,21 +112,54 @@ If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **
 
 What is stored is described in [docs/privacy.md](docs/privacy.md).
 
+#### Sharing and embedding
+
+On a site with accounts, **Share** makes a short link, such as `https://your-site/s/Ab3dEf9h`, that anyone can open, plus code to embed the circuit in a web page, blog or course:
+
+```html
+<iframe src="https://your-site/e/Ab3dEf9h" title="RC filter" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy"></iframe>
+```
+
+- You need to be signed in to make a link, so every link has an owner. Guests are asked to sign in.
+- A link is a snapshot of the circuit when you made it. After more changes, make a new link.
+- Opening a short link puts the circuit on the board, and Undo brings back what was there.
+- The embed shows the circuit with **Run**, **Reset** and **Open in OpenCircuits**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
+- **Your links** in the Share dialog lists your links, and you can delete any of them. A deleted link stops working everywhere, including in pages that embed it. Deleting your account deletes your links.
+- Links made earlier with the long `#c=…` format still open.
+
 ### My components
 
 Turn any circuit into your own part and reuse it:
 
 1. Draw the circuit. Put a **Component pin** (in *Probes & wiring*) on each outside connection and give it a name, such as `in`, `out` or `vcc`. Ground inside the circuit is the same ground as outside.
 2. To make a value adjustable, write it as a name in braces, such as `{R}` or `{gain}`, and give it a test value with `.param R=1k` under *Extra SPICE directives*.
-3. Choose **Make component…** in the circuit panel (shown when nothing is selected). Pick a name, the side each pin goes on, and default values, and check the symbol preview.
+3. Choose **Make component…** in the circuit panel (shown when nothing is selected). Pick a name, default values and how the symbol looks (see *Symbol editor* below), and check the preview.
 
 The component then sits under **My components** at the top of the parts list. Place it like any other part; its values appear in the inspector.
 
 - **Editing:** the ✎ button in the parts list, or **Edit inside** on a placed copy, opens its circuit. Change it and choose **Update component…** to save a new version.
-- **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit.
+- **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit. When you update, wires follow pins that moved. Where a wire can't follow without touching another, a pair of net labels makes the connection instead.
 - **Sharing:** saved circuits, files and share links carry copies of the components they use, so they open anywhere. Someone who opens one can choose **Add to My components**.
+- **Your account:** when you're signed in, My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in.
 - Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code.
-- My components are kept in this browser for now.
+
+#### Symbol editor
+
+The Make component dialog, **Edit symbol** on a placed copy, and the SPICE import dialog all have the same controls. A change saves a new version:
+
+- **Pins:** the side each pin goes on, and their order along each side (↑ ↓). For imported models you also name the pins.
+- **Shape:** a box, or a triangle for amplifiers. On a triangle, top and bottom pins (such as supplies) sit on its slanted sides.
+- **Wider** and **Taller:** extra size, in grid steps.
+- **Label:** the text in the middle, or the component's name if left empty. **Pin names** shows or hides the names inside the body.
+
+#### Importing SPICE models
+
+**+ Import a SPICE model…** (under My components) makes a component from a manufacturer's model, such as an op-amp's `.subckt` from a `.lib` file. Paste the model or load the file. If it has several subcircuits, pick one.
+
+- Pins come from the `.subckt` line, and parameters from its `params:` section, which become the component's settings. Common names get a starting side: supplies on top and bottom, outputs on the right.
+- Comments, `+` continuation lines and helper `.model` lines are understood. Model names are made unique, so two imported models can't clash.
+- For safety, only `.subckt`, `.ends`, `.model`, `.param` and `.func` are accepted. Anything that could run outside the model, such as `.control`, `.include` or `.lib`, is refused. Up to 200 KB.
+- **Edit model** (✎ in the parts list, or on a placed copy) changes the model text and saves a new version.
 
 ### AI assistant
 
@@ -137,6 +170,7 @@ The component then sits under **My components** at the top of the parts list. Pl
 - The assistant works through tools: add parts, wire pins together, set values, choose an analysis, run the simulation and tidy the layout. Every connection is checked, so a wire can't silently join the wrong nets. A new circuit is laid out automatically; your own circuits keep their layout unless you ask it to tidy them.
 - Everything the assistant does in one reply is a single undo step. **Stop** halts it at any time.
 - With Claude, the default model is `claude-opus-5-5`. Server-side fallback is turned on for the models that support it: if Claude declines a request, the API retries it on a fallback model.
+- **Your components:** the assistant can list your components (My components, and those in the open circuit) and use them like any part. It can also prepare a circuit to become a component, with Component pins and `{name}` values. You then choose **Make component**; it can't save components itself.
 - Ollama must allow requests from the site: start it with `OLLAMA_ORIGINS` set to the site's address (for example `OLLAMA_ORIGINS=https://your-site ollama serve`).
 
 ### Examples
@@ -192,16 +226,16 @@ npx playwright install chromium
 | Path | What |
 | --- | --- |
 | `src/model/` | Circuit types, net extraction (union-find), netlist generation, SPICE number parsing, current flow along wires, fuse rule |
-| `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter), device models, and user components (`user.ts`: generated symbol and subcircuit) |
+| `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter), device models, and user components (`user.ts`: generated symbol, subcircuit and updating copies; `spiceImport.ts`: reading and checking imported SPICE models) |
 | `src/editor/` | SVG canvas, hit testing, A* wire router, current-flow animation, buzzer sound |
 | `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
 | `src/results/` | uPlot charts, cursors, Bode, CSV |
 | `src/netlist/` | CodeMirror SPICE language and autocomplete |
 | `src/ai/` | AI assistant: circuit tools and auto-layout, system prompt, Anthropic and OpenAI-compatible providers, key storage |
-| `src/io/` | File format, autosave, share links, My circuits (browser and account), sign-in state, example circuits |
+| `src/io/` | File format, autosave, share links (long `#c=` and short `/s/`), My circuits and My components (browser and account), sign-in state, example circuits |
 | `src/store/` | Zustand store with undo/redo history |
 | `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
-| `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth) and the circuits API |
+| `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth), and the circuits, components and share-link APIs |
 | `migrations/` | D1 database tables |
 
 ### How it works
@@ -222,7 +256,7 @@ Add an entry to `EXAMPLES` in `src/io/examples.ts`, built with `CircuitBuilder`:
 
 `pnpm build` writes a static site to `dist/`, which can be hosted on any static host. No server code is needed unless you want accounts, which use the Cloudflare Worker in `worker/` (see [docs/accounts.md](docs/accounts.md)).
 - The ngspice engine is a ~19 MB chunk, downloaded once and then cached. The editor is usable while it loads.
-- No special headers are required: the engine doesn't use `SharedArrayBuffer`, so cross-origin isolation isn't needed. Routes live in the URL fragment, so no rewrite rules are needed either.
+- No special headers are required: the engine doesn't use `SharedArrayBuffer`, so cross-origin isolation isn't needed. Routes live in the URL fragment, so no rewrite rules are needed either, except for short share links (`/s/…`, `/e/…`), which need accounts and the Worker anyway: Cloudflare's single-page fallback serves the app for them.
 
 ### Cloudflare
 
