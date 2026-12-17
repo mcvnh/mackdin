@@ -493,3 +493,19 @@ describe("digital parts", () => {
     expect(seg7Lit({ irated: "20m" }, ch)).toBe("bc");
   });
 });
+
+describe("a transient run that stops early", () => {
+  it("is flagged with the time it reached, not passed off as complete", async () => {
+    // dV/dt ∝ V² runs away at t ≈ 1 ms, and ngspice gives up there ("timestep too small")
+    const r = await runNetlist(["* runaway", "C1 a 0 1u", "B1 0 a I=1e-3*V(a)*V(a)", ".ic v(a)=1", ".tran 10u 5m", ".end"].join("\n"));
+    expect(r.ok).toBe(true);
+    expect(r.stoppedAt).toBeGreaterThan(0.9e-3);
+    expect(r.stoppedAt).toBeLessThan(1.1e-3);
+    expect(r.warnings[0]).toMatch(/stopped early, at 99\d µs of 5 ms/);
+  });
+
+  it("a run that reaches its stop time is not flagged", async () => {
+    const r = await runNetlist(["* rc", "V1 a 0 1", "R1 a b 1k", "C1 b 0 1u", ".tran 10u 5m", ".end"].join("\n"));
+    expect(r.stoppedAt).toBeUndefined();
+  });
+});
