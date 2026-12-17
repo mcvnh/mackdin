@@ -246,6 +246,11 @@ function PartInspector({ partId }: { partId: string }) {
           Replace fuse
         </button>
       )}
+      {(part.type === "breaker" || part.type === "rcd") && (
+        <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
+          {part.params.state === "tripped" ? "Reset" : part.params.state === "on" ? "Switch off" : "Switch on"}
+        </button>
+      )}
       {part.type === "switch" && (
         <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
           Toggle switch

@@ -220,6 +220,53 @@ const fuse: PartDef = {
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
 
+/**
+ * Series R and L that draw `P` watts at power factor `pf` from `V` RMS at `f` Hz:
+ * P = V²·R/|Z|², pf = R/|Z|, so R = V²·pf²/P and X = R·tan(acos pf).
+ */
+export function applianceRL(params: Record<string, string>): { r: number; l: number; rLive: number } {
+  const v = parseSpice(params.V ?? "") || 220;
+  const pw = parseSpice(params.P ?? "") || 100;
+  const pf = Math.min(1, Math.max(0.05, parseSpice(params.pf ?? "") || 1));
+  const f = parseSpice(params.freq ?? "") || 50;
+  const r = (v * v * pf * pf) / pw;
+  const x = r * Math.tan(Math.acos(pf));
+  // a steady (live) run has no 50 Hz: use the resistance that draws the RMS current, |Z| = V/I = V²·pf/P
+  return { r, l: x / (2 * Math.PI * f), rLive: (v * v * pf) / pw };
+}
+
+const appliance: PartDef = {
+  type: "appliance",
+  title: "Appliance (AC load)",
+  category: "Passive",
+  prefix: "R",
+  keywords: ["load", "appliance", "heater", "kettle", "fridge", "fan", "power factor", "inductive", "mains", "ac"],
+  description:
+    "A mains appliance by its rating: power, voltage and power factor. A heater, kettle or toaster is resistive (power factor 1). A motor appliance such as a fridge or a fan is inductive: its current lags the voltage, so it draws more current than its watts suggest (I = P ÷ (V × power factor)). A transient run models it as a resistance and inductance in series, so the lag shows on the plot; live simulation uses the resistance that draws the same RMS current.",
+  pins: H2,
+  box: { x: -30, y: -12, w: 60, h: 24 },
+  symbol: {
+    paths: ["M-30 0H-16 M16 0H30", "M-16 -10H16V10H-16Z", "M-8 4 C-5 -6 -3 -6 0 0 C3 6 5 6 8 -4"],
+  },
+  params: [
+    p("P", "Rated power", "1k", "W"),
+    p("V", "Rated voltage (RMS)", "220", "V"),
+    p("pf", "Power factor", "1", "", { help: "1 for heaters and lamps; about 0.7–0.85 for motors" }),
+    p("freq", "Mains frequency", "50", "Hz"),
+  ],
+  summary: (v) => {
+    const pf = parseSpice(v.pf) || 1;
+    return pf < 1 ? `${withUnit(v.P, "W")} · pf ${pf}` : withUnit(v.P, "W");
+  },
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const { r: res, l, rLive } = applianceRL(i.params);
+    if (c.analysis !== "tran" || l <= 0) return [`${r} ${n[0]} ${n[1]} ${c.analysis === "tran" ? res : rLive}`];
+    return [`${r} ${n[0]} ${r}_l ${res}`, `L${r} ${r}_l ${n[1]} ${l}`];
+  },
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+
 const motor: PartDef = {
   type: "motor",
   title: "DC motor",
@@ -522,6 +569,151 @@ const switchSym = (closed: boolean): Symbol => ({
   circles: CONTACTS,
 });
 
+/* A miniature circuit breaker: a switch that opens itself on overcurrent. */
+const BREAKER_CURVES: Record<string, number> = { B: 5, C: 10, D: 20 };
+/** Breakers carry 1.13 × their rating indefinitely and trip on a lasting current above it (IEC 60898). */
+export const BREAKER_HOLD = 1.13;
+/** Thermal time constant of the trip element: at 2 × rating it trips in about 20 s, at 3 × in about 9 s. */
+const BREAKER_TAU = 60;
+/** The current at which a breaker trips instantly (its magnetic trip). */
+export const breakerInstant = (params: Record<string, string>) => (BREAKER_CURVES[params.curve] ?? 5) * (parseSpice(params.rating ?? "") || 16);
+
+const breakerSym = (closed: boolean): Symbol => ({
+  // IEC: a switch with a cross on its fixed contact
+  paths: [LEAD_H2, closed ? "M-12 -1 L13 -3" : "M-12 -1 L11 -13", "M10 -4 L18 4 M18 -4 L10 4"],
+  circles: [CONTACTS[0]],
+});
+
+const breaker: PartDef = {
+  type: "breaker",
+  title: "Circuit breaker (MCB)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["mcb", "breaker", "protection", "overcurrent", "trip", "consumer unit", "fuse box"],
+  description:
+    "A miniature circuit breaker: a switch that opens itself when too much current flows, and can be reset. Its thermal trip lets a short surge through but trips on a lasting overload: above 1.13 × its rating, sooner the bigger the overload (about 20 s at twice the rating). Its magnetic trip opens at once on a short circuit: at 5, 10 or 20 × the rating for curves B, C and D. In live simulation it trips when the steady current is over 1.13 × its rating; a transient run models both trips over time. Double-click it to switch it off and on, or to reset it once tripped.",
+  pins: H2,
+  box: { x: -30, y: -16, w: 60, h: 22 },
+  symbol: breakerSym(true),
+  params: [
+    p("rating", "Rated current", "16", "A"),
+    select("curve", "Trip curve", "B", [
+      ["B", "B (instant at 5 × rating)"],
+      ["C", "C (instant at 10 × rating)"],
+      ["D", "D (instant at 20 × rating)"],
+    ]),
+    select("state", "State", "on", [
+      ["on", "On"],
+      ["off", "Off"],
+      ["tripped", "Tripped"],
+    ]),
+    ...contactParams,
+  ],
+  summary: (v) => (v.state === "tripped" ? "tripped" : v.state === "off" ? "off" : `${v.curve ?? "B"}${parseSpice(v.rating) || 16}`),
+  toggle: (v) => ({ state: v.state === "on" ? "off" : "on" }),
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const q = i.params;
+    const on = q.state === "on";
+    const sense = `V${r}_s`;
+    // the sense source measures the current in every analysis, so live and transient runs read the same vector
+    const lines = [`${sense} ${n[0]} ${r}_a 0`];
+    if (c.analysis !== "tran" || !on) return [...lines, `${r} ${r}_a ${n[1]} ${onOff(on, q)}`];
+    const rating = parseSpice(q.rating) || 16;
+    const ron = Math.max(parseSpice(q.ron) || 0.01, 1e-6);
+    const th = `${r}_th`;
+    const tr = `${r}_tr`;
+    c.model(`.ic v(${th})=0 v(${tr})=0`);
+    const hold2 = (BREAKER_HOLD * BREAKER_HOLD).toFixed(4);
+    return [
+      ...lines,
+      // contact: closed until the trip node rises past 0.5, then open (smoothly, for the solver)
+      `B${r} ${r}_a ${n[1]} I=V(${r}_a,${n[1]})*(${1 / ron}*0.5*(1-tanh(40*(V(${tr})-0.5)))+1e-9)`,
+      // thermal element: heats as (I/rating)², cools with time constant τ (C = τ, R = 1)
+      `C${r}_th ${th} 0 ${BREAKER_TAU}`,
+      `R${r}_th ${th} 0 1`,
+      `B${r}_th 0 ${th} I=(I(${sense})/${rating})^2`,
+      // trip latch: starts charging once the heat passes 1.13² or the current passes the magnetic trip;
+      // past 0.3 it drives itself on to 1 (the mechanism snaps open), so the opening contact can't undo it
+      `C${r}_tr ${tr} 0 1m`,
+      `R${r}_tr ${tr} 0 1G`,
+      `B${r}_tr 0 ${tr} I=(1.02-V(${tr}))*(0.5*(1+tanh(60*(max(V(${th})/${hold2}, abs(I(${sense}))/${breakerInstant(q)})-1)))+0.5*(1+tanh(40*(V(${tr})-0.3))))`,
+    ];
+  },
+  current: (s) => ({ vector: `i(v${s.toLowerCase()}_s)` }),
+};
+
+/* A residual-current device: trips when the live and neutral currents differ (current leaking to earth). */
+const rcdSym = (closed: boolean): Symbol => ({
+  paths: [
+    // live and neutral pass through the sensing core, then through the two contacts
+    "M-30 -10H8 M-30 10H8 M24 -10H30 M24 10H30",
+    closed ? "M8 -10L24 -11 M8 10L24 9" : "M8 -10L22 -20 M8 10L22 0",
+    "M16 -16V12",
+    "M-24 -20H0V20H-24Z",
+  ],
+  texts: [{ x: -12, y: 31, t: "IΔ", size: 8 }],
+});
+
+const rcd: PartDef = {
+  type: "rcd",
+  title: "Residual-current device (RCD)",
+  category: "Switches",
+  prefix: "R",
+  keywords: ["rcd", "rccb", "gfci", "elcb", "earth leakage", "ground fault", "shock", "residual current", "safety"],
+  description:
+    "Switches both live and neutral, and trips when the current going out on live does not all come back on neutral: the difference is leaking to earth, perhaps through a person. A 30 mA RCD trips within about 40 ms, long before a shock through the body can stop the heart, and works even where an overcurrent breaker never would (220 mA through a person is nothing to a 16 A breaker). Its part current is that residual current. In live simulation it trips when the steady residual current is over its rating; a transient run models its quick trip. Double-click it to switch it off and on, or to reset it.",
+  pins: [
+    { name: "L in", x: -30, y: -10 },
+    { name: "N in", x: -30, y: 10 },
+    { name: "L out", x: 30, y: -10 },
+    { name: "N out", x: 30, y: 10 },
+  ],
+  box: { x: -30, y: -22, w: 60, h: 44 },
+  symbol: rcdSym(true),
+  params: [
+    p("idn", "Rated residual current IΔn", "30m", "A"),
+    select("state", "State", "on", [
+      ["on", "On"],
+      ["off", "Off"],
+      ["tripped", "Tripped"],
+    ]),
+    ...contactParams,
+  ],
+  summary: (v) => (v.state === "tripped" ? "tripped" : v.state === "off" ? "off" : `IΔ ${withUnit(v.idn, "A")}`),
+  toggle: (v) => ({ state: v.state === "on" ? "off" : "on" }),
+  sparePins: true,
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const q = i.params;
+    const on = q.state === "on";
+    const [lIn, nIn, lOut, nOut] = n;
+    const res = `${r}_res`;
+    // sense both conductors; the residual is what goes out on live and does not come back on neutral
+    const lines = [`V${r}_l ${lIn} ${r}_l 0`, `V${r}_n ${nIn} ${r}_n 0`, `B${r}_res ${res} 0 V=I(V${r}_l)+I(V${r}_n)`];
+    if (c.analysis !== "tran" || !on) return [...lines, `${r}_cl ${r}_l ${lOut} ${onOff(on, q)}`, `${r}_cn ${r}_n ${nOut} ${onOff(on, q)}`];
+    const idn = parseSpice(q.idn) || 0.03;
+    const ron = Math.max(parseSpice(q.ron) || 0.01, 1e-6);
+    const h = `${r}_h`;
+    const tr = `${r}_tr`;
+    c.model(`.ic v(${h})=0 v(${tr})=0`);
+    const g = `(${1 / ron}*0.5*(1-tanh(40*(V(${tr})-0.5)))+1e-9)`;
+    return [
+      ...lines,
+      `B${r}_cl ${r}_l ${lOut} I=V(${r}_l,${lOut})*${g}`,
+      `B${r}_cn ${r}_n ${nOut} I=V(${r}_n,${nOut})*${g}`,
+      // the mean square residual over about 10 ms (half a mains cycle) against IΔn²
+      `C${r}_h ${h} 0 10m`,
+      `R${r}_h ${h} 0 1`,
+      `B${r}_h 0 ${h} I=(V(${res})/${idn})^2`,
+      `C${r}_tr ${tr} 0 1m`,
+      `R${r}_tr ${tr} 0 1G`,
+      `B${r}_tr 0 ${tr} I=(1.02-V(${tr}))*(0.5*(1+tanh(60*(V(${h})-1)))+0.5*(1+tanh(40*(V(${tr})-0.3))))`,
+    ];
+  },
+  current: (s) => ({ vector: `v(${s.toLowerCase()}_res)` }),
+};
+
 const sw: PartDef = {
   type: "switch",
   title: "Switch (SPST)",
@@ -772,7 +964,7 @@ const rotary: PartDef = {
  * it is switched off, then shorts the armature to brake it. In live (operating point) runs the
  * blades are taken to be parked.
  */
-const PARK_CENTRE = 0.35; // rad: the shaft rests mid-way through the cam's park zone
+export const PARK_CENTRE = 0.35; // rad: the shaft rests mid-way through the cam's park zone
 const wiperMotor: PartDef = {
   type: "wiper_motor",
   title: "Wiper motor (2-speed, self-parking)",
@@ -1863,10 +2055,13 @@ export const PARTS: PartDef[] = [
   lamp,
   fuse,
   motor,
+  appliance,
   wiperMotor,
   buzzer,
   sw,
   spdt,
+  breaker,
+  rcd,
   button(false),
   button(true),
   relay,
@@ -1936,6 +2131,8 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "button_no" || type === "button_nc") return buttonSym(type === "button_nc", params.pressed === "yes");
   if (type === "seg7") return seg7Sym(params.lit ?? "", params.color);
   if (type === "rotary") return rotarySym(rotaryPos(params), rotaryNames(params));
+  if (type === "breaker") return breakerSym(params.state === "on");
+  if (type === "rcd") return rcdSym(params.state === "on");
   if (isRelay(type)) return relaySym(params.energized === "1", type === "relay");
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
@@ -1984,6 +2181,8 @@ const DESIGNATORS: Record<string, string> = {
   relay: "K",
   relay_spst: "K",
   rotary: "S",
+  breaker: "CB",
+  rcd: "RCD",
   wiper_motor: "M",
   lamp: "LA",
   battery: "BT",
@@ -1997,6 +2196,7 @@ const DESIGNATORS: Record<string, string> = {
   thermistor: "TH",
   buzzer: "BZ",
   motor: "M",
+  appliance: "E",
   fuse: "F",
   potentiometer: "RV",
   vprobe: "P",
