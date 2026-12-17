@@ -199,4 +199,4 @@ npx wrangler deploy
 
 ## Licences
 
-OpenCircuits's own code is yours to license. It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).
+OpenCircuits is released under the [MIT License](LICENSE). It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).
