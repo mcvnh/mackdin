@@ -100,7 +100,7 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 
 ### Examples
 
-There are 18 ready-made circuits under **Examples**:
+There are 18 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan.
 - **Sensors:** night light (LDR), temperature alarm.

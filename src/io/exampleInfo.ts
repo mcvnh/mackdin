@@ -1,0 +1,226 @@
+/**
+ * Longer write-ups for the example circuits, shown in the Examples dialog next to the preview.
+ * Keyed by Example.id; the short `blurb` in examples.ts stays the one-line summary.
+ */
+
+export const EXAMPLE_GROUPS = ["Basics", "Switching and loads", "Sensors", "ICs", "Op-amps", "Logic and transistors"] as const;
+export type ExampleGroup = (typeof EXAMPLE_GROUPS)[number];
+
+export interface ExampleInfo {
+  group: ExampleGroup;
+  /** paragraphs explaining how the circuit works */
+  details: string[];
+  /** short suggestions for things to change or watch */
+  tryIt: string[];
+}
+
+export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
+  "rc-lowpass": {
+    group: "Basics",
+    details: [
+      "A resistor in series with a capacitor to ground is the simplest filter there is. At low frequencies the capacitor barely conducts, so the output follows the input; at high frequencies it shorts the signal to ground.",
+      "The corner frequency is fc = 1/(2πRC). With 1 kΩ and 1 µF that is about 159 Hz, so the 1 kHz input comes out roughly six times smaller and lagging behind the input.",
+    ],
+    tryIt: [
+      "Switch to AC to see the Bode plot: −3 dB at 159 Hz, then −20 dB per decade.",
+      "Open Sweep a value and sweep R1 to watch the corner frequency move.",
+      "Swap R1 and C1 to turn it into a high-pass filter.",
+    ],
+  },
+  "rlc-bandpass": {
+    group: "Basics",
+    details: [
+      "A series inductor and capacitor cancel each other's reactance at one frequency, f₀ = 1/(2π√LC). There the current is limited only by the resistor, so the voltage across it peaks.",
+      "Above and below f₀ either the inductor or the capacitor dominates and the output falls away, so the circuit passes a band around about 1.59 kHz.",
+    ],
+    tryIt: [
+      "Lower the resistance to make the peak sharper (a higher Q).",
+      "Change C and check that f₀ moves as 1/√C.",
+      "Read the exact peak with the plot cursors.",
+    ],
+  },
+  rectifier: {
+    group: "Basics",
+    details: [
+      "A diode only conducts while the input is higher than the output, so it tops up the capacitor once per cycle at the positive peak of the 50 Hz sine.",
+      "Between peaks the load drains the capacitor and the output sags: this is the ripple. The output also sits about 0.7 V below the input peak, the diode's forward drop.",
+    ],
+    tryIt: [
+      "Make the capacitor larger and watch the ripple shrink.",
+      "Plot the diode current (I(D1)) to see the short, tall charging pulses.",
+      "Reduce the load resistance to draw more current and increase the ripple.",
+    ],
+  },
+  "led-switch": {
+    group: "Switching and loads",
+    details: [
+      "An LED needs a series resistor: without one the current is limited only by the supply and the LED burns out. The resistor sets the current to roughly (V − Vf)/R.",
+      "With Live on, the switch is operated by double-clicking it, and the LED glows in proportion to its current.",
+    ],
+    tryIt: [
+      "Double-click the switch to turn the LED on and off.",
+      "Lower the resistor until the LED is flagged as over its maximum current.",
+      "Change the LED colour: each colour has a different forward voltage.",
+    ],
+  },
+  "lamps-fuse": {
+    group: "Switching and loads",
+    details: [
+      "Each 12 V, 5 W lamp draws about 0.42 A, so two of them take 0.83 A, inside the 1 A fuse's rating.",
+      "Closing the switch adds a third lamp in parallel. The total rises to about 1.25 A and the fuse blows, cutting power to all of them, just like an overloaded circuit in a house or a car.",
+    ],
+    tryIt: [
+      "Double-click the switch to add the third lamp and blow the fuse.",
+      "Double-click the fuse to replace it, or give it a higher rating.",
+      "Turn on current flow in the Simulation panel to see where the current goes.",
+    ],
+  },
+  "button-relay": {
+    group: "Switching and loads",
+    details: [
+      "A relay lets a small control circuit switch a separate, bigger one. Pressing the button puts 5 V across the relay coil, which pulls the contact over.",
+      "The changeover contact moves the 12 V lamp feed from the normally closed (NC) side to the normally open (NO) side, so one lamp goes out and the other lights.",
+    ],
+    tryIt: [
+      "Press and hold the button to energise the coil.",
+      "Raise the relay's pull-in voltage above 5 V and see that it no longer switches.",
+    ],
+  },
+  "dc-motor": {
+    group: "Switching and loads",
+    details: [
+      "A DC motor behaves like a resistor until it spins up. At standstill there is no back-EMF, so the start-up current is limited only by the winding resistance: about 6 A here.",
+      "As the motor speeds up it generates a back-EMF that opposes the supply, and the current settles at the 0.1 A needed to overcome friction.",
+    ],
+    tryIt: [
+      "Run the transient analysis to see the start-up surge and speed curve.",
+      "Add a load torque in the Inspector and watch the speed drop and the current rise.",
+    ],
+  },
+  "relay-fan": {
+    group: "Switching and loads",
+    details: [
+      "This is how a car switches its radiator fan. The dashboard switch only carries the relay coil's 0.14 A, so its wiring can be thin, while the relay contact switches the motor's 4 A straight from the fused battery feed.",
+      "The diode across the coil clamps the voltage spike when the coil switches off. Without it, the collapsing magnetic field could damage the switch.",
+    ],
+    tryIt: [
+      "Double-click S1 to start the fan (about 3,500 rpm).",
+      "Switch to Transient with S1 closed to see the motor's start-up surge.",
+      "Remove D1 and look at the coil voltage at switch-off.",
+    ],
+  },
+  "night-light": {
+    group: "Sensors",
+    details: [
+      "A light-dependent resistor (LDR) has a high resistance in the dark and a low one in bright light. With the 47 kΩ resistor it forms a voltage divider that drives the transistor's base.",
+      "In the dark the divider's voltage rises, the transistor turns on and the LED lights. In daylight the base voltage drops below about 0.6 V and the LED goes out.",
+    ],
+    tryIt: [
+      "Select the LDR and drag its light slider down until the LED turns on.",
+      "Change the 47 kΩ resistor to set how dark it must get.",
+    ],
+  },
+  "temp-alarm": {
+    group: "Sensors",
+    details: [
+      "An NTC thermistor's resistance falls as it warms up, so the voltage of its divider changes with temperature. An LM393 comparator compares that voltage with a fixed reference.",
+      "When the thermistor passes about 40 °C, the comparator's open-collector output pulls low and switches on the buzzer.",
+    ],
+    tryIt: [
+      "Drag the thermistor's temperature above 40 °C to sound the alarm.",
+      "Turn on the buzzer's Sound to hear it.",
+      "Change the reference divider to move the trip point.",
+    ],
+  },
+  "555-blinker": {
+    group: "ICs",
+    details: [
+      "In astable mode the 555 charges the timing capacitor through R1 and R2 and discharges it through R2 alone, switching whenever the capacitor crosses 1/3 and 2/3 of the supply.",
+      "Its output is a square wave at f ≈ 1.44/((R1 + 2·R2)·C), about 2 Hz here, which blinks the LED.",
+    ],
+    tryIt: [
+      "Plot the capacitor voltage to see it ramp between 1/3 and 2/3 of the supply.",
+      "Halve the capacitor to double the blink rate.",
+      "Raise R1: the LED stays on longer, since R1 only affects the charging time.",
+    ],
+  },
+  regulators: {
+    group: "ICs",
+    details: [
+      "A linear regulator holds its output steady while its input changes, burning the difference as heat. The 7805 gives a fixed 5 V.",
+      "The LM317 is adjustable: it keeps 1.25 V between its output and adjust pins, so the divider sets Vout = 1.25 V × (1 + 390/240) ≈ 3.3 V.",
+      "The battery sags under the load, but both outputs hold steady as long as the input stays a couple of volts above them.",
+    ],
+    tryIt: [
+      "Lower the battery voltage until the regulators drop out.",
+      "Change the LM317's 390 Ω resistor to set another output voltage.",
+    ],
+  },
+  "slew-rate": {
+    group: "Op-amps",
+    details: [
+      "An op-amp's output can only change so fast: its slew rate. The same ±5 V square wave drives two voltage followers built with different op-amps.",
+      "The TL072 slews at about 13 V/µs and follows almost instantly. The older LM741 manages about 0.5 V/µs, so it takes some 20 µs to swing 10 V.",
+    ],
+    tryIt: [
+      "Zoom into an edge and measure the ramp with the two cursors.",
+      "Raise the input frequency until the LM741's output turns into a triangle wave.",
+    ],
+  },
+  "rgb-mix": {
+    group: "Logic and transistors",
+    details: [
+      "An RGB LED holds red, green and blue LEDs in one package with a common cathode. Each colour has its own potentiometer and resistor setting its current.",
+      "The canvas mixes the three currents into the colour you would see, so you can dial in any colour.",
+    ],
+    tryIt: [
+      "Turn on Live and drag the three wiper sliders.",
+      "Set all three to the same current for white.",
+    ],
+  },
+  schmitt: {
+    group: "Logic and transistors",
+    details: [
+      "A slow 100 Hz sine with 3 kHz noise on top feeds two inverters. A plain gate switches at one threshold, so the noise makes it switch back and forth at every crossing.",
+      "A Schmitt trigger has two thresholds: it switches high at about 3 V and low at about 2 V. This hysteresis ignores noise smaller than the gap and gives one clean edge each way.",
+    ],
+    tryIt: [
+      "Compare the two outputs on the Stack view.",
+      "Raise Vnoise's amplitude above the 1 V hysteresis gap and the Schmitt trigger chatters too.",
+    ],
+  },
+  "opamp-inverting": {
+    group: "Op-amps",
+    details: [
+      "Negative feedback through Rf holds the op-amp's inverting input at 0 V (a virtual ground). The input current Vin/Rin must all flow through Rf, which sets the output.",
+      "The gain is −Rf/Rin = −10, so the 0.2 V input becomes a 2 V output, inverted.",
+    ],
+    tryIt: [
+      "Change Rf to set another gain.",
+      "Raise the input amplitude until the output clips at the supply rails.",
+    ],
+  },
+  "bjt-amp": {
+    group: "Logic and transistors",
+    details: [
+      "A voltage divider biases the 2N3904 so it sits halfway between off and saturated. A small change in base voltage then makes a large change in collector current, and so in collector voltage.",
+      "The emitter resistor stabilises the bias, and its bypass capacitor removes it from the signal path so the gain stays high. The 10 mV input comes out about 100 times larger and inverted.",
+    ],
+    tryIt: [
+      "Remove the emitter bypass capacitor: the gain drops but becomes more predictable.",
+      "Raise the input until the output starts to distort.",
+      "Run an AC analysis to see the amplifier's bandwidth.",
+    ],
+  },
+  "cmos-inverter": {
+    group: "Logic and transistors",
+    details: [
+      "A CMOS inverter stacks a P-channel MOSFET above an N-channel one. With a low input the P-channel conducts and pulls the output high; with a high input the N-channel pulls it low.",
+      "Sweeping the input from 0 to 5 V traces the transfer curve, which switches sharply near VDD/2.",
+    ],
+    tryIt: [
+      "Plot the supply current: it only flows near the switching point.",
+      "Change the transistor models to move the threshold.",
+    ],
+  },
+};

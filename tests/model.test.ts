@@ -4,6 +4,7 @@ import { extractNets } from "../src/model/nets";
 import { generateNetlist } from "../src/model/netlist";
 import { routeWire, partBox } from "../src/editor/router";
 import { EXAMPLES, CircuitBuilder } from "../src/io/examples";
+import { EXAMPLE_GROUPS, EXAMPLE_INFO } from "../src/io/exampleInfo";
 import { PARTS, defaultParams } from "../src/parts/library";
 import { onSegment, type Circuit } from "../src/model/types";
 
@@ -128,5 +129,18 @@ describe("result units", () => {
     expect(unitOf(vec("v(rm1_w)", "voltage"))).toBe("rad/s");
     expect(unitOf(vec("v(n001)", "voltage"))).toBe("V");
     expect(unitOf(vec("i(@rm1[i])", "current"))).toBe("A");
+  });
+});
+
+describe("example write-ups", () => {
+  it("every example has a group, a description and things to try, and no write-up is orphaned", () => {
+    for (const e of EXAMPLES) {
+      const info = EXAMPLE_INFO[e.id];
+      expect(info, e.id).toBeDefined();
+      expect(EXAMPLE_GROUPS).toContain(info.group);
+      expect(info.details.length, e.id).toBeGreaterThan(0);
+      expect(info.tryIt.length, e.id).toBeGreaterThan(0);
+    }
+    expect(Object.keys(EXAMPLE_INFO).sort()).toEqual(EXAMPLES.map((e) => e.id).sort());
   });
 });

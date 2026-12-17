@@ -649,7 +649,7 @@ function glowOf(p: PartInstance, i: number | undefined, ch?: number[]): { color:
   return undefined;
 }
 
-const PartView = memo(function PartView({
+export const PartView = memo(function PartView({
   part,
   selected,
   glow,

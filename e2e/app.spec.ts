@@ -16,6 +16,15 @@ async function place(page: Page, partTitle: string, x: number, y: number) {
   await page.keyboard.press("Escape");
 }
 
+/** In the open Examples dialog, pick an example by its exact title and open it. */
+async function chooseExample(page: Page, title: string) {
+  const dlg = page.getByRole("dialog", { name: "Example circuits" });
+  await dlg.getByRole("option").filter({ has: page.locator("b").getByText(title, { exact: true }) }).click();
+  await expect(dlg.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await dlg.getByRole("button", { name: "Open example" }).click();
+  await expect(dlg).toHaveCount(0);
+}
+
 /** Answer yes to the app's own confirm dialogs ("Start new", "Open", "Delete") whenever one shows. */
 const confirming = new WeakSet<Page>();
 async function acceptConfirms(page: Page) {
@@ -145,7 +154,7 @@ test("build an RC low-pass from scratch, simulate it and export CSV", async ({ p
 
 test("AC example shows a Bode plot and cursors read values", async ({ page }) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Series RLC resonance").click();
+  await chooseExample(page, "Series RLC resonance");
   await expect(page.getByRole("tablist", { name: "Analysis type" }).getByRole("tab", { name: "AC" })).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(status(page)).toHaveText("Done");
@@ -168,7 +177,7 @@ test("AC example shows a Bode plot and cursors read values", async ({ page }) =>
 
 test("live mode: lamps glow, and closing the switch blows the fuse until it is replaced", async ({ page }) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  await chooseExample(page, "Lamps and a fuse");
   await expect(status(page)).toHaveText("Done");
   const lamps = page.locator('g.part[data-part="lamp"] .led-glow');
   await expect(lamps).toHaveCount(2);
@@ -189,7 +198,7 @@ test("live mode: lamps glow, and closing the switch blows the fuse until it is r
 
 test("share link restores the circuit in a new tab", async ({ page, context }) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Common-emitter amplifier").click();
+  await chooseExample(page, "Common-emitter amplifier");
   await expect(page.locator(".title-box .title-text")).toHaveText("Common-emitter amplifier");
   const parts = await summary(page).textContent();
 
@@ -219,7 +228,7 @@ test("theme button cycles system, light and dark and remembers the choice", asyn
 
 test("current-flow dots animate on wires and reverse between electron and conventional", async ({ page }) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  await chooseExample(page, "Lamps and a fuse");
   const picker = page.getByRole("radiogroup", { name: "Current flow animation" });
   await expect(picker.getByRole("radio", { name: "Electrons" })).toHaveAttribute("aria-checked", "true");
   const flow = page.locator("canvas.flow-canvas");
@@ -254,7 +263,7 @@ test("New clears current-flow dots and voltage labels from the previous circuit"
   await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "electron"));
   await page.reload();
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Lamps and a fuse").click();
+  await chooseExample(page, "Lamps and a fuse");
   const flow = page.locator("canvas.flow-canvas");
   await expect(flow).toHaveAttribute("data-flow", /\d/);
   await expect(page.locator(".v-badge")).not.toHaveCount(0);
@@ -344,7 +353,7 @@ test("turning Live off removes the current-flow dots (relay and motor circuit)",
 
 test("relay-controlled cooling fan: the switch starts the fan through the relay", async ({ page }) => {
   await page.getByRole("button", { name: "Examples" }).click();
-  await page.getByRole("dialog", { name: "Example circuits" }).getByText("Relay-controlled cooling fan").click();
+  await chooseExample(page, "Relay-controlled cooling fan");
   await expect(status(page)).toHaveText("Done");
   const motor = page.locator('g.part[data-part="motor"]');
   await expect(motor.locator(".part-value")).toHaveText("0 rpm");
@@ -368,7 +377,7 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
   const dot = page.locator(".title-box").getByRole("img", { name: "unsaved changes" });
   const loadExample = async (title: string) => {
     await page.getByRole("button", { name: "Examples" }).click();
-    await page.getByRole("dialog", { name: "Example circuits" }).getByText(title, { exact: true }).click();
+    await chooseExample(page, title);
   };
 
   // nothing saved yet
@@ -552,4 +561,31 @@ test("the parts search clears once a found part is placed", async ({ page }) => 
   await search.fill("zener");
   await place(page, "Zener diode", 200, 200);
   await expect(search).toHaveValue("");
+});
+
+test("examples: search, preview and open with the keyboard", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  const dlg = page.getByRole("dialog", { name: "Example circuits" });
+  const options = dlg.getByRole("option");
+  await expect(options).toHaveCount(18);
+  // every example has a preview and a write-up
+  await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
+  await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();
+
+  // search reaches part names and descriptions, not only titles
+  await dlg.getByRole("searchbox", { name: "Search examples" }).fill("thermistor");
+  await expect(options).toHaveCount(1);
+  await expect(dlg.getByRole("heading", { name: "Temperature alarm" })).toBeVisible();
+  await dlg.getByRole("searchbox", { name: "Search examples" }).fill("zzz-no-such-circuit");
+  await expect(options).toHaveCount(0);
+  await expect(dlg.getByText(/No example matches/)).toBeVisible();
+
+  await dlg.getByRole("searchbox", { name: "Search examples" }).fill("relay");
+  await expect(options).toHaveCount(2);
+  await page.keyboard.press("ArrowDown");
+  const picked = (await dlg.locator('[aria-selected="true"] b').textContent())!;
+  await expect(dlg.getByRole("heading", { name: picked, exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator(".title-box")).toContainText(picked);
 });

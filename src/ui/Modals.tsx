@@ -1,21 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
-import { SHORTCUTS, fitView } from "./shortcuts";
+import { SHORTCUTS } from "./shortcuts";
 import { getDef, searchParts, defaultParams, PART_MAP } from "../parts/library";
 import { PartIcon } from "../editor/PartSymbol";
-import { EXAMPLES } from "../io/examples";
 import { generateNetlist } from "../model/netlist";
 import { CircuitBuilder } from "../io/examples";
-import { runMain } from "../sim/runner";
 import { LibraryModal } from "./LibraryModal";
+import { ExamplesModal } from "./ExamplesModal";
 
-export function Modal({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
+export function Modal({ title, children, wide, className }: { title: string; children: ReactNode; wide?: boolean; className?: string }) {
   const set = useStore((s) => s.set);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), []);
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
-      <div className={`modal${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+      <div className={`modal${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <header>
           <h2>{title}</h2>
           <button className="icon-btn" aria-label="Close" onClick={() => set({ modal: null })}>
@@ -133,35 +132,6 @@ function PartModal({ type }: { type: string }) {
           </button>
         </div>
       </div>
-    </Modal>
-  );
-}
-
-function ExamplesModal() {
-  const load = useStore((s) => s.loadCircuit);
-  const set = useStore((s) => s.set);
-  return (
-    <Modal title="Example circuits" wide>
-      <ul className="examples">
-        {EXAMPLES.map((ex) => (
-          <li key={ex.id}>
-            <button
-              className="example"
-              onClick={() => {
-                load(ex.build(), { keepHistory: true });
-                set({ modal: null, traces: {} });
-                requestAnimationFrame(() => {
-                  fitView();
-                  runMain();
-                });
-              }}
-            >
-              <b>{ex.title}</b>
-              <span>{ex.blurb}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
     </Modal>
   );
 }
