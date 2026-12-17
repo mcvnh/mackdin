@@ -4,6 +4,8 @@ import { runMain } from "../sim/runner";
 import { circuitBounds } from "../editor/hit";
 import { download } from "../results/data";
 import { serialize } from "../io/persist";
+import { installClipboard, keyClipboard } from "./clipboard";
+import { confirmOpen } from "./ConfirmDialog";
 
 export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Editing", keys: "/  or  Ctrl K", what: "Search parts and place one" },
@@ -64,7 +66,7 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]")) return;
+      if (t?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]") || confirmOpen()) return;
       const st = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key;
@@ -73,9 +75,7 @@ export function useShortcuts() {
       if (mod && k === "Enter") return e.preventDefault(), void runMain();
       if (mod && k.toLowerCase() === "z") return e.preventDefault(), e.shiftKey ? st.redo() : st.undo();
       if (mod && k.toLowerCase() === "y") return e.preventDefault(), st.redo();
-      if (mod && k.toLowerCase() === "c") return st.copy();
-      if (mod && k.toLowerCase() === "x") return st.cut();
-      if (mod && k.toLowerCase() === "v") return st.paste();
+      if (mod && !e.shiftKey && ["c", "x", "v"].includes(k.toLowerCase())) return keyClipboard(k.toLowerCase() as "c");
       if (mod && k.toLowerCase() === "d") return e.preventDefault(), st.duplicate();
       if (mod && k.toLowerCase() === "a") return e.preventDefault(), st.select(st.circuit.parts.map((p) => p.id), st.circuit.wires.map((w) => w.id));
       if (mod && k.toLowerCase() === "k") return e.preventDefault(), st.set({ modal: { kind: "search" } });
@@ -107,6 +107,10 @@ export function useShortcuts() {
       if (QUICK[k]) return place(QUICK[k]);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const uninstall = installClipboard();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      uninstall();
+    };
   }, []);
 }

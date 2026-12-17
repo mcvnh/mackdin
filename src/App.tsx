@@ -6,6 +6,7 @@ import { Inspector } from "./ui/Inspector";
 import { AnalysisPanel } from "./ui/AnalysisPanel";
 import { BottomPanel } from "./results/Results";
 import { Modals } from "./ui/Modals";
+import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { useShortcuts, fitView } from "./ui/shortcuts";
 import { useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
@@ -118,6 +119,7 @@ export function App() {
       {drawer && <div className="drawer-backdrop mobile-only" onClick={() => set({ drawer: null })} aria-hidden />}
       <BottomPanel />
       <Modals />
+      <ConfirmDialog />
       {toast && (
         <div className="toast" role="status">
           {toast}

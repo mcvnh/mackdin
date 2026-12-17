@@ -1,4 +1,5 @@
 import { useStore } from "../store/store";
+import { askConfirm } from "./ConfirmDialog";
 import { shareUrl } from "../io/persist";
 import { useUnsaved } from "./LibraryModal";
 import { fitView } from "./shortcuts";
@@ -70,7 +71,13 @@ export function Header() {
           </button>
         </div>
         <div className="group">
-          <button className="tbtn labeled" onClick={() => confirm("Start a new, empty circuit? (You can undo.)") && st.loadCircuit(emptyCircuit(), { keepHistory: true })}>
+          <button className="tbtn labeled" onClick={async () => {
+            if (st.circuit.parts.length || st.circuit.wires.length) {
+              const yes = await askConfirm({ title: "Start a new circuit?", message: `This clears “${st.circuit.title}” from the board. You can undo it.`, ok: "Start new" });
+              if (!yes) return;
+            }
+            useStore.getState().loadCircuit(emptyCircuit(), { keepHistory: true });
+          }}>
             <Icon name="new" />
             <span className="tlabel">New</span>
           </button>

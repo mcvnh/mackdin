@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES, searchParts } from "../parts/library";
 import type { PartDef } from "../parts/types";
 import { PartIcon } from "../editor/PartSymbol";
@@ -9,6 +9,13 @@ export function PartsPanel() {
   const results = useMemo(() => searchParts(q), [q]);
   const tool = useStore((s) => s.tool);
   const set = useStore((s) => s.set);
+  // once a part from the search results lands on the board, clear the search for the next one
+  const count = useStore((s) => s.circuit.parts.length);
+  const prevCount = useRef(count);
+  useEffect(() => {
+    if (count > prevCount.current && q && useStore.getState().tool.kind === "place") setQ("");
+    prevCount.current = count;
+  }, [count]); // eslint-disable-line react-hooks/exhaustive-deps
   const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false }, selParts: [], selWires: [], drawer: null });
 
   const item = (d: PartDef) => (

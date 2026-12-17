@@ -16,6 +16,17 @@ async function place(page: Page, partTitle: string, x: number, y: number) {
   await page.keyboard.press("Escape");
 }
 
+/** Answer yes to the app's own confirm dialogs ("Start new", "Open", "Delete") whenever one shows. */
+const confirming = new WeakSet<Page>();
+async function acceptConfirms(page: Page) {
+  if (confirming.has(page)) return;
+  confirming.add(page);
+  const box = page.getByRole("alertdialog");
+  await page.addLocatorHandler(box, async () => {
+    await box.getByRole("button").last().click();
+  });
+}
+
 /** Page coordinates of each unconnected pin of the parts of a type, in placement order. */
 async function openPins(page: Page, type: string) {
   const parts = page.locator(`g.part[data-part="${type}"]`);
@@ -73,7 +84,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("build an RC low-pass from scratch, simulate it and export CSV", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
+  await acceptConfirms(page);
   await page.getByRole("button", { name: "New" }).click();
   await expect(summary(page)).toHaveText(/^0 parts · 0 wires/);
 
@@ -250,7 +261,7 @@ test("New clears current-flow dots and voltage labels from the previous circuit"
   // wire labels read like "12V", with no space
   await expect(page.locator(".v-badge text").first()).toHaveText(/^-?[\d.]+[a-zµ]?V$/);
 
-  page.on("dialog", (d) => d.accept());
+  await acceptConfirms(page);
   await page.getByRole("button", { name: "New" }).click();
   await expect(summary(page)).toHaveText(/^0 parts · 0 wires/);
   await page.waitForTimeout(1500); // let any in-flight simulation land
@@ -259,7 +270,7 @@ test("New clears current-flow dots and voltage labels from the previous circuit"
 });
 
 test("search with / and Enter, then place the part (battery)", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
+  await acceptConfirms(page);
   await page.getByRole("button", { name: "New" }).click();
   const canvas = page.getByTestId("canvas");
   const box = (await canvas.boundingBox())!;
@@ -280,7 +291,7 @@ test("search with / and Enter, then place the part (battery)", async ({ page }) 
 });
 
 test("every library part can be previewed and placed without crashing", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
+  await acceptConfirms(page);
   await page.getByRole("button", { name: "New" }).click();
   const canvas = page.getByTestId("canvas");
   const box = (await canvas.boundingBox())!;
@@ -301,7 +312,7 @@ test("every library part can be previewed and placed without crashing", async ({
 });
 
 test("turning Live off removes the current-flow dots (relay and motor circuit)", async ({ page }) => {
-  page.on("dialog", (d) => d.accept()); // "open it? unsaved changes are kept in undo history"
+  await acceptConfirms(page); // "open it? unsaved changes are kept in undo history"
   await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "conventional"));
   await page.reload();
   await page.getByRole("button", { name: "Open" }).click();
@@ -349,7 +360,7 @@ test("relay-controlled cooling fan: the switch starts the fan through the relay"
 });
 
 test("My circuits: save, list, reopen after reload, rename, export all, delete and import (browser storage only)", async ({ page }) => {
-  page.on("dialog", (d) => d.accept());
+  await acceptConfirms(page);
   const requests: string[] = [];
   page.on("request", (r) => requests.push(r.url()));
   const lib = page.getByRole("dialog", { name: "My circuits" });
@@ -447,7 +458,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
   test("parts and properties open as drawers, a tap places a part, and the page doesn't scroll sideways", async ({ page }) => {
-    page.on("dialog", (d) => d.accept());
+    await acceptConfirms(page);
     await page.getByRole("button", { name: "New" }).click();
     const canvas = page.getByTestId("canvas");
     const parts = page.getByRole("complementary", { name: "Parts" });
@@ -479,4 +490,66 @@ test.describe("on a phone", () => {
     await side.getByRole("button", { name: "Close panel" }).click();
     await expect(side).not.toBeInViewport();
   });
+});
+
+test("New asks in an in-app dialog; Cancel and Escape keep the circuit", async ({ page }) => {
+  const before = await summary(page).textContent();
+  expect(before).not.toMatch(/^0 parts/);
+  const dlg = page.getByRole("alertdialog", { name: "Start a new circuit?" });
+  await page.getByRole("button", { name: "New" }).click();
+  await expect(dlg).toBeVisible();
+  await expect(dlg.getByRole("button", { name: "Start new" })).toBeFocused();
+  await dlg.getByRole("button", { name: "Cancel" }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(summary(page)).toHaveText(before!);
+  await page.getByRole("button", { name: "New" }).click();
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(summary(page)).toHaveText(before!);
+  await page.getByRole("button", { name: "New" }).click();
+  await page.keyboard.press("Enter");
+  await expect(summary(page)).toHaveText(/^0 parts · 0 wires/);
+  // an empty board needs no confirmation
+  await page.getByRole("button", { name: "New" }).click();
+  await expect(dlg).toHaveCount(0);
+});
+
+test("copy and paste go through the system clipboard, between tabs", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await acceptConfirms(page);
+  await page.getByRole("button", { name: "New" }).click();
+  await place(page, "Resistor", 200, 200);
+  await place(page, "Capacitor", 320, 200);
+  await page.getByTestId("canvas").click({ position: { x: 40, y: 40 } });
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toMatch(/^opencircuits-clipboard:/);
+  expect(JSON.parse(text.replace(/^[^:]+:/, "")).parts).toHaveLength(2);
+
+  // paste in a second tab
+  const other = await context.newPage();
+  await other.goto("/");
+  await acceptConfirms(other);
+  await other.getByRole("button", { name: "New" }).click();
+  await expect(summary(other)).toHaveText(/^0 parts/);
+  await other.getByTestId("canvas").click({ position: { x: 40, y: 40 } });
+  await other.keyboard.press("ControlOrMeta+v");
+  await expect(other.locator("g.part")).toHaveCount(2);
+  await expect(other.locator('g.part[data-part="resistor"]')).toHaveCount(1);
+
+  // plain text on the clipboard pastes nothing
+  await other.evaluate(() => navigator.clipboard.writeText("hello"));
+  await other.keyboard.press("ControlOrMeta+v");
+  await other.waitForTimeout(300);
+  await expect(other.locator("g.part")).toHaveCount(2);
+});
+
+test("the parts search clears once a found part is placed", async ({ page }) => {
+  await acceptConfirms(page);
+  await page.getByRole("button", { name: "New" }).click();
+  const search = page.getByRole("complementary", { name: "Parts" }).getByRole("searchbox");
+  await search.fill("zener");
+  await place(page, "Zener diode", 200, 200);
+  await expect(search).toHaveValue("");
 });

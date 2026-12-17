@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { askConfirm } from "./ConfirmDialog";
 import { useStore } from "../store/store";
 import {
   deleteSaved,
@@ -59,10 +60,16 @@ export function LibraryModal() {
     refresh();
   };
 
-  const open = (id: string) => {
+  const open = async (id: string) => {
     const e = getSaved(id);
     if (!e) return refresh();
-    if (unsaved && st.doc?.id !== id && st.circuit.parts.length && !confirm(`Open “${e.title}”? Unsaved changes to “${st.circuit.title}” are kept in undo history only.`)) return;
+    if (
+      unsaved &&
+      st.doc?.id !== id &&
+      st.circuit.parts.length &&
+      !(await askConfirm({ title: `Open “${e.title}”?`, message: `Unsaved changes to “${st.circuit.title}” are kept in undo history only.`, ok: "Open" }))
+    )
+      return;
     st.loadCircuit(e.circuit, { keepHistory: true, docId: e.id });
     st.set({ modal: null, traces: {} });
     requestAnimationFrame(() => {
@@ -151,8 +158,8 @@ export function LibraryModal() {
             className="icon-btn danger"
             title="Delete"
             aria-label={`Delete ${e.title}`}
-            onClick={() => {
-              if (!confirm(`Delete “${e.title}” from My circuits? This can't be undone (export first to keep a copy).`)) return;
+            onClick={async () => {
+              if (!(await askConfirm({ title: `Delete “${e.title}”?`, message: "It will be removed from My circuits. This can't be undone (export it first to keep a copy).", ok: "Delete", danger: true }))) return;
               guard(() => deleteSaved(e.id));
               if (current) st.set({ doc: null });
             }}

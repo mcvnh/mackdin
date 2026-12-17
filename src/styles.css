@@ -1781,3 +1781,26 @@ a.tbtn {
   border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
 }
 
+/* ---------- confirm dialog ---------- */
+.confirm-backdrop {
+  z-index: 70;
+}
+.modal.confirm {
+  width: min(400px, 92vw);
+  padding: 18px 20px 16px;
+  gap: 8px;
+}
+.modal.confirm h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.modal.confirm p {
+  margin: 0 0 8px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

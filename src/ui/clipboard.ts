@@ -1,0 +1,101 @@
+/**
+ * Copy, cut and paste through the system clipboard, so parts can move between tabs and windows.
+ * The payload is JSON with a prefix (it reads as text anywhere else). Ctrl C / X / V still work
+ * when the browser fires no clipboard events: the keys update the in-app clipboard directly.
+ */
+import { useStore } from "../store/store";
+import { PART_MAP } from "../parts/library";
+import type { PartInstance, Wire } from "../model/types";
+
+export const CLIP_PREFIX = "opencircuits-clipboard:";
+
+type Clip = { parts: PartInstance[]; wires: Wire[] };
+
+let lastWritten = "";
+let keyCopyAt = -1e9;
+let pendingPaste: ReturnType<typeof setTimeout> | null = null;
+
+const editable = (t: EventTarget | null) => !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
+const hasSelection = () => {
+  const s = useStore.getState();
+  return s.selParts.length + s.selWires.length > 0;
+};
+
+export const encodeClip = (c: Clip) => CLIP_PREFIX + JSON.stringify({ v: 1, parts: c.parts, wires: c.wires });
+
+/** The parts and wires in clipboard text, or null when it isn't ours (unknown part types are dropped). */
+export function decodeClip(text: string): Clip | null {
+  if (!text.startsWith(CLIP_PREFIX)) return null;
+  try {
+    const d = JSON.parse(text.slice(CLIP_PREFIX.length));
+    if (!Array.isArray(d.parts) || !Array.isArray(d.wires)) return null;
+    const parts = (d.parts as PartInstance[]).filter((p) => p && typeof p.type === "string" && PART_MAP[p.type] && Number.isFinite(p.x) && Number.isFinite(p.y));
+    const wires = (d.wires as Wire[]).filter((w) => Array.isArray(w?.points) && w.points.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)));
+    return parts.length || wires.length ? { parts: parts.map((p) => ({ ...p, params: { ...p.params } })), wires } : null;
+  } catch {
+    return null;
+  }
+}
+
+function write(e: ClipboardEvent) {
+  const clip = useStore.getState().clipboard;
+  if (!clip || !e.clipboardData) return;
+  lastWritten = encodeClip(clip);
+  e.clipboardData.setData("text/plain", lastWritten);
+  e.preventDefault();
+}
+
+/** Called from the key handler for Ctrl C / X / V. */
+export function keyClipboard(k: "c" | "x" | "v") {
+  const st = useStore.getState();
+  if (k === "c") st.copy();
+  if (k === "x") st.cut();
+  if (k !== "v") return void (keyCopyAt = performance.now());
+  // the paste event (if the browser sends one) comes right after and takes over
+  if (pendingPaste) clearTimeout(pendingPaste);
+  pendingPaste = setTimeout(() => {
+    pendingPaste = null;
+    useStore.getState().paste();
+  }, 0);
+}
+
+export function installClipboard() {
+  const recentKey = () => performance.now() - keyCopyAt < 200;
+  const onCopy = (e: ClipboardEvent) => {
+    if (editable(e.target) || document.getSelection()?.toString()) return;
+    if (hasSelection()) useStore.getState().copy();
+    else if (!recentKey()) return;
+    write(e);
+  };
+  const onCut = (e: ClipboardEvent) => {
+    if (editable(e.target) || document.getSelection()?.toString()) return;
+    if (hasSelection()) useStore.getState().cut();
+    else if (!recentKey()) return;
+    write(e);
+  };
+  const onPaste = (e: ClipboardEvent) => {
+    if (editable(e.target)) return;
+    if (pendingPaste) clearTimeout(pendingPaste);
+    pendingPaste = null;
+    const text = e.clipboardData?.getData("text/plain") ?? "";
+    const st = useStore.getState();
+    // our own last copy: keep the in-app clipboard so repeated pastes cascade
+    const clip = text && text !== lastWritten ? decodeClip(text) : null;
+    if (clip) {
+      lastWritten = text;
+      st.set({ clipboard: clip });
+    }
+    // someone else's text (a copied sentence): leave it alone rather than paste old parts
+    if (!clip && text && text !== lastWritten) return;
+    e.preventDefault();
+    st.paste();
+  };
+  document.addEventListener("copy", onCopy);
+  document.addEventListener("cut", onCut);
+  document.addEventListener("paste", onPaste);
+  return () => {
+    document.removeEventListener("copy", onCopy);
+    document.removeEventListener("cut", onCut);
+    document.removeEventListener("paste", onPaste);
+  };
+}
