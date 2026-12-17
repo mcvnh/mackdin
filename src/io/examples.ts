@@ -354,50 +354,54 @@ export const EXAMPLES: Example[] = [
     id: "house-wiring",
     title: "House wiring: living room, bedroom and kitchen on 220 V",
     blurb:
-      "A small home on 220 V mains: a main switch and breaker, one breaker per room, ceiling lights, a two-way bedroom light and plugged-in appliances. Double-click switches to turn things on; switch on everything in the kitchen and its 16 A breaker trips.",
+      "A small home on 220 V mains: a main switch, a 30 mA RCD, one breaker per room, ceiling lights, a two-way bedroom light and plugged-in appliances. Switch on everything in the kitchen and its 16 A breaker trips; make the heater faulty and see what protects you.",
     build() {
       const b = new CircuitBuilder("House wiring (220 V)");
       const lab = (ref: PinRef, net: string, rot: Rot = 0) => {
         const at = b.pin(ref);
         b.add("label", at.x, at.y, { rot, params: { net } });
       };
-      /** an appliance rated `watts` on 220 V, as the resistance that draws that power */
-      const appliance = (watts: number) => ({ R: `${+(48400 / watts).toPrecision(3)}`, prated: `${Math.round(watts * 1.1)}` });
 
-      // supply and consumer unit: mains → main switch → main breaker → meter → busbar
+      // supply and consumer unit: mains → main switch → RCD (live and neutral) → meter → busbar.
+      // Neutral and earth are joined only at the supply (the ground symbol is earth).
       const mains = b.add("mains", 80, 200, { name: "MAINS", params: { V: "220", freq: "50" } });
       const main = b.add("switch", 150, 170, { name: "MAIN", params: { state: "closed" } });
-      const f0 = b.add("fuse", 240, 170, { name: "MAIN_CB", params: { rating: "40" } });
+      const rcd = b.add("rcd", 250, 180, { name: "RCD", params: { idn: "30m" } });
       const am = b.add("ammeter", 330, 170, { name: "IMAIN" });
-      b.wire([mains, 0], [main, 0]).wire([main, 1], [f0, 0]).wire([f0, 1], [am, 0]);
+      b.wire([mains, 0], [main, 0]).wire([main, 1], [rcd, 0]).wire([rcd, 2], [am, 0]);
       const n0 = b.pin([mains, 1]);
+      b.wire([mains, 1], { x: 200, y: n0.y }).wire({ x: 200, y: n0.y }, { x: 200, y: 190 }).wire({ x: 200, y: 190 }, [rcd, 1]);
       b.wire([mains, 1], [b.add("ground", n0.x, n0.y + 30), 0]);
-      lab([mains, 1], "N", 2);
+      lab([rcd, 3], "N", 1);
 
-      type Load = { name: string; sw: string; kind: "lamp" | "appliance"; watts: number; on: boolean };
+      /** a lamp, or an appliance at its power factor (1: resistive; below 1: a motor, current lags) */
+      type Load = { name: string; sw: string; kind: "lamp" | "appliance"; watts: number; on: boolean; pf?: number };
       /** one room: its breaker off the busbar, then a row of switched loads, each returning to N */
       const room = (y: number, cb: string, amps: string, net: string, loads: Load[]) => {
-        const f = b.add("fuse", 420, y, { name: cb, params: { rating: amps } });
+        const f = b.add("breaker", 420, y, { name: cb, params: { rating: amps, curve: "B" } });
         lab([f, 1], net, 1);
         let prev: PinRef = [f, 1];
+        const refs: string[] = [];
         loads.forEach((l, k) => {
           const x = 520 + k * 90;
           const sw = b.add("switch", x, y + 30, { name: l.sw, rot: 1, params: { state: l.on ? "closed" : "open" } });
           const load =
             l.kind === "lamp"
               ? b.add("lamp", x, y + 120, { name: l.name, rot: 1, params: { V: "220", P: `${l.watts}` } })
-              : b.add("resistor", x, y + 120, { name: l.name, rot: 1, params: appliance(l.watts) });
+              : b.add("appliance", x, y + 120, { name: l.name, rot: 1, params: { P: `${l.watts}`, V: "220", pf: `${l.pf ?? 1}` } });
           b.wire(prev, [sw, 0]).wire([sw, 1], [load, 0]);
           lab([load, 1], "N", 1);
           prev = [sw, 0];
+          refs.push(load);
         });
-        return { f, last: prev };
+        return { f, last: prev, loads: refs };
       };
 
       const living = room(170, "CB_LIVING", "10", "LIVING", [
         { name: "CEILING", sw: "S1", kind: "lamp", watts: 100, on: true },
         { name: "FLOORLAMP", sw: "S2", kind: "lamp", watts: 60, on: false },
         { name: "TV", sw: "PLUG1", kind: "appliance", watts: 150, on: true },
+        { name: "FAN", sw: "S7", kind: "appliance", watts: 60, on: false, pf: 0.7 },
       ]);
       const bed = room(400, "CB_BED", "10", "BEDROOM", [
         { name: "BEDSIDE", sw: "S3", kind: "lamp", watts: 40, on: false },
@@ -405,9 +409,9 @@ export const EXAMPLES: Example[] = [
       ]);
       const kitchen = room(630, "CB_KITCHEN", "16", "KITCHEN", [
         { name: "KLIGHT", sw: "S6", kind: "lamp", watts: 100, on: true },
-        { name: "FRIDGE", sw: "PLUG3", kind: "appliance", watts: 150, on: true },
+        { name: "FRIDGE", sw: "PLUG3", kind: "appliance", watts: 150, on: true, pf: 0.8 },
         { name: "KETTLE", sw: "PLUG4", kind: "appliance", watts: 2000, on: false },
-        { name: "MICROWAVE", sw: "PLUG5", kind: "appliance", watts: 1200, on: false },
+        { name: "MICROWAVE", sw: "PLUG5", kind: "appliance", watts: 1200, on: false, pf: 0.95 },
         { name: "TOASTER", sw: "PLUG6", kind: "appliance", watts: 900, on: false },
       ]);
       // the busbar feeds the three room breakers
@@ -421,6 +425,20 @@ export const EXAMPLES: Example[] = [
       const bedLight = b.add("lamp", 900, 470, { name: "BEDLIGHT", rot: 1, params: { V: "220", P: "60" } });
       b.wire([bedSw, 0], [bedLight, 0]);
       lab([bedLight, 1], "N", 1);
+
+      // an earth fault in the heater: FAULT joins its live terminal to its metal case. The case is
+      // earthed through EARTH (the earth wire, 1 Ω round the fault loop); PERSON is someone touching it.
+      const heater = bed.loads[1];
+      const fault = b.add("switch", 670, 490, { name: "FAULT" });
+      b.wire([heater, 0], [fault, 0]);
+      lab([fault, 1], "CASE", 3);
+      const earthWire = b.add("switch", 700, 530, { name: "EARTH", rot: 1, params: { state: "closed", ron: "1" } });
+      const person = b.add("resistor", 770, 530, { name: "PERSON", rot: 1, params: { R: "1k", prated: "100" } });
+      b.wire([fault, 1], [earthWire, 0]).wire([fault, 1], [person, 0]);
+      for (const ref of [earthWire, person]) {
+        const at = b.pin([ref, 1]);
+        b.wire([ref, 1], [b.add("ground", at.x, at.y + 30), 0]);
+      }
 
       // a probe on the live busbar, for the transient plot of the 50 Hz waveform
       lab([am, 1], "L", 3);

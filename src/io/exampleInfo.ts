@@ -129,18 +129,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
   "house-wiring": {
     group: "Switching and loads",
     details: [
-      "Power arrives from the mains supply between live (L) and neutral (N); the neutral is tied to earth at the supply, shown here as ground. Every load sits between a live feed and N, so they are all in parallel and each gets the full 220 V.",
-      "The consumer unit has a main switch, a 40 A main breaker and an ammeter on the incoming live. A busbar then feeds one breaker per room: 10 A for the living room and bedroom, 16 A for the kitchen, where the heavy appliances are. Switches and breakers are always in the live wire, so a switched-off light has no voltage on it.",
-      "Each appliance is modelled as the resistance that draws its rated power: R = V² / P, so a 2 kW kettle is 24.2 Ω and takes 9.1 A. Lamps glow in proportion to their power.",
-      "The bedroom ceiling light uses two-way switching: two changeover switches joined by two wires (strappers). Flipping either switch changes the light, so it can be turned on at the door and off from the bed.",
-      "Live simulation treats the mains as its RMS value, which gives the same power and the currents a meter would read. Breakers are modelled as fuses: one trips when its current goes over the rating. Double-click it to reset it.",
+      "Power arrives between live (L) and neutral (N). Neutral is joined to earth only at the supply; the ground symbols here are earth. Every load sits between a live feed and N, so all of them are in parallel and each gets the full 220 V.",
+      "The consumer unit has a main switch, then a 30 mA RCD on both live and neutral, then one circuit breaker per room: 10 A for the living room and bedroom, 16 A for the kitchen, where the heavy appliances are. Switches and breakers are in the live wire, so a switched-off light has no voltage on it.",
+      "A breaker trips on a lasting overload, after a delay that is shorter the bigger the overload, and at once on a short circuit. That is why it can hold a kettle's switch-on surge. The RCD does something different: it checks that all the current going out on live comes back on neutral. Any difference is leaking to earth, perhaps through a person, and at 30 mA it trips within about 40 ms.",
+      "Appliances are given by their rated power. Heaters, kettles and toasters are resistive. The fridge and fan have motors (power factor 0.8 and 0.7), so their current lags the voltage, and they draw more current than their watts suggest.",
+      "The bedroom ceiling light uses two-way switching: two changeover switches joined by two wires. Flipping either switch changes the light.",
+      "Live simulation treats the mains as its RMS value, which gives the same power and the currents a meter would read, so breakers and the RCD trip as they would.",
     ],
     tryIt: [
       "Double-click S4_DOOR or S5_BED: each one toggles the bedroom light.",
-      "In the kitchen, switch on the kettle and the microwave (15.7 A with the light and fridge), then the toaster: at nearly 20 A, CB_KITCHEN trips. Switch the toaster off and double-click the breaker to reset it.",
-      "Switch on the bedroom heater and watch the main current (IMAIN) jump by 6.8 A.",
-      "Switch to a transient analysis from 0 to 60 ms: the live plot shows the 311 V peak sine wave behind the 220 V RMS rating, and IMAIN its current.",
-      "Set MAINS to 110 V 60 Hz: the lamps glow at a quarter of their power, because they are rated for 220 V.",
+      "In the kitchen, switch on the kettle and the microwave (about 16 A with the light and fridge), then the toaster: at 20 A, CB_KITCHEN trips. Switch the toaster off and double-click the breaker to reset it.",
+      "Switch the heater on (PLUG2), then close FAULT: its live wire touches the metal case. With the earth wire in place the fault current is huge, so both CB_BED and the RCD trip. Reset them, open EARTH (a broken earth wire) and try again: now 220 mA would flow through PERSON. That is far too little for the breaker, but the RCD trips.",
+      "Switch to a transient analysis from 0 to 100 ms: the live plot shows the 311 V peak sine wave behind the 220 V RMS rating. With the fan on, its current peaks about 45° after the voltage.",
+      "Run the earth fault as a transient (FAULT closed, EARTH open, 0 to 100 ms) and press Play on schematic: watch the current through PERSON stop as the RCD opens.",
     ],
   },
   "night-light": {
