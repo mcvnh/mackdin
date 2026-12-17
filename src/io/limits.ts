@@ -13,6 +13,10 @@ export const LIMITS = {
   shares: 10,
   /** largest board, component or share, as stored JSON */
   bytes: 32 * 1024,
+  /** largest preview image of a share link (kept in R2, not D1) */
+  imageBytes: 300 * 1024,
+  /** longest description of a share link */
+  description: 300,
 } as const;
 
 /** Why the server refused a save; the app offers Google Drive for these. */

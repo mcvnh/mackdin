@@ -46,7 +46,7 @@
         <li><b>Sessions:</b> for each device you are signed in on, a session ID, when it expires, its IP address and its browser's user agent. Sessions expire after 7 days of inactivity.</li>
         <li><b>Circuits you save to your account:</b> their titles, contents, and when they were created and changed.</li>
         <li><b>Your components:</b> the components in My components, with their contents, so they follow you to other devices.</li>
-        <li><b>Share links you make:</b> a copy of the circuit as it was when you made the link, its title and when it was made.</li>
+        <li><b>Share links you make:</b> a copy of the circuit as it was when you made the link, its title, its description, a preview picture of the schematic made in your browser, whether you let search engines list it, and when it was made.</li>
       </ul>
       <p>From Google and GitHub we ask only for your basic profile and email address (the <code>openid</code>, <code>email</code> and <code>profile</code> scopes on Google).</p>
 
@@ -54,11 +54,12 @@
       <p>We use this data only to sign you in, keep your circuits and components, serve the share links you make, enforce the account limits, and protect the service from abuse (for example, rate limits). We don't use it for advertising or profiling, we don't sell it, and we don't share it, except with the service providers below.</p>
 
       <h2>Share links are public</h2>
-      <p><b>Anyone who has a share link can open that circuit</b>, and pages that embed it show it to their visitors. A share link doesn't show your name or email address. You can delete your links in the Share dialog, and they stop working.</p>
+      <p><b>Anyone who has a share link can open that circuit</b>, and pages that embed it show it to their visitors. When the link is pasted into a chat app or social site, they show its title, description and preview picture. A share link doesn't show your name or email address.</p>
+      <p>Search engines are asked not to list share links, unless you tick <b>Let search engines list this link</b> when you make one. Embedded circuits are never listed. You can delete your links in the Share dialog: they stop working, and their preview pictures are deleted too.</p>
 
       <h2>Service providers</h2>
       <ul>
-        <li><b>Cloudflare</b> hosts the site and stores account data in a Cloudflare D1 database. Like any web host, it processes your IP address and request details to deliver the site. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</li>
+        <li><b>Cloudflare</b> hosts the site and stores account data in a Cloudflare D1 database, and share links' preview pictures in Cloudflare R2. Like any web host, it processes your IP address and request details to deliver the site. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</li>
         <li><b>Google</b> or <b>GitHub</b>, whichever you choose to sign in with, under their own privacy policies.</li>
       </ul>
       <p>Cloudflare may store and process data outside your country.</p>

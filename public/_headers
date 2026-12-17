@@ -9,3 +9,7 @@
   Cache-Control: no-cache
 /index.html
   Cache-Control: no-cache
+
+# Embedded circuits (/e/<id>) are shown inside other sites' pages: never list them in search results.
+/e/*
+  X-Robots-Tag: noindex

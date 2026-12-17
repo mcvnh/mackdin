@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { embedCode, embedUrl, shareRoute, shortUrl } from "../src/io/shares";
+import { readFileSync } from "node:fs";
+import { autoDescription, embedCode, embedUrl, shareRoute, shortUrl } from "../src/io/shares";
+import { sharePage } from "../worker/sharePage";
+import { EXAMPLES } from "../src/io/examples";
 
 describe("short share links", () => {
   it("reads /s/<id> and /e/<id> routes, and nothing else", () => {
@@ -14,5 +17,49 @@ describe("short share links", () => {
     const code = embedCode("ab3dEf9h", `"><script>alert(1)</script>`, "https://oc.test");
     expect(code).toMatch(/^<iframe src="https:\/\/oc\.test\/e\/ab3dEf9h" title="&quot;>&lt;script>/);
     expect(code).not.toContain("<script>");
+  });
+});
+
+describe("share pages: link previews", () => {
+  const html = readFileSync("index.html", "utf8");
+  const meta = { id: "ab3dEf9h", title: `RC "filter" <b>`, description: "", image: true, listed: false };
+
+  it("puts the link's title, description and picture in the page, escaped", () => {
+    const out = sharePage(html, meta, "https://oc.test", "open");
+    expect(out).toContain(`<title>RC &quot;filter&quot; &lt;b&gt; · OpenCircuits</title>`);
+    expect(out).toContain(`<meta property="og:title" content="RC &quot;filter&quot; &lt;b&gt;" />`);
+    expect(out).toContain(`<meta property="og:image" content="https://oc.test/api/shares/ab3dEf9h/image" />`);
+    expect(out).toContain(`<meta name="twitter:card" content="summary_large_image" />`);
+    expect(out).toContain(`<link rel="canonical" href="https://oc.test/s/ab3dEf9h" />`);
+    // no description written: a default one, in both description tags
+    expect(out.match(/content="“RC &quot;filter&quot; &lt;b&gt;”: a circuit you can open/g)).toHaveLength(2);
+    expect(out).not.toContain("<b>");
+    // the app still loads
+    expect(out).toContain(`<div id="root"></div>`);
+    expect(out.match(/<title>/g)).toHaveLength(1);
+  });
+
+  it("keeps links out of search results unless the owner chose to list them", () => {
+    expect(sharePage(html, meta, "https://oc.test", "open")).toContain(`<meta name="robots" content="noindex" />`);
+    expect(sharePage(html, { ...meta, listed: true }, "https://oc.test", "open")).toContain(`<meta name="robots" content="index, follow" />`);
+    expect(sharePage(html, { ...meta, listed: true }, "https://oc.test", "embed")).toContain(`content="noindex"`);
+    const gone = sharePage(html, null, "https://oc.test", "open");
+    expect(gone).toContain(`content="noindex"`);
+    expect(gone).not.toContain("og:title");
+  });
+
+  it("without a picture, uses a small card and no image tag", () => {
+    const out = sharePage(html, { ...meta, image: false, description: "My notes" }, "https://oc.test", "open");
+    expect(out).not.toContain("og:image");
+    expect(out).toContain(`<meta name="twitter:card" content="summary" />`);
+    expect(out).toContain(`<meta property="og:description" content="My notes" />`);
+  });
+
+  it("writes a description from what's in the circuit", () => {
+    const c = EXAMPLES[0].build();
+    const d = autoDescription(c);
+    expect(d.startsWith(`${c.title}: a circuit with `)).toBe(true);
+    expect(d).toMatch(/resistor/);
+    expect(d).not.toMatch(/ground/);
   });
 });

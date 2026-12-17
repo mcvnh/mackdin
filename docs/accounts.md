@@ -6,7 +6,8 @@ Until you finish this setup, the site behaves exactly as it does today, with no 
 
 ## How it fits together
 
-- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*` runs the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`).
+- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*` and share pages (`/s/*`) run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
+- Share links' preview pictures are kept in a Cloudflare R2 bucket (`SHARE_IMAGES`). The browser makes each picture when the link is made and uploads it.
 - [Better Auth](https://www.better-auth.com) handles sign-in, sessions and account deletion at `/api/auth/*` (`worker/auth.ts`). Sessions are an HttpOnly cookie.
 - Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user.
 - In the app, `src/io/circuitStore.ts` puts "this browser" and "your account" behind one interface. `src/io/cloud.ts` talks to the API, and `src/io/auth.ts` keeps track of who is signed in.
@@ -26,14 +27,20 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
    ```bash
    npx wrangler d1 migrations apply DB --remote
    ```
-   Run this again whenever a new file appears in `migrations/` (for example `0003_components_shares.sql`, which adds My components in accounts and short share links). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+   Run this again whenever a new file appears in `migrations/` (for example `0004_share_previews.sql`, which adds link previews to share links). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
 
-4. **Set the session secret.** Paste a long random string when asked (`openssl rand -base64 32` makes one):
+4. **Create the R2 bucket for link-preview pictures,** before the next deploy: `wrangler.jsonc` names it, and the deploy fails if it doesn't exist. Turn on R2 in the Cloudflare dashboard first (*R2 Object Storage*); Cloudflare may ask for a payment method even for the free tier. Then:
+   ```bash
+   npx wrangler r2 bucket create opencircuits-share-images
+   ```
+   To run without previews instead, remove the `r2_buckets` entry from `wrangler.jsonc`: links then have a title and description but no picture.
+
+5. **Set the session secret.** Paste a long random string when asked (`openssl rand -base64 32` makes one):
    ```bash
    npx wrangler secret put BETTER_AUTH_SECRET
    ```
 
-5. **Add at least one sign-in provider.**
+6. **Add at least one sign-in provider.**
    - **Google:** in Google Cloud Console, go to *APIs & Services → Credentials → Create credentials → OAuth client ID*, application type *Web application*.
      - Authorized JavaScript origin: `https://YOUR-SITE`
      - Authorized redirect URI: `https://YOUR-SITE/api/auth/callback/google`
@@ -56,16 +63,16 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
    npx wrangler secret put GITHUB_CLIENT_SECRET
    ```
 
-6. **Deploy** as usual (`pnpm build && npx wrangler deploy`). The Sign in button appears once a provider is configured.
+7. **Deploy** as usual (`pnpm build && npx wrangler deploy`). The Sign in button appears once a provider is configured.
 
-7. **Optional: Google Drive.** People can save more than the account limits in their own Google Drive. It uses the Google OAuth client from step 5 (`GOOGLE_CLIENT_ID`, which `/api/config` passes to the browser: a client ID isn't secret). In the same Google Cloud project:
+8. **Optional: Google Drive.** People can save more than the account limits in their own Google Drive. It uses the Google OAuth client from step 6 (`GOOGLE_CLIENT_ID`, which `/api/config` passes to the browser: a client ID isn't secret). In the same Google Cloud project:
    - Enable the **Google Drive API** (*APIs & Services → Library*).
    - On the OAuth consent screen, add the scope `https://www.googleapis.com/auth/drive.file`. It only covers files the app creates, and Google lists it as non-sensitive, so it shouldn't need Google's app verification. Check the consent screen's scope list to confirm.
    - Keep `https://YOUR-SITE` as an authorized JavaScript origin.
 
    The Google Drive tab appears in *My circuits* once `GOOGLE_CLIENT_ID` is set. A deployment that offers only GitHub sign-in can still offer Drive: set `GOOGLE_CLIENT_ID` alone (without the secret, Google sign-in stays off). On static hosting without the Worker, build with `VITE_GOOGLE_CLIENT_ID` instead.
 
-8. **Publish a privacy policy and terms.** `public/privacy.html` and `public/terms.html` are served at `/privacy` and `/terms`, and the Sign in window links to them. Change who runs the site, its address and the contact in both, and check what your local law requires. Google's OAuth consent screen asks for these two addresses (`https://YOUR-SITE/privacy` and `https://YOUR-SITE/terms`).
+9. **Publish a privacy policy and terms.** `public/privacy.html` and `public/terms.html` are served at `/privacy` and `/terms`, and the Sign in window links to them. Change who runs the site, its address and the contact in both, and check what your local law requires. Google's OAuth consent screen asks for these two addresses (`https://YOUR-SITE/privacy` and `https://YOUR-SITE/terms`).
 
 Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
 
@@ -74,7 +81,7 @@ Never set `DEV_LOGIN` in production: it turns on email and password sign-in with
 The site is meant to run on Cloudflare's free plan. What each account can keep is set in `src/io/limits.ts` (3 boards of up to 20 parts, 20 components, 10 share links, 32 KB each), and the Worker enforces it. When a save is refused, the API answers 403 with a `limit` code, and the app offers Google Drive or browser storage instead. Raise the numbers there if you're on a paid plan.
 
 - **Storage:** an account holds at most about 1 MB, so the free plan's D1 storage covers thousands of heavy users.
-- **Requests:** opening a share link is cached for 5 minutes at each Cloudflare location, so a popular embed costs one database read per location rather than one per view. Everything else (the app and the simulator) is static files, which aren't billed.
+- **Requests:** opening a share link (its circuit, its page details and its picture) is cached for 5 minutes at each Cloudflare location, so a popular embed costs one database read per location rather than one per view. Everything else (the app and the simulator) is static files, which aren't billed.
 - On the free plan, going over Cloudflare's daily allowance makes `/api` requests fail until the next day; it doesn't bill you.
 
 ## Local development

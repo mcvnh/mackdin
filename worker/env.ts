@@ -1,6 +1,10 @@
 /** Bindings and settings the Worker receives (see wrangler.jsonc and .dev.vars.example). */
 export interface Env {
   DB: D1Database;
+  /** the built app (dist/), to send share pages with their own preview tags */
+  ASSETS?: Fetcher;
+  /** optional: preview images of share links. Without it, links are shared without a picture. */
+  SHARE_IMAGES?: R2Bucket;
   /** optional: limits API requests per user */
   API_LIMITER?: RateLimit;
   /** the site's public origin, e.g. https://opencircuits.example (http://localhost:5179 in development) */

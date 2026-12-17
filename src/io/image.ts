@@ -127,3 +127,47 @@ export async function exportImage(format: "svg" | "png") {
     URL.revokeObjectURL(url);
   }
 }
+
+/** Size of link-preview pictures (what social sites and chat apps show). */
+export const PREVIEW = { w: 1200, h: 630 };
+
+/**
+ * A link-preview picture of the schematic: the circuit fitted into 1200×630 on its background, as a
+ * JPEG small enough to upload (every site that shows link previews reads JPEG). Null for an empty
+ * board or when the browser can't draw it.
+ */
+export async function previewImage(maxBytes = 300 * 1024): Promise<Blob | null> {
+  const img = await schematicSvg();
+  if (!img) return null;
+  const el = new Image();
+  const url = URL.createObjectURL(new Blob([img.svg], { type: "image/svg+xml" }));
+  try {
+    await new Promise<void>((ok, fail) => {
+      el.onload = () => ok();
+      el.onerror = () => fail(new Error("could not draw the schematic"));
+      el.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = PREVIEW.w;
+    canvas.height = PREVIEW.h;
+    const ctx = canvas.getContext("2d")!;
+    // the schematic's own background colour (its first rect), around it too
+    ctx.fillStyle = /<rect[^>]*fill="([^"]+)"/.exec(img.svg)?.[1] ?? "#ffffff";
+    ctx.fillRect(0, 0, PREVIEW.w, PREVIEW.h);
+    // fit with a margin; small circuits are enlarged, but not so much that they look blurry or cartoonish
+    const pad = 40;
+    const k = Math.min((PREVIEW.w - pad * 2) / img.w, (PREVIEW.h - pad * 2) / img.h, 2.5);
+    const w = img.w * k;
+    const h = img.h * k;
+    ctx.drawImage(el, (PREVIEW.w - w) / 2, (PREVIEW.h - h) / 2, w, h);
+    for (const q of [0.85, 0.7, 0.55]) {
+      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", q));
+      if (blob && blob.size <= maxBytes) return blob;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}

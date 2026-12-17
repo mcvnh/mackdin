@@ -6,6 +6,7 @@
 import type { Circuit } from "../model/types";
 import { withComponents } from "../parts/user";
 import { parseCircuit } from "./persist";
+import { getDef } from "../parts/library";
 
 export interface ShareInfo {
   id: string;
@@ -31,7 +32,28 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
   return data as T;
 }
 
-export const createShare = (c: Circuit) => api<ShareInfo>("", "POST", { circuit: withComponents(c) });
+/** Parts that don't say what a circuit is (grounds, probes, labels…). */
+const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter"]);
+
+/** A description for link previews when the sharer doesn't write one: what's in the circuit. */
+export function autoDescription(c: Circuit): string {
+  const parts = c.parts.filter((p) => !QUIET.has(p.type));
+  const kinds = [...new Set(parts.map((p) => getDef(p.type).title.toLowerCase()))];
+  const list = kinds.length > 4 ? `${kinds.slice(0, 4).join(", ")} and more` : kinds.join(", ");
+  const n = parts.length;
+  return `${c.title}: a circuit with ${n} part${n === 1 ? "" : "s"}${list ? ` (${list})` : ""}. Open it, change it and run the simulation in your browser with OpenCircuits.`;
+}
+
+export const createShare = (c: Circuit, opts: { description?: string; listed?: boolean } = {}) =>
+  api<ShareInfo>("", "POST", { circuit: withComponents(c), description: opts.description?.trim() || autoDescription(c), listed: !!opts.listed });
+
+/** Attach a link-preview picture to a link just made. Returns false if the site has no previews set up. */
+export async function uploadShareImage(id: string, image: Blob): Promise<boolean> {
+  const res = await fetch(`/api/shares/${encodeURIComponent(id)}/image`, { method: "PUT", credentials: "same-origin", headers: { "content-type": image.type }, body: image });
+  if (res.status === 501) return false;
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `The server answered ${res.status}.`);
+  return true;
+}
 export const listShares = async () => (await api<{ shares: ShareInfo[] }>("")).shares;
 export const deleteShare = (id: string) => api<void>(`/${encodeURIComponent(id)}`, "DELETE");
 

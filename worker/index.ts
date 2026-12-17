@@ -7,11 +7,14 @@
  *   /api/circuits*   the signed-in user's saved circuits (worker/circuits.ts)
  *   /api/components* the signed-in user's components (worker/components.ts)
  *   /api/shares*     short share links: anyone can open one, only signed-in users make them (worker/shares.ts)
+ *   /s/<id>          a share link's page: the app, with that link's title, description and preview
+ *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { makeAuth, providers } from "./auth";
 import { handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
-import { handleShares, openShare } from "./shares";
+import { handleShares, openShare, openShareImage, shareMeta, type Bucket, type ShareMeta } from "./shares";
+import { sharePage } from "./sharePage";
 import type { Env } from "./env";
 
 const json = (data: unknown, status = 200) =>
@@ -29,24 +32,48 @@ export default {
 
       const area = /^\/api\/(circuits|components|shares)(?:\/|$)/.exec(url.pathname)?.[1];
       const db = env.DB as unknown as DB;
-
-      // opening a share link needs no account; limit it per address instead
-      const shareId = /^\/api\/shares\/([^/]+)\/?$/.exec(url.pathname)?.[1];
-      // shares never change, so each Cloudflare location keeps a copy for 5 minutes: a popular embed
-      // costs one database read per location, not one per view
-      const shareKey = shareId ? new Request(`${url.origin}/api/shares/${encodeURIComponent(shareId)}`) : null;
+      const images = env.SHARE_IMAGES as unknown as Bucket | undefined;
       const edge = typeof caches === "undefined" ? null : caches.default;
-      if (shareId && req.method === "GET") {
-        const hit = await edge?.match(shareKey!);
+      /** a public answer kept for 5 minutes at each Cloudflare location */
+      const cached = async (key: string, make: () => Promise<Response>) => {
+        const k = new Request(`${url.origin}${key}`);
+        const hit = await edge?.match(k);
         if (hit) return hit;
         if (env.API_LIMITER) {
           const { success } = await env.API_LIMITER.limit({ key: `ip:${req.headers.get("cf-connecting-ip") ?? "?"}` });
           if (!success) return json({ error: "Too many requests. Wait a moment and try again." }, 429);
         }
-        const res = await openShare(shareId, db);
-        if (res.ok && edge) ctx.waitUntil(edge.put(shareKey!, res.clone()));
+        const res = await make();
+        if (res.ok && edge) ctx.waitUntil(edge.put(k, res.clone()));
         return res;
+      };
+
+      // a share link's page: the app's index.html with this link's preview tags. The page itself is
+      // never cached (it names the current build's files); the link's details are.
+      const page = /^\/s\/([a-zA-Z0-9]{8})\/?$/.exec(url.pathname)?.[1];
+      if (page && req.method === "GET" && env.ASSETS) {
+        const [app, meta] = await Promise.all([
+          env.ASSETS.fetch(new Request(`${url.origin}/`)),
+          cached(`/api/shares/${page}/meta`, async () => {
+            const m = await shareMeta(page, db);
+            return m ? new Response(JSON.stringify(m), { headers: { "content-type": "application/json", "cache-control": "public, max-age=300" } }) : json({ error: "Not found." }, 404);
+          }),
+        ]);
+        const share = meta.ok ? ((await meta.json()) as ShareMeta) : null;
+        return new Response(sharePage(await app.text(), share, url.origin, "open"), {
+          status: share ? 200 : 404,
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...(share?.listed ? {} : { "x-robots-tag": "noindex" }) },
+        });
       }
+
+      const imageOf = /^\/api\/shares\/([^/]+)\/image\/?$/.exec(url.pathname)?.[1];
+      if (imageOf && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(imageOf)}/image`, () => openShareImage(imageOf, db, images));
+
+      // opening a share link needs no account; limit it per address instead
+      const shareId = /^\/api\/shares\/([^/]+)\/?$/.exec(url.pathname)?.[1];
+      // shares never change, so each Cloudflare location keeps a copy for 5 minutes: a popular embed
+      // costs one database read per location, not one per view
+      if (shareId && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(shareId)}`, () => openShare(shareId, db));
 
       if (area) {
         // the session cookie is SameSite=Lax; also refuse writes from other sites outright
@@ -60,9 +87,10 @@ export default {
         }
         if (area === "components") return handleComponents(req, url, db, session.user.id);
         if (area === "shares") {
-          const res = await handleShares(req, url, db, session.user.id);
-          // a deleted link stops at once here; other locations drop their copy within 5 minutes
-          if (shareKey && req.method === "DELETE" && edge) ctx.waitUntil(edge.delete(shareKey));
+          const res = await handleShares(req, url, db, session.user.id, Date.now, images);
+          // a deleted link stops at once here; other locations drop their copies within 5 minutes
+          if (shareId && req.method === "DELETE" && edge)
+            ctx.waitUntil(Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${url.origin}/api/shares/${encodeURIComponent(shareId)}${s}`)))));
           return res;
         }
         return handleCircuits(req, url, db, session.user.id);

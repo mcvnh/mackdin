@@ -1,0 +1,50 @@
+/**
+ * The page sent for a share link (/s/<id>) or embed (/e/<id>): the app's own index.html, with the
+ * title, description, preview picture and robots rules of that link. Link previews (chat apps,
+ * social sites) don't run JavaScript, so these tags must be in the HTML itself.
+ *
+ * A plain string change on the known shape of index.html, so it runs (and is tested) anywhere.
+ */
+import type { ShareMeta } from "./shares";
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export const defaultDescription = (title: string) => `“${title}”: a circuit you can open, change and simulate in your browser with OpenCircuits.`;
+
+/**
+ * `share` null means the link doesn't exist (any more): the page still loads the app, which says so,
+ * but nothing about it is indexed.
+ */
+export function sharePage(html: string, share: ShareMeta | null, origin: string, mode: "open" | "embed"): string {
+  const title = share ? `${share.title} · OpenCircuits` : "Link not found · OpenCircuits";
+  const description = share ? share.description || defaultDescription(share.title) : "This share link doesn't exist or was deleted by its owner.";
+  const url = share ? `${origin}/s/${share.id}` : origin;
+  // embeds and missing links are never indexed; a link is listed only if its owner chose to
+  const index = !!share && share.listed && mode === "open";
+  const tags = [
+    `<meta name="robots" content="${index ? "index, follow" : "noindex"}" />`,
+    ...(share
+      ? [
+          `<link rel="canonical" href="${esc(url)}" />`,
+          `<meta property="og:type" content="website" />`,
+          `<meta property="og:site_name" content="OpenCircuits" />`,
+          `<meta property="og:title" content="${esc(share.title)}" />`,
+          `<meta property="og:description" content="${esc(description)}" />`,
+          `<meta property="og:url" content="${esc(url)}" />`,
+          ...(share.image
+            ? [
+                `<meta property="og:image" content="${esc(`${origin}/api/shares/${share.id}/image`)}" />`,
+                `<meta property="og:image:width" content="1200" />`,
+                `<meta property="og:image:height" content="630" />`,
+                `<meta property="og:image:alt" content="${esc(`Schematic of ${share.title}`)}" />`,
+                `<meta name="twitter:card" content="summary_large_image" />`,
+              ]
+            : [`<meta name="twitter:card" content="summary" />`]),
+        ]
+      : []),
+  ];
+  return html
+    .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`)
+    .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${esc(description)}" />`)
+    .replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+}

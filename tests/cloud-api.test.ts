@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits";
 import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
-import { SHARE_ID, handleShares, openShare } from "../worker/shares";
+import { SHARE_ID, handleShares, imageType, openShare, openShareImage, shareMeta, type Bucket } from "../worker/shares";
 import { LIMITS } from "../src/io/limits";
 
 /** A D1-shaped wrapper around node:sqlite, with the real migrations applied. */
@@ -115,12 +115,27 @@ describe("circuits API (worker)", () => {
   });
 });
 
+/** An R2 bucket in memory. */
+function fakeBucket() {
+  const objects = new Map<string, { bytes: Uint8Array; type?: string }>();
+  const bucket: Bucket = {
+    put: async (k, v, o) => void objects.set(k, { bytes: new Uint8Array(v), type: o?.httpMetadata?.contentType }),
+    get: async (k) => {
+      const o = objects.get(k);
+      return o ? { body: new Response(o.bytes as Uint8Array<ArrayBuffer>).body, httpMetadata: { contentType: o.type } } : null;
+    },
+    delete: async (k) => void [k].flat().forEach((x) => objects.delete(x)),
+  };
+  return { bucket, objects };
+}
+
 /** Like client(), for another API area. */
-function area(db: DB, user: string, name: "components" | "shares") {
+function area(db: DB, user: string, name: "components" | "shares", images?: Bucket) {
   return async (method: string, path: string, body?: unknown) => {
     const url = new URL(`https://oc.test/api/${name}${path}`);
-    const req = new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
-    const res = await (name === "components" ? handleComponents : handleShares)(req, url, db, user);
+    const raw = body instanceof Uint8Array;
+    const req = new Request(url, { method, body: body === undefined ? undefined : raw ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) });
+    const res = name === "components" ? await handleComponents(req, url, db, user) : await handleShares(req, url, db, user, Date.now, images);
     return { status: res.status, data: res.status === 204 ? null : await res.json() };
   };
 }
@@ -245,5 +260,52 @@ describe("account limits (worker)", () => {
     expect((await shares("POST", "", { circuit: board(1, LIMITS.bytes) })).data.limit).toBe("bytes");
     for (let i = 1; i < LIMITS.shares; i++) await shares("POST", "", { circuit: board(1) });
     expect((await shares("POST", "", { circuit: board(1) })).data.limit).toBe("shares");
+  });
+});
+
+describe("share link previews (worker)", () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+  it("stores a description and the search choice, and a picture only its owner can set", async () => {
+    const db = testDb();
+    const { bucket, objects } = fakeBucket();
+    const alice = area(db, "alice", "shares", bucket);
+    const bob = area(db, "bob", "shares", bucket);
+    const made = (await alice("POST", "", { circuit: board(2), description: "  An   RC filter\n", listed: true })).data;
+    expect(await shareMeta(made.id, db)).toEqual({ id: made.id, title: "Board", description: "An RC filter", image: false, listed: true });
+
+    expect((await bob("PUT", `/${made.id}/image`, jpeg)).status).toBe(404);
+    expect((await alice("PUT", `/${made.id}/image`, new TextEncoder().encode("<svg onload=x>"))).status).toBe(400);
+    expect((await alice("PUT", `/${made.id}/image`, new Uint8Array(LIMITS.imageBytes + 1).fill(0xff))).status).toBe(413);
+    expect((await alice("PUT", `/${made.id}/image`, jpeg)).status).toBe(204);
+    expect(objects.get(`shares/${made.id}`)?.type).toBe("image/jpeg");
+    expect((await shareMeta(made.id, db))?.image).toBe(true);
+
+    const pic = await openShareImage(made.id, db, bucket);
+    expect(pic.headers.get("content-type")).toBe("image/jpeg");
+    expect(new Uint8Array(await pic.arrayBuffer())).toEqual(jpeg);
+
+    // deleting the link deletes its picture
+    await alice("DELETE", `/${made.id}`);
+    expect(objects.size).toBe(0);
+    expect((await openShareImage(made.id, db, bucket)).status).toBe(404);
+  });
+
+  it("links are unlisted by default; long descriptions are cut", async () => {
+    const db = testDb();
+    const alice = area(db, "alice", "shares");
+    const made = (await alice("POST", "", { circuit: board(1), description: "x".repeat(1000) })).data;
+    const m = await shareMeta(made.id, db);
+    expect(m?.listed).toBe(false);
+    expect(m?.description).toHaveLength(LIMITS.description);
+    // no bucket on this site: the link works, the picture is refused politely
+    expect((await alice("PUT", `/${made.id}/image`, jpeg)).status).toBe(501);
+  });
+
+  it("recognizes pictures by their bytes", () => {
+    expect(imageType(jpeg)).toBe("image/jpeg");
+    expect(imageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe("image/png");
+    expect(imageType(new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
+    expect(imageType(new TextEncoder().encode("GIF89a"))).toBeNull();
   });
 });

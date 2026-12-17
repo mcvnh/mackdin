@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { useStore } from "../store/store";
 import { useAuth } from "../io/auth";
 import { shareUrl } from "../io/persist";
-import { createShare, deleteShare, embedCode, listShares, shortUrl, type ShareInfo } from "../io/shares";
+import { autoDescription, createShare, deleteShare, embedCode, listShares, shortUrl, uploadShareImage, type ShareInfo } from "../io/shares";
+import { previewImage } from "../io/image";
+import { LIMITS } from "../io/limits";
 import { askConfirm } from "./ConfirmDialog";
 import { Modal } from "./Modals";
 
@@ -41,7 +43,12 @@ export function ShareModal() {
   const [made, setMade] = useState<ShareInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [mine, setMine] = useState<ShareInfo[] | null>(null);
+  const [description, setDescription] = useState("");
+  const [listed, setListed] = useState(false);
+  /** the preview picture sent with the link (shown after it's made) */
+  const [preview, setPreview] = useState<string | null>(null);
   const signedIn = auth.status === "signedIn";
+  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
 
   useEffect(() => {
     if (signedIn) listShares().then(setMine, () => setMine([]));
@@ -74,7 +81,16 @@ export function ShareModal() {
   const make = async () => {
     setBusy(true);
     try {
-      setMade(await createShare(circuit));
+      // the picture is drawn from the board now, before anything changes
+      const image = await previewImage(LIMITS.imageBytes);
+      const s = await createShare(circuit, { description, listed });
+      setMade(s);
+      // a link works without its picture: a failed upload only loses the preview
+      if (image)
+        await uploadShareImage(s.id, image).then(
+          (ok) => ok && setPreview(URL.createObjectURL(image)),
+          () => showToast("The link works, but its preview picture couldn't be saved."),
+        );
     } catch (e) {
       showToast((e as Error).message);
     } finally {
@@ -100,11 +116,36 @@ export function ShareModal() {
         <>
           <CopyRow label="Link" value={shortUrl(made.id)} what="Link" />
           <CopyRow label="Embed in a web page" value={embedCode(made.id, made.title)} what="Embed code" multiline />
+          {preview && (
+            <figure className="share-preview">
+              <img src={preview} alt={`Preview picture of ${made.title}`} />
+              <figcaption className="muted small">Shown with the link in chats and on social sites.</figcaption>
+            </figure>
+          )}
           <p className="muted small">The link shows the circuit as it is now. After more changes, make a new link.</p>
         </>
       ) : (
         <>
           <p>Make a short link to “{circuit.title}” that anyone can open, with code to embed it in a web page. It shows the circuit as it is now.</p>
+          <label className="share-row">
+            <span>
+              Description <span className="muted small">(optional, shown in link previews)</span>
+            </span>
+            <textarea
+              className="input"
+              rows={2}
+              maxLength={LIMITS.description}
+              value={description}
+              placeholder={autoDescription(circuit)}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+          <label className="check-row">
+            <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />
+            <span>
+              Let search engines list this link <span className="muted small">(off: only people you give the link to find it)</span>
+            </span>
+          </label>
           <div className="row-end">
             <button className="btn primary" disabled={busy || !circuit.parts.length} onClick={make}>
               {busy ? "Making link…" : "Make link"}

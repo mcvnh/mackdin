@@ -1789,7 +1789,7 @@ a.tbtn {
   z-index: 70;
 }
 .modal.confirm {
-  width: min(400px, 92vw);
+  width: min(440px, 92vw);
   padding: 18px 20px 16px;
   gap: 8px;
 }
@@ -1804,8 +1804,13 @@ a.tbtn {
 }
 .confirm-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+/* long labels (three choices) wrap to a second row instead of spilling out of the dialog */
+.confirm-actions .btn {
+  white-space: nowrap;
 }
 
 /* ---------- examples dialog: list | details ---------- */
@@ -2691,4 +2696,30 @@ label.inline {
 .legal-links {
   margin: 16px 0 0;
   text-align: center;
+}
+
+/* Share: search-engine choice and the link's preview picture */
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 2px 0 6px;
+  cursor: pointer;
+}
+.check-row input {
+  margin-top: 3px;
+}
+.share-preview {
+  margin: 4px 0 0;
+}
+.share-preview img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1200 / 630;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.share-preview figcaption {
+  margin-top: 4px;
 }

@@ -1,5 +1,5 @@
 // Cloudflare Workers deployment. Cloudflare serves the built app in dist/ as static files; only
-// /api/* runs the Worker in worker/ (sign-in and circuits saved to an account).
+// /api/* and share pages (/s/*) run the Worker in worker/.
 // Deploy: `pnpm build && npx wrangler deploy`, or connect the repo in the Cloudflare dashboard
 // with build command `pnpm build` and deploy command `npx wrangler deploy`.
 // First-time setup for accounts (sign-in, database, secrets) is in docs/accounts.md.
@@ -10,11 +10,18 @@
   "compatibility_flags": ["nodejs_compat"],
   "assets": {
     "directory": "./dist",
+    // lets the Worker send index.html with a share link's own preview tags (/s/<id>)
+    "binding": "ASSETS",
     // routes live in the URL fragment (#/parts/…, #c=…), so unknown paths just get the app
     "not_found_handling": "single-page-application",
-    // without this, the single-page fallback above would answer /api/* with index.html
-    "run_worker_first": ["/api/*"]
+    // without this, the single-page fallback above would answer /api/* with index.html;
+    // /s/* gets its link-preview tags from the Worker
+    "run_worker_first": ["/api/*", "/s/*"]
   },
+  "r2_buckets": [
+    // preview pictures of share links (docs/accounts.md): `npx wrangler r2 bucket create opencircuits-share-images`
+    { "binding": "SHARE_IMAGES", "bucket_name": "opencircuits-share-images" }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

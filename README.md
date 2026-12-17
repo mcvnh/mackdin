@@ -144,6 +144,8 @@ On a site with accounts, **Share** makes a short link, such as `https://your-sit
 - You need to be signed in to make a link, so every link has an owner. Guests are asked to sign in.
 - You can have 10 links at a time, each up to 32 KB. Any board can be shared, including one saved in Google Drive.
 - A link is a snapshot of the circuit when you made it. After more changes, make a new link.
+- **Link previews:** pasted into a chat app or social site, a link shows the circuit's title, a description and a picture of the schematic. You can write the description in the Share dialog; otherwise it says what's in the circuit. The picture is made in your browser when you make the link.
+- Search engines are asked not to list links, unless you tick **Let search engines list this link**. Embeds are never listed.
 - Opening a short link puts the circuit on the board, and Undo brings back what was there.
 - The embed shows the circuit with **Run**, **Reset** and **Open in OpenCircuits**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
 - **Your links** in the Share dialog lists your links, and you can delete any of them. A deleted link stops working everywhere, including in pages that embed it. Deleting your account deletes your links.

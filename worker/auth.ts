@@ -36,6 +36,11 @@ export function makeAuth(env: Env) {
         // foreign keys were ever switched off
         beforeDelete: async (user) => {
           await env.DB.prepare(`delete from circuits where user_id = ?`).bind(user.id).run();
+          // share links go with the account (foreign key); their preview pictures live in R2, so delete those here
+          if (env.SHARE_IMAGES) {
+            const { results } = await env.DB.prepare(`select id from shares where user_id = ? and image = 1`).bind(user.id).all<{ id: string }>();
+            for (let i = 0; i < results.length; i += 1000) await env.SHARE_IMAGES.delete(results.slice(i, i + 1000).map((r) => `shares/${r.id}`));
+          }
         },
       },
     },

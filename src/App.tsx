@@ -45,6 +45,8 @@ async function openShortLink(id: string) {
     showToast((e as Error).message);
   }
   history.replaceState(null, "", "/");
+  // the page came with the link's own title (for link previews); the editor moves on from it
+  document.title = "OpenCircuits — circuit simulator in your browser";
 }
 
 /** The full editor inside someone else's frame could be used to trick signed-in people into clicks. */
