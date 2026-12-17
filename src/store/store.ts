@@ -88,7 +88,7 @@ interface State {
   bottomOpen: boolean;
   bottomH: number;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
-  drawer: null | "parts" | "side";
+  drawer: null | "parts" | "side" | "chat";
   modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" };
   /**
    * The saved entry being edited: where it lives (this browser or the account), its canonical saved

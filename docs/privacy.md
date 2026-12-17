@@ -19,6 +19,10 @@ When you sign in with Google or GitHub, we store:
 
 This data is stored in a Cloudflare D1 database and used only to sign you in and to keep your circuits. We don't use it for advertising, we don't sell it, and we don't share it, except with Cloudflare, which hosts the site, and the sign-in provider you choose.
 
+## AI assistant
+
+The AI assistant uses an API key you enter, with a provider you choose (such as Anthropic, OpenAI or Google). The key is stored only in your browser, for the current tab unless you choose to remember it on your device, and is sent only to that provider. When you use the assistant, your messages and the circuit on the board are sent directly from your browser to that provider and handled under its terms and privacy policy. None of this passes through or is stored on our servers.
+
 ## Deleting your data
 
 You can delete your account at any time: open **Account** (your picture in the toolbar) and choose **Delete account**. This immediately deletes your profile, sessions and every circuit saved in your account. Circuits saved in your browser are not affected. Use **Export all** in *My circuits* first if you want to keep a copy.

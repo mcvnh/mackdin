@@ -7,6 +7,8 @@ import { AnalysisPanel } from "./ui/AnalysisPanel";
 import { BottomPanel } from "./results/Results";
 import { Modals } from "./ui/Modals";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { ChatPanel } from "./ui/ChatPanel";
+import { useChat } from "./ai/agent";
 import { useShortcuts, fitView } from "./ui/shortcuts";
 import { useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
@@ -97,8 +99,9 @@ export function App() {
   const bottomH = useStore((s) => s.bottomH);
   const drawer = useStore((s) => s.drawer);
   const set = useStore((s) => s.set);
+  const chatOpen = useChat((s) => s.open);
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
       <Header />
       <PartsPanel />
       <main className="stage">
@@ -135,6 +138,7 @@ export function App() {
         <Inspector />
         <AnalysisPanel />
       </aside>
+      {chatOpen && <ChatPanel />}
       {drawer && <div className="drawer-backdrop mobile-only" onClick={() => set({ drawer: null })} aria-hidden />}
       <BottomPanel />
       <Modals />

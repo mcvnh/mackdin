@@ -11,6 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import { exportImage } from "../io/image";
 import { useAuth } from "../io/auth";
 import { Avatar } from "./AccountModal";
+import { useChat } from "../ai/agent";
+import { setChatOpen } from "./ChatPanel";
 
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
@@ -130,6 +132,7 @@ export function Header() {
           </button>
         </div>
         <div className="group right">
+          <AiButton />
           <a
             className="tbtn labeled feature-req"
             href={FEATURE_URL}
@@ -238,5 +241,24 @@ function ExportImageMenu() {
         </div>
       )}
     </>
+  );
+}
+
+function AiButton() {
+  const open = useChat((s) => s.open);
+  const busy = useChat((s) => s.busy);
+  const drawer = useStore((s) => s.drawer);
+  const mobile = () => matchMedia("(max-width: 900px)").matches;
+  const shown = open && (!mobile() || drawer === "chat");
+  return (
+    <button
+      className={`tbtn labeled ai-btn${shown ? " on" : ""}${busy ? " busy" : ""}`}
+      title="AI assistant: design circuits by describing them"
+      aria-pressed={shown}
+      onClick={() => setChatOpen(!shown)}
+    >
+      <Icon name="sparkle" />
+      <span className="tlabel">AI</span>
+    </button>
   );
 }

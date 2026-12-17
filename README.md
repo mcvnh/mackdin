@@ -112,6 +112,17 @@ If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **
 
 What is stored is described in [docs/privacy.md](docs/privacy.md).
 
+### AI assistant
+
+**AI** in the toolbar opens a chat sidebar. Describe a circuit ("an RC low-pass filter at 1 kHz", "a common-emitter amplifier with a gain of about 10") and the assistant builds it on the board, picks an analysis, runs the simulation and checks the result. It can also explain or change the circuit you have open.
+
+- **Bring your own key.** Choose a provider in the sidebar's settings: Anthropic (Claude), OpenAI, OpenRouter, Google Gemini, Ollama running on your computer, or any other OpenAI-compatible API. Usage is billed to your account with that provider.
+- **Your key stays in your browser.** It is kept in this tab only (sessionStorage) unless you tick *Remember on this device* (localStorage). Requests go straight from the page to the provider. The OpenCircuits server never receives the key or the chat, and the key isn't saved with circuits, autosave or share links.
+- The assistant works through tools: add parts, wire pins together, set values, choose an analysis, run the simulation and tidy the layout. Every connection is checked, so a wire can't silently join the wrong nets. A new circuit is laid out automatically; your own circuits keep their layout unless you ask it to tidy them.
+- Everything the assistant does in one reply is a single undo step. **Stop** halts it at any time.
+- With Claude, the default model is `claude-opus-5-5`. Server-side fallback is turned on for the models that support it: if Claude declines a request, the API retries it on a fallback model.
+- Ollama must allow requests from the site: start it with `OLLAMA_ORIGINS` set to the site's address (for example `OLLAMA_ORIGINS=https://your-site ollama serve`).
+
 ### Examples
 
 There are 20 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
@@ -170,6 +181,7 @@ npx playwright install chromium
 | `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
 | `src/results/` | uPlot charts, cursors, Bode, CSV |
 | `src/netlist/` | CodeMirror SPICE language and autocomplete |
+| `src/ai/` | AI assistant: circuit tools and auto-layout, system prompt, Anthropic and OpenAI-compatible providers, key storage |
 | `src/io/` | File format, autosave, share links, My circuits (browser and account), sign-in state, example circuits |
 | `src/store/` | Zustand store with undo/redo history |
 | `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
