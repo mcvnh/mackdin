@@ -6,8 +6,19 @@ import { routeWire } from "../editor/router";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
-import { fingerprint, saveCircuit } from "../io/library";
+import { fingerprint } from "../io/library";
+import { ConflictError, localStore, type Where } from "../io/circuitStore";
+import { cloudStore } from "../io/cloud";
+import { signedIn } from "../io/auth";
+import { askChoice } from "../ui/ConfirmDialog";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
+
+export interface Doc {
+  id: string;
+  where: Where;
+  saved: string;
+  updated: number;
+}
 
 export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean };
 
@@ -78,9 +89,13 @@ interface State {
   bottomH: number;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" };
-  /** The saved library entry being edited, and its canonical saved form (for the unsaved-changes dot). */
-  doc: { id: string; saved: string } | null;
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" };
+  /**
+   * The saved entry being edited: where it lives (this browser or the account), its canonical saved
+   * form (for the unsaved-changes dot), and its `updated` time when opened or last saved, which
+   * account saves send so a change made elsewhere in the meantime isn't silently overwritten.
+   */
+  doc: Doc | null;
   toast: string | null;
   themePref: ThemePref;
   theme: Theme;
@@ -96,9 +111,12 @@ interface Actions {
   cancelGesture(): void;
   undo(): void;
   redo(): void;
-  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; docId?: string }): void;
-  /** Save the circuit to "My circuits" in browser storage (overwrites the open entry). */
-  saveToLibrary(opts?: { asNew?: boolean }): boolean;
+  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; doc?: Omit<Doc, "saved"> }): void;
+  /**
+   * Save the circuit to "My circuits", overwriting the open entry. A circuit not yet saved goes to the
+   * account when signed in, else to this browser; `where` picks explicitly.
+   */
+  saveToLibrary(opts?: { asNew?: boolean; where?: Where }): Promise<boolean>;
 
   select(parts: string[], wires: string[], additive?: boolean): void;
   clearSelection(): void;
@@ -261,15 +279,38 @@ export const useStore = create<Store>()((set, get) => ({
       playing: false,
       netlistMode: "schematic",
       tool: { kind: "select" },
-      doc: opts?.docId ? { id: opts.docId, saved: fingerprint(c) } : null,
+      doc: opts?.doc ? { ...opts.doc, saved: fingerprint(c) } : null,
     });
   },
-  saveToLibrary(opts) {
+  async saveToLibrary(opts) {
     const { circuit, doc, showToast } = get();
+    let where: Where = opts?.where ?? doc?.where ?? (signedIn() ? "cloud" : "local");
+    let note = "";
+    if (where === "cloud" && !signedIn()) {
+      where = "local";
+      note = " You're signed out, so it was saved as a new entry here.";
+    }
+    const store = where === "cloud" ? cloudStore : localStore;
+    const id = !opts?.asNew && doc?.where === where ? doc.id : null;
+    const saved = fingerprint(circuit); // what is being saved, even if the user keeps editing meanwhile
     try {
-      const e = saveCircuit(circuit, opts?.asNew ? null : (doc?.id ?? null));
-      set({ doc: { id: e.id, saved: fingerprint(circuit) } });
-      showToast(`Saved “${e.title}” to My circuits (this browser).`);
+      let e;
+      try {
+        e = await store.save(circuit, id, id ? doc?.updated : undefined);
+      } catch (err) {
+        if (!(err instanceof ConflictError)) throw err;
+        const when = new Date(err.current.updated).toLocaleString();
+        const pick = await askChoice({
+          title: "Changed somewhere else",
+          message: `“${err.current.title}” was saved from another tab or device (${when}) after you opened it. Overwrite that version with yours, or keep both by saving yours as a copy?`,
+          ok: "Save as copy",
+          alt: "Overwrite",
+        });
+        if (!pick) return false;
+        e = await store.save(circuit, pick === "alt" ? id : null);
+      }
+      set({ doc: { id: e.id, where, updated: e.updated, saved } });
+      showToast(where === "cloud" ? `Saved “${e.title}” to your account.` : `Saved “${e.title}” to My circuits (this browser).${note}`);
       return true;
     } catch (err) {
       showToast((err as Error).message);

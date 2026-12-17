@@ -1,0 +1,11 @@
+# Copy to .dev.vars for local development (`pnpm dev:api`). .dev.vars is not committed.
+# The address the browser uses: the Vite dev server, which forwards /api to Wrangler.
+BETTER_AUTH_URL=http://localhost:5179
+BETTER_AUTH_SECRET=change-me-to-a-long-random-string
+# Email + password sign-in for local testing without Google/GitHub. Never set this in production.
+DEV_LOGIN=1
+# Optional: real sign-in providers (see docs/accounts.md)
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# GITHUB_CLIENT_ID=
+# GITHUB_CLIENT_SECRET=

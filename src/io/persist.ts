@@ -38,24 +38,32 @@ export function parseCircuit(data: unknown): Circuit {
 
 export const serialize = (c: Circuit) => JSON.stringify({ format: FORMAT, circuit: c } satisfies FileV1, null, 1);
 
+/** Which saved entry a working copy belongs to: its id, and whether it lives in this browser or the account. */
+export interface DocRef {
+  id: string;
+  where: "local" | "cloud";
+}
+
 /**
- * The working copy, kept across reloads. `docId` is the My circuits entry it belongs to; storing
+ * The working copy, kept across reloads. `doc` is the My circuits entry it belongs to; storing
  * both in one record means a reload can never pair one circuit with another circuit's entry.
  */
-export function autosave(c: Circuit, docId: string | null = null) {
+export function autosave(c: Circuit, doc: DocRef | null = null) {
   try {
-    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ format: FORMAT, circuit: c, docId }));
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ format: FORMAT, circuit: c, docId: doc?.id ?? null, where: doc?.where ?? null }));
   } catch {
     /* storage full or disabled */
   }
 }
 
-export function loadAutosave(): { circuit: Circuit; docId: string | null } | null {
+export function loadAutosave(): { circuit: Circuit; doc: DocRef | null } | null {
   try {
     const s = localStorage.getItem(AUTOSAVE_KEY);
     if (!s) return null;
     const d = JSON.parse(s);
-    return { circuit: parseCircuit(d), docId: typeof d?.docId === "string" ? d.docId : null };
+    // records written before accounts existed have no `where`: they were always this browser's entries
+    const doc: DocRef | null = typeof d?.docId === "string" ? { id: d.docId, where: d.where === "cloud" ? "cloud" : "local" } : null;
+    return { circuit: parseCircuit(d), doc };
   } catch {
     return null;
   }

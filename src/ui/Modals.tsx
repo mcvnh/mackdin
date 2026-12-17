@@ -7,6 +7,7 @@ import { generateNetlist } from "../model/netlist";
 import { CircuitBuilder } from "../io/examples";
 import { LibraryModal } from "./LibraryModal";
 import { ExamplesModal } from "./ExamplesModal";
+import { AccountModal } from "./AccountModal";
 
 export function Modal({ title, children, wide, className }: { title: string; children: ReactNode; wide?: boolean; className?: string }) {
   const set = useStore((s) => s.set);
@@ -35,6 +36,7 @@ export function Modals() {
   if (modal.kind === "examples") return <ExamplesModal />;
   if (modal.kind === "search") return <SearchPalette />;
   if (modal.kind === "library") return <LibraryModal />;
+  if (modal.kind === "account") return <AccountModal />;
   return null;
 }
 

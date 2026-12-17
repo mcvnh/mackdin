@@ -9,6 +9,8 @@ import { LABEL, NEXT, type ThemePref } from "./theme";
 import { Icon, type IconName } from "./Icon";
 import { useEffect, useRef, useState } from "react";
 import { exportImage } from "../io/image";
+import { useAuth } from "../io/auth";
+import { Avatar } from "./AccountModal";
 
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
@@ -22,6 +24,9 @@ export function Header() {
   const st = useStore();
   const { tool, past, future, circuit } = st;
   const unsaved = useUnsaved();
+  const auth = useAuth();
+  const savesToAccount = st.doc ? st.doc.where === "cloud" : auth.status === "signedIn";
+  const saveWhere = savesToAccount ? "your account" : "My circuits in this browser";
 
   const share = async () => {
     const url = shareUrl(circuit);
@@ -81,11 +86,11 @@ export function Header() {
             <Icon name="new" />
             <span className="tlabel">New</span>
           </button>
-          <button className="tbtn labeled" title="My circuits: saved in this browser (Ctrl+O)" onClick={() => st.set({ modal: { kind: "library" } })}>
+          <button className="tbtn labeled" title={auth.status === "signedIn" ? "My circuits: in your account and this browser (Ctrl+O)" : "My circuits: saved in this browser (Ctrl+O)"} onClick={() => st.set({ modal: { kind: "library" } })}>
             <Icon name="open" />
             <span className="tlabel">Open</span>
           </button>
-          <button className="tbtn labeled" title={unsaved ? "Save to My circuits in this browser (Ctrl+S): unsaved changes" : "Saved in My circuits (Ctrl+S)"} onClick={() => st.saveToLibrary()}>
+          <button className="tbtn labeled" title={unsaved ? `Save to ${saveWhere} (Ctrl+S): unsaved changes` : `Saved in ${saveWhere} (Ctrl+S)`} onClick={() => void st.saveToLibrary()}>
             <Icon name="save" />
             <span className="tlabel">Save</span>
           </button>
@@ -153,6 +158,17 @@ export function Header() {
               <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
             </svg>
           </a>
+          {auth.status === "signedOut" && (
+            <button className="tbtn labeled" title="Sign in to save circuits to your account" onClick={() => st.set({ modal: { kind: "account" } })}>
+              <Icon name="user" />
+              <span className="tlabel">Sign in</span>
+            </button>
+          )}
+          {auth.status === "signedIn" && auth.user && (
+            <button className="tbtn icon account-btn" title={`Account: ${auth.user.email}`} aria-label={`Account: ${auth.user.email}`} onClick={() => st.set({ modal: { kind: "account" } })}>
+              <Avatar />
+            </button>
+          )}
           <button
             className="tbtn icon"
             title={`${LABEL[st.themePref]}: click for ${LABEL[NEXT[st.themePref]].toLowerCase()} (Shift+T)`}

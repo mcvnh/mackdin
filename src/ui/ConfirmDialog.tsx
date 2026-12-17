@@ -6,7 +6,9 @@ interface Ask {
   message: string;
   ok: string;
   danger?: boolean;
-  resolve(yes: boolean): void;
+  /** optional second choice, shown between Cancel and `ok` */
+  alt?: string;
+  resolve(answer: boolean | "alt"): void;
 }
 
 const useConfirm = create<{ ask: Ask | null }>(() => ({ ask: null }));
@@ -16,7 +18,13 @@ export const confirmOpen = () => !!useConfirm.getState().ask;
 /** An in-app replacement for window.confirm: resolves true when the user picks `ok`. */
 export function askConfirm(o: { title: string; message: string; ok: string; danger?: boolean }): Promise<boolean> {
   useConfirm.getState().ask?.resolve(false);
-  return new Promise((resolve) => useConfirm.setState({ ask: { ...o, resolve } }));
+  return new Promise((resolve) => useConfirm.setState({ ask: { ...o, resolve: (a) => resolve(a === true) } }));
+}
+
+/** Like askConfirm with two choices: resolves "ok", "alt", or null for Cancel. */
+export function askChoice(o: { title: string; message: string; ok: string; alt: string; danger?: boolean }): Promise<"ok" | "alt" | null> {
+  useConfirm.getState().ask?.resolve(false);
+  return new Promise((resolve) => useConfirm.setState({ ask: { ...o, resolve: (a) => resolve(a === true ? "ok" : a === "alt" ? "alt" : null) } }));
 }
 
 export function ConfirmDialog() {
@@ -29,9 +37,9 @@ export function ConfirmDialog() {
     return () => before?.focus?.();
   }, [ask]);
   if (!ask) return null;
-  const done = (yes: boolean) => {
+  const done = (answer: boolean | "alt") => {
     useConfirm.setState({ ask: null });
-    ask.resolve(yes);
+    ask.resolve(answer);
   };
   return (
     <div className="modal-backdrop confirm-backdrop" onPointerDown={(e) => e.target === e.currentTarget && done(false)}>
@@ -45,7 +53,7 @@ export function ConfirmDialog() {
           e.stopPropagation();
           if (e.key === "Escape") done(false);
           if (e.key === "Tab") {
-            // keep focus on the two buttons
+            // keep focus on the buttons
             const bs = [...e.currentTarget.querySelectorAll("button")];
             const i = bs.indexOf(document.activeElement as HTMLButtonElement);
             e.preventDefault();
@@ -59,6 +67,11 @@ export function ConfirmDialog() {
           <button className="btn" onClick={() => done(false)}>
             Cancel
           </button>
+          {ask.alt && (
+            <button className="btn" onClick={() => done("alt")}>
+              {ask.alt}
+            </button>
+          )}
           <button ref={okRef} className={`btn ${ask.danger ? "danger" : "primary"}`} onClick={() => done(true)}>
             {ask.ok}
           </button>

@@ -11,11 +11,15 @@ import { useShortcuts, fitView } from "./ui/shortcuts";
 import { useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
+import { initAuth, useAuth } from "./io/auth";
+import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
 import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
 
 let booted = false;
+
+let pendingCloudDoc: string | null = null;
 
 function boot() {
   if (booted) return;
@@ -28,11 +32,26 @@ function boot() {
     const auto = loadAutosave();
     if (auto) {
       // keep the link to its saved entry (if it still exists), and compare against what was saved there
-      const saved = auto.docId ? getSaved(auto.docId) : null;
-      st.loadCircuit(auto.circuit, saved ? { docId: saved.id } : undefined);
-      if (saved) useStore.setState({ doc: { id: saved.id, saved: fingerprint(saved.circuit) } });
+      const saved = auto.doc?.where === "local" ? getSaved(auto.doc.id) : null;
+      st.loadCircuit(auto.circuit);
+      if (saved) useStore.setState({ doc: { id: saved.id, where: "local", updated: saved.updated, saved: fingerprint(saved.circuit) } });
+      // an account entry can only be linked again once we know who is signed in
+      if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc.id;
     } else st.loadCircuit(EXAMPLES[0].build());
   }
+  let wasSignedIn = false;
+  useAuth.subscribe((a) => {
+    if (a.status === "loading") return;
+    if (pendingCloudDoc !== null) {
+      const id = pendingCloudDoc;
+      pendingCloudDoc = null;
+      if (a.status === "signedIn") void restoreCloudDoc(id);
+    }
+    if (a.status === "signedIn" && !wasSignedIn) void onSignedIn();
+    if (a.status !== "signedIn" && wasSignedIn) onSignedOut();
+    wasSignedIn = a.status === "signedIn";
+  });
+  void initAuth();
   if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
@@ -53,7 +72,7 @@ function boot() {
   const flush = () => {
     clearTimeout(t);
     const { circuit, doc } = useStore.getState();
-    autosave(circuit, doc?.id ?? null);
+    autosave(circuit, doc ? { id: doc.id, where: doc.where } : null);
   };
   useStore.subscribe((s, p) => {
     // a different circuit was opened (or its entry changed): write at once; edits are batched

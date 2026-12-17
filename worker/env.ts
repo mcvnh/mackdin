@@ -1,0 +1,16 @@
+/** Bindings and settings the Worker receives (see wrangler.jsonc and .dev.vars.example). */
+export interface Env {
+  DB: D1Database;
+  /** optional: limits API requests per user */
+  API_LIMITER?: RateLimit;
+  /** the site's public origin, e.g. https://opencircuits.example (http://localhost:5179 in development) */
+  BETTER_AUTH_URL: string;
+  /** random secret used to sign session cookies: `openssl rand -base64 32` */
+  BETTER_AUTH_SECRET: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GITHUB_CLIENT_ID?: string;
+  GITHUB_CLIENT_SECRET?: string;
+  /** "1" turns on email + password sign-in. For local testing only: never set it in production. */
+  DEV_LOGIN?: string;
+}

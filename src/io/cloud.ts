@@ -1,0 +1,59 @@
+/**
+ * "My circuits" in the signed-in user's account, through the Worker's /api/circuits (worker/circuits.ts).
+ * The session is an HttpOnly cookie, so requests just go to the same origin.
+ */
+import { parseCircuit } from "./persist";
+import { LIBRARY_FORMAT, parseImport, type SavedCircuit, type SavedInfo } from "./library";
+import { ConflictError, type CircuitStore } from "./circuitStore";
+
+async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/circuits${path}`, {
+      method: init.method ?? "GET",
+      credentials: "same-origin",
+      headers: init.body === undefined ? undefined : { "content-type": "application/json" },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new Error("Couldn't reach the server. Check your connection and try again.");
+  }
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 409 && data.current) throw new ConflictError(data.current as SavedInfo);
+  if (!res.ok) throw new Error(data.error ?? `The server answered ${res.status}.`);
+  return data as T;
+}
+
+/** Circuits from the server are normalized like any opened file. */
+const entry = (e: SavedCircuit): SavedCircuit => ({ ...e, circuit: parseCircuit(e.circuit) });
+
+export const cloudStore: CircuitStore = {
+  where: "cloud",
+  list: async () => (await api<{ circuits: SavedInfo[] }>("")).circuits,
+  async get(id) {
+    try {
+      return entry(await api<SavedCircuit>(`/${encodeURIComponent(id)}`));
+    } catch (e) {
+      if ((e as Error).message === "Not found.") return null;
+      throw e;
+    }
+  },
+  save: async (c, id, base) =>
+    entry(id ? await api<SavedCircuit>(`/${encodeURIComponent(id)}`, { method: "PUT", body: { circuit: c, base } }) : await api<SavedCircuit>("", { method: "POST", body: { circuit: c } })),
+  rename: async (id, title) => void (await api(`/${encodeURIComponent(id)}`, { method: "PATCH", body: { title } })),
+  duplicate: async (id) => entry(await api<SavedCircuit>(`/${encodeURIComponent(id)}/duplicate`, { method: "POST" })),
+  remove: async (id) => void (await api(`/${encodeURIComponent(id)}`, { method: "DELETE" })),
+  async exportAll() {
+    const { circuits } = await api<{ circuits: SavedCircuit[] }>("?full=1");
+    return JSON.stringify({ format: LIBRARY_FORMAT, exported: new Date().toISOString(), circuits: circuits.map(entry) }, null, 1);
+  },
+  importText: (text) => uploadAll(parseImport(text)),
+};
+
+/** Add circuits to the account as new entries, keeping their titles and created dates. */
+export async function uploadAll(list: SavedCircuit[]): Promise<SavedCircuit[]> {
+  const out: SavedCircuit[] = [];
+  for (const e of list) out.push(entry(await api<SavedCircuit>("", { method: "POST", body: { circuit: e.circuit, title: e.title, created: e.created } })));
+  return out;
+}

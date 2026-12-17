@@ -5,3 +5,5 @@ test-results
 *.tsbuildinfo
 playwright-report
 blob-report
+.dev.vars
+.wrangler

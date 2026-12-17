@@ -1,6 +1,7 @@
 /**
- * "My circuits": a library of saved circuits kept in the browser's localStorage only.
+ * "My circuits" in this browser: a library of saved circuits kept in localStorage.
  * Nothing is sent anywhere; exporting downloads a file, importing reads one.
+ * (Circuits saved to an account live in src/io/cloud.ts; src/io/circuitStore.ts puts both behind one interface.)
  */
 import { uid, type Circuit } from "../model/types";
 import { FORMAT, parseCircuit } from "./persist";
@@ -161,6 +162,20 @@ export function exportAll(store: Store = defaultStore()): string {
  * (existing ones are never overwritten). Returns the entries added.
  */
 export function importText(text: string, store: Store = defaultStore()): SavedCircuit[] {
+  const incoming = parseImport(text);
+  const list = read(store);
+  const ids = new Set(list.map((e) => e.id));
+  for (const e of incoming) {
+    if (ids.has(e.id)) e.id = uid("c");
+    ids.add(e.id);
+    list.push(e);
+  }
+  write(store, list);
+  return incoming;
+}
+
+/** The circuits in a library export or a single circuit file, validated. Throws a readable error. */
+export function parseImport(text: string): SavedCircuit[] {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -173,14 +188,6 @@ export function importText(text: string, store: Store = defaultStore()): SavedCi
   else if (d?.format === FORMAT || Array.isArray((d as { parts?: unknown }).parts)) incoming = normalize({ circuit: data });
   else throw new Error("Not an OpenCircuits file.");
   if (!incoming.length) throw new Error("No circuits found in the file.");
-  const list = read(store);
-  const ids = new Set(list.map((e) => e.id));
-  for (const e of incoming) {
-    if (ids.has(e.id)) e.id = uid("c");
-    ids.add(e.id);
-    list.push(e);
-  }
-  write(store, list);
   return incoming;
 }
 

@@ -1,18 +1,10 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { askConfirm } from "./ConfirmDialog";
 import { useStore } from "../store/store";
-import {
-  deleteSaved,
-  duplicateSaved,
-  exportAll,
-  fingerprint,
-  getSaved,
-  importText,
-  librarySize,
-  listSaved,
-  renameSaved,
-  type SavedInfo,
-} from "../io/library";
+import { fingerprint, type SavedInfo } from "../io/library";
+import { localStore, type Where } from "../io/circuitStore";
+import { cloudStore } from "../io/cloud";
+import { useAuth } from "../io/auth";
 import { serialize } from "../io/persist";
 import { download } from "../results/data";
 import { fitView } from "./shortcuts";
@@ -45,32 +37,59 @@ export function useUnsaved() {
 
 export function LibraryModal() {
   const st = useStore();
+  const auth = useAuth();
   const unsaved = useUnsaved();
-  const [rev, setRev] = useState(0); // bump to re-read storage after a change
+  const [tab, setTab] = useState<Where>(() => st.doc?.where ?? (auth.status === "signedIn" ? "cloud" : "local"));
+  const where: Where = auth.status === "signedIn" ? tab : "local";
+  const store = where === "cloud" ? cloudStore : localStore;
+  const [list, setList] = useState<SavedInfo[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const list = useMemo(() => listSaved(), [rev, st.doc]);
-  const size = useMemo(() => librarySize(), [rev, st.doc]);
-  const refresh = () => setRev((r) => r + 1);
-  const guard = (fn: () => void) => {
+  const refresh = useCallback(() => {
+    let live = true;
+    setError(null);
+    store.list().then(
+      (l) => live && setList(l),
+      (e) => live && (setList([]), setError((e as Error).message)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [store]);
+  useEffect(() => {
+    setList(null);
+    return refresh();
+  }, [refresh, st.doc?.id, st.doc?.updated]);
+  const guard = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
     try {
-      fn();
+      await fn();
     } catch (e) {
       st.showToast((e as Error).message);
+    } finally {
+      setBusy(false);
+      refresh();
     }
-    refresh();
   };
+  const isCurrent = (id: string) => st.doc?.id === id && st.doc.where === where;
 
-  const open = async (id: string) => {
-    const e = getSaved(id);
-    if (!e) return refresh();
+  const open = async (id: string, title: string) => {
     if (
       unsaved &&
-      st.doc?.id !== id &&
+      !isCurrent(id) &&
       st.circuit.parts.length &&
-      !(await askConfirm({ title: `Open “${e.title}”?`, message: `Unsaved changes to “${st.circuit.title}” are kept in undo history only.`, ok: "Open" }))
+      !(await askConfirm({ title: `Open “${title}”?`, message: `Unsaved changes to “${st.circuit.title}” are kept in undo history only.`, ok: "Open" }))
     )
       return;
-    st.loadCircuit(e.circuit, { keepHistory: true, docId: e.id });
+    let e;
+    try {
+      e = await store.get(id);
+    } catch (err) {
+      return st.showToast((err as Error).message);
+    }
+    if (!e) return refresh();
+    st.loadCircuit(e.circuit, { keepHistory: true, doc: { id: e.id, where, updated: e.updated } });
     st.set({ modal: null, traces: {} });
     requestAnimationFrame(() => {
       fitView();
@@ -85,18 +104,20 @@ export function LibraryModal() {
     input.multiple = true;
     input.onchange = async () => {
       const added: { id: string; title: string }[] = [];
+      setBusy(true);
       for (const f of Array.from(input.files ?? [])) {
         try {
-          added.push(...importText(await f.text()));
+          added.push(...(await store.importText(await f.text())));
         } catch (e) {
           st.showToast(`${f.name}: ${(e as Error).message}`);
         }
       }
+      setBusy(false);
       refresh();
       if (!added.length) return;
       // a single circuit opens straight away, like opening a file; a library export is just added to the list
       if (added.length === 1) {
-        open(added[0].id);
+        await open(added[0].id, added[0].title);
         st.showToast(`Opened “${added[0].title}”. It is now saved in My circuits.`);
       } else st.showToast(`Imported ${added.length} circuits into My circuits.`);
     };
@@ -104,7 +125,7 @@ export function LibraryModal() {
   };
 
   const row = (e: SavedInfo) => {
-    const current = st.doc?.id === e.id;
+    const current = isCurrent(e.id);
     return (
       <li key={e.id} className={`lib-row${current ? " current" : ""}`}>
         {renaming === e.id ? (
@@ -113,22 +134,25 @@ export function LibraryModal() {
             onSubmit={(ev) => {
               ev.preventDefault();
               const title = String(new FormData(ev.currentTarget).get("title") ?? "");
-              guard(() => renameSaved(e.id, title));
-              // keep the open circuit's title in step with its entry
-              if (current && title.trim()) {
-                st.commit((d) => {
-                  d.title = title.trim();
-                });
-                st.set({ doc: { id: e.id, saved: fingerprint(getSaved(e.id)!.circuit) } });
-              }
               setRenaming(null);
+              void guard(async () => {
+                await store.rename(e.id, title);
+                // keep the open circuit's title in step with its entry
+                if (current && title.trim()) {
+                  st.commit((d) => {
+                    d.title = title.trim();
+                  });
+                  const saved = await store.get(e.id);
+                  if (saved) st.set({ doc: { id: e.id, where, updated: saved.updated, saved: fingerprint(saved.circuit) } });
+                }
+              });
             }}
           >
             <input name="title" className="input" defaultValue={e.title} autoFocus aria-label="New name" onKeyDown={(k) => k.key === "Escape" && (k.stopPropagation(), setRenaming(null))} />
             <button className="btn small primary">Rename</button>
           </form>
         ) : (
-          <button className="lib-open" onClick={() => open(e.id)} title="Open this circuit">
+          <button className="lib-open" onClick={() => open(e.id, e.title)} title="Open this circuit">
             <b>{e.title}</b>
             {current && <span className="lib-badge">{unsaved ? "open · unsaved changes" : "open"}</span>}
             <span className="muted small">
@@ -140,17 +164,19 @@ export function LibraryModal() {
           <button className="icon-btn" title="Rename" aria-label={`Rename ${e.title}`} onClick={() => setRenaming(e.id)}>
             ✎
           </button>
-          <button className="icon-btn" title="Duplicate" aria-label={`Duplicate ${e.title}`} onClick={() => guard(() => duplicateSaved(e.id))}>
+          <button className="icon-btn" title="Duplicate" aria-label={`Duplicate ${e.title}`} onClick={() => guard(() => store.duplicate(e.id))}>
             ⧉
           </button>
           <button
             className="icon-btn"
             title="Download as a file"
             aria-label={`Download ${e.title}`}
-            onClick={() => {
-              const s = getSaved(e.id);
-              if (s) download(fileName(s.title), serialize(s.circuit), "application/json");
-            }}
+            onClick={() =>
+              guard(async () => {
+                const s = await store.get(e.id);
+                if (s) download(fileName(s.title), serialize(s.circuit), "application/json");
+              })
+            }
           >
             <Icon name="download" size={14} />
           </button>
@@ -159,8 +185,8 @@ export function LibraryModal() {
             title="Delete"
             aria-label={`Delete ${e.title}`}
             onClick={async () => {
-              if (!(await askConfirm({ title: `Delete “${e.title}”?`, message: "It will be removed from My circuits. This can't be undone (export it first to keep a copy).", ok: "Delete", danger: true }))) return;
-              guard(() => deleteSaved(e.id));
+              if (!(await askConfirm({ title: `Delete “${e.title}”?`, message: `It will be removed from ${where === "cloud" ? "your account" : "My circuits in this browser"}. This can't be undone (download it first to keep a copy).`, ok: "Delete", danger: true }))) return;
+              await guard(() => store.remove(e.id));
               if (current) st.set({ doc: null });
             }}
           >
@@ -171,39 +197,72 @@ export function LibraryModal() {
     );
   };
 
+  const n = list?.length ?? 0;
+  const here = st.doc?.where === where;
   return (
     <Modal title="My circuits" wide>
+      {auth.status === "signedIn" && (
+        <div className="lib-tabs" role="tablist" aria-label="Where circuits are saved">
+          <button role="tab" aria-selected={where === "cloud"} className={`lib-tab${where === "cloud" ? " on" : ""}`} onClick={() => setTab("cloud")}>
+            Your account
+          </button>
+          <button role="tab" aria-selected={where === "local"} className={`lib-tab${where === "local" ? " on" : ""}`} onClick={() => setTab("local")}>
+            This browser
+          </button>
+        </div>
+      )}
       <div className="lib-toolbar">
-        <button className="btn primary" onClick={() => st.saveToLibrary() && refresh()} title="Save the open circuit (Ctrl+S)">
-          {st.doc ? "Save changes" : "Save current circuit"}
+        <button className="btn primary" disabled={busy} onClick={() => guard(() => st.saveToLibrary({ where }))} title="Save the open circuit (Ctrl+S)">
+          {here ? "Save changes" : where === "cloud" ? "Save current circuit to account" : "Save current circuit"}
         </button>
-        {st.doc && (
-          <button className="btn" onClick={() => st.saveToLibrary({ asNew: true }) && refresh()} title="Save the open circuit as a new entry">
+        {here && (
+          <button className="btn" disabled={busy} onClick={() => guard(() => st.saveToLibrary({ asNew: true, where }))} title="Save the open circuit as a new entry">
             Save as copy
           </button>
         )}
         <span className="grow" />
-        <button className="btn" onClick={importFile} title="Add circuits from a file: an Export all file or a single circuit">
+        <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file or a single circuit">
           Import…
         </button>
         <button
           className="btn"
-          disabled={!list.length}
-          onClick={() => download(`opencircuits-library-${new Date().toISOString().slice(0, 10)}.json`, exportAll(), "application/json")}
+          disabled={!n || busy}
+          onClick={() => guard(async () => download(`opencircuits-library-${new Date().toISOString().slice(0, 10)}.json`, await store.exportAll(), "application/json"))}
           title="Download every saved circuit as one file"
         >
           Export all
         </button>
       </div>
-      {list.length ? (
+      {list === null ? (
+        <p className="lib-empty muted">Loading…</p>
+      ) : error ? (
+        <p className="lib-empty error-text">{error}</p>
+      ) : n ? (
         <ul className="lib-list" aria-label="Saved circuits">
           {list.map(row)}
         </ul>
       ) : (
-        <p className="lib-empty muted">No saved circuits yet. Press Save (Ctrl+S) to keep the open circuit here.</p>
+        <p className="lib-empty muted">No saved circuits{where === "cloud" ? " in your account" : ""} yet. Press Save (Ctrl+S) to keep the open circuit here.</p>
       )}
       <p className="muted small lib-note">
-        {list.length} circuit{list.length === 1 ? "" : "s"} · {kb(size)} · Stored only in this browser. Clearing site data removes them, so use Export all to back up or to move them to another browser.
+        {where === "cloud" ? (
+          <>
+            {n} circuit{n === 1 ? "" : "s"} · Saved in your account ({auth.user?.email}). Open them on any device where you're signed in.
+          </>
+        ) : (
+          <>
+            {n} circuit{n === 1 ? "" : "s"} · {kb(localStore.size?.() ?? 0)} · Stored only in this browser. Clearing site data removes them, so use Export all to back up or to move them to another browser.
+            {auth.status === "signedOut" && (
+              <>
+                {" "}
+                <button className="link-btn" onClick={() => st.set({ modal: { kind: "account" } })}>
+                  Sign in
+                </button>{" "}
+                to keep circuits in an account and open them on any device.
+              </>
+            )}
+          </>
+        )}
       </p>
     </Modal>
   );
