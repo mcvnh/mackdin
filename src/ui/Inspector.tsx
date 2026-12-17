@@ -5,6 +5,7 @@ import type { ParamDef } from "../parts/types";
 import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { PartIcon } from "../editor/PartSymbol";
+import { togglePlotVector } from "../sim/runner";
 
 /** Text field that commits on blur/Enter (one undo step per edit). */
 function CommitInput({ value, onCommit, label, unit, invalid }: { value: string; onCommit(v: string): void; label: string; unit?: string; invalid?: (v: string) => boolean }) {
@@ -77,6 +78,7 @@ export function Inspector() {
           )}
         </dl>
         <p className="muted small">Add a net label (L) to give this net a name.</p>
+        {net && net !== "0" && <PlotNetButton net={net} />}
         <button className="btn danger" onClick={st.deleteSelection}>
           Delete wire
         </button>
@@ -84,6 +86,21 @@ export function Inspector() {
     );
   }
   return <CircuitInfo />;
+}
+
+/** Add the selected wire's net voltage to the results plot (or take it off). */
+function PlotNetButton({ net }: { net: string }) {
+  const vec = `v(${net.toLowerCase()})`;
+  const kind = useStore((s) => s.circuit.analysis.kind);
+  const custom = useStore((s) => s.netlistMode === "custom");
+  const shown = useStore((s) => !!s.traces[vec]?.visible && !!s.result && s.result.kind !== "op" && s.result.vectors.some((v) => v.name === vec));
+  if (custom) return null;
+  if (kind === "op") return <p className="muted small">Choose DC sweep, AC or Transient to plot this net.</p>;
+  return (
+    <button className="btn" onClick={() => togglePlotVector(vec)} aria-pressed={shown}>
+      {shown ? "Hide from plot" : "Plot this net"}
+    </button>
+  );
 }
 
 function CircuitInfo() {

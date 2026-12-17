@@ -76,6 +76,23 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
   useStore.setState({ traces: next });
 }
 
+/**
+ * Show or hide one vector (e.g. `v(n002)`) on the results plot and bring the plot into view.
+ * If the current result doesn't hold it yet (a new wire, or live is off), the analysis is re-run;
+ * the trace keeps its visibility when the new result arrives.
+ */
+export function togglePlotVector(vec: string) {
+  const st = useStore.getState();
+  const r = st.result;
+  const has = !!r && r.kind !== "op" && r.vectors.some((v) => v.name === vec);
+  const cur = st.traces[vec];
+  const visible = !(has && cur?.visible);
+  const used = new Set(Object.values(st.traces).map((t) => t.color));
+  const color = cur?.color ?? PALETTE.find((c) => !used.has(c)) ?? PALETTE[Object.keys(st.traces).length % PALETTE.length];
+  useStore.setState({ traces: { ...st.traces, [vec]: { color, visible } }, ...(visible ? { bottomOpen: true, bottomTab: "plot" as const } : {}) });
+  if (visible && !has) void runMain();
+}
+
 /** Run the configured analysis (or the custom netlist). */
 export async function runMain(opts: { fromLive?: boolean } = {}) {
   const st = useStore.getState();
