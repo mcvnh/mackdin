@@ -75,6 +75,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
 - **AC runs:** magnitude and phase plots side by side.
 - **Export CSV:** downloads the full data of any run.
+- **Image:** downloads the schematic as PNG or SVG, with its live values.
 
 ### Saving, exporting and sharing
 

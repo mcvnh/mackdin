@@ -6,6 +6,8 @@ import { emptyCircuit } from "../model/types";
 import { runMain } from "../sim/runner";
 import { LABEL, NEXT, type ThemePref } from "./theme";
 import { Icon, type IconName } from "./Icon";
+import { useEffect, useRef, useState } from "react";
+import { exportImage } from "../io/image";
 
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
@@ -127,6 +129,7 @@ export function Header() {
             <Icon name="idea" />
             <span className="tlabel">Request feature</span>
           </a>
+          <ExportImageMenu />
           <button className="tbtn labeled" onClick={share} title="Copy a link containing this circuit">
             <Icon name="share" />
             <span className="tlabel">Share</span>
@@ -161,5 +164,56 @@ export function Header() {
         </div>
       </nav>
     </header>
+  );
+}
+
+/** "Image" button: download the schematic as PNG or SVG. */
+function ExportImageMenu() {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => !(e.target as Element).closest?.(".export-menu, .export-btn") && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const pick = (f: "png" | "svg") => {
+    setOpen(false);
+    void exportImage(f);
+  };
+  return (
+    <>
+      <button
+        ref={btn}
+        className="tbtn labeled export-btn"
+        title="Download the schematic as an image"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          const r = btn.current!.getBoundingClientRect();
+          setAt({ x: Math.min(r.left, window.innerWidth - 220), y: r.bottom + 4 });
+          setOpen((o) => !o);
+        }}
+      >
+        <Icon name="image" />
+        <span className="tlabel">Image</span>
+      </button>
+      {open && (
+        <div className="export-menu" role="menu" style={{ left: at.x, top: at.y }}>
+          <button role="menuitem" onClick={() => pick("png")}>
+            <b>PNG</b> <span className="muted small">picture, for documents and chat</span>
+          </button>
+          <button role="menuitem" onClick={() => pick("svg")}>
+            <b>SVG</b> <span className="muted small">vector, sharp at any size</span>
+          </button>
+        </div>
+      )}
+    </>
   );
 }

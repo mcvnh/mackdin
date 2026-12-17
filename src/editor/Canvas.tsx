@@ -518,7 +518,7 @@ export function Canvas() {
             />
           ))}
           {ghost && (
-            <g opacity={0.5} pointerEvents="none">
+            <g opacity={0.5} pointerEvents="none" className="ghost">
               <PartView part={ghost} selected={false} />
             </g>
           )}
