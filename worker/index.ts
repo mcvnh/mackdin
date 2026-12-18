@@ -7,6 +7,7 @@
  *   /api/circuits*   the signed-in user's saved circuits (worker/circuits.ts)
  *   /api/components* the signed-in user's components (worker/components.ts)
  *   /api/shares*     short share links: anyone can open one, only signed-in users make them (worker/shares.ts)
+ *   /api/requests*   feature requests and votes, for signed-in users (worker/requests.ts)
  *   /s/<id>          a share link's page: the app, with that link's title, description and preview
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
@@ -15,6 +16,7 @@ import { handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
 import { handleShares, openShare, openShareImage, shareMeta, type Bucket, type ShareMeta } from "./shares";
 import { sharePage } from "./sharePage";
+import { googleCaptcha, handleRequests } from "./requests";
 import type { Env } from "./env";
 
 const json = (data: unknown, status = 200) =>
@@ -25,12 +27,12 @@ export default {
     const url = new URL(req.url);
     try {
       // a Google client ID isn't secret: the browser needs it to ask for Google Drive access
-      if (url.pathname === "/api/config") return json({ providers: providers(env), devLogin: env.DEV_LOGIN === "1", googleClientId: env.GOOGLE_CLIENT_ID ?? null });
+      if (url.pathname === "/api/config") return json({ providers: providers(env), devLogin: env.DEV_LOGIN === "1", googleClientId: env.GOOGLE_CLIENT_ID ?? null, recaptchaSiteKey: env.RECAPTCHA_SITE_KEY ?? null });
 
       const auth = makeAuth(env);
       if (url.pathname.startsWith("/api/auth/")) return auth.handler(req);
 
-      const area = /^\/api\/(circuits|components|shares)(?:\/|$)/.exec(url.pathname)?.[1];
+      const area = /^\/api\/(circuits|components|shares|requests)(?:\/|$)/.exec(url.pathname)?.[1];
       const db = env.DB as unknown as DB;
       const images = env.SHARE_IMAGES as unknown as Bucket | undefined;
       const edge = typeof caches === "undefined" ? null : caches.default;
@@ -80,12 +82,13 @@ export default {
         const origin = req.headers.get("origin");
         if (req.method !== "GET" && origin && origin !== new URL(env.BETTER_AUTH_URL).origin) return json({ error: "Forbidden." }, 403);
         const session = await auth.api.getSession({ headers: req.headers });
-        if (!session) return json({ error: area === "shares" ? "Sign in to make share links." : "Sign in to use your account." }, 401);
+        if (!session) return json({ error: area === "shares" ? "Sign in to make share links." : area === "requests" ? "Sign in to see and make feature requests." : "Sign in to use your account." }, 401);
         if (env.API_LIMITER) {
           const { success } = await env.API_LIMITER.limit({ key: session.user.id });
           if (!success) return json({ error: "Too many requests. Wait a moment and try again." }, 429);
         }
         if (area === "components") return handleComponents(req, url, db, session.user.id);
+        if (area === "requests") return handleRequests(req, url, db, session.user.id, env.RECAPTCHA_SECRET ? googleCaptcha(env.RECAPTCHA_SECRET) : null);
         if (area === "shares") {
           const res = await handleShares(req, url, db, session.user.id, Date.now, images);
           // a deleted link stops at once here; other locations drop their copies within 5 minutes

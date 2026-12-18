@@ -17,6 +17,11 @@ export const LIMITS = {
   imageBytes: 300 * 1024,
   /** longest description of a share link */
   description: 300,
+  /** longest feature request title and description */
+  requestTitle: 120,
+  requestBody: 2000,
+  /** feature requests one account can make in a day */
+  requestsPerDay: 5,
 } as const;
 
 /** Why the server refused a save; the app offers Google Drive for these. */

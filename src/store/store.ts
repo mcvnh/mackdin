@@ -110,7 +110,7 @@ interface State {
   bottomH: number;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests" } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string };
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**

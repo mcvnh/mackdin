@@ -6,6 +6,8 @@ import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
 import { SHARE_ID, handleShares, imageType, openShare, openShareImage, shareMeta, type Bucket } from "../worker/shares";
 import { LIMITS } from "../src/io/limits";
+import { googleCaptcha, handleRequests, type CaptchaCheck } from "../worker/requests";
+import { applyVote } from "../src/io/requests";
 
 /** A D1-shaped wrapper around node:sqlite, with the real migrations applied. */
 function testDb(): DB & { raw: DatabaseSync } {
@@ -307,5 +309,116 @@ describe("share link previews (worker)", () => {
     expect(imageType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d]))).toBe("image/png");
     expect(imageType(new TextEncoder().encode("RIFF\0\0\0\0WEBPVP8 "))).toBe("image/webp");
     expect(imageType(new TextEncoder().encode("GIF89a"))).toBeNull();
+  });
+});
+
+function requests(db: DB, user: string, captcha: CaptchaCheck | null = null, clock = () => 1_000_000) {
+  return async (method: string, path: string, body?: unknown) => {
+    const url = new URL(`https://oc.test/api/requests${path}`);
+    const req = new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await handleRequests(req, url, db, user, captcha, clock);
+    return { status: res.status, data: res.status === 204 ? null : await res.json() };
+  };
+}
+
+describe("feature requests API (worker)", () => {
+  it("makes requests, lists them with votes, and never shows who wrote them", async () => {
+    const db = testDb();
+    const alice = requests(db, "alice");
+    const bob = requests(db, "bob");
+    const made = await alice("POST", "", { title: "  KiCad   export ", body: "For my PCB\r\n\n\n\nworkflow  " });
+    expect(made.status).toBe(201);
+    expect(made.data).toMatchObject({ title: "KiCad export", body: "For my PCB\n\nworkflow", up: 1, down: 0, score: 1, myVote: 1, mine: true, status: "open" });
+    const list = (await bob("GET", "")).data.requests;
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: made.data.id, mine: false, myVote: 0, score: 1 });
+    expect(JSON.stringify(list)).not.toMatch(/alice/);
+    expect((await alice("POST", "", { title: "ab" })).status).toBe(400);
+    expect((await alice("POST", "", { title: "x".repeat(500) })).data.title).toHaveLength(LIMITS.requestTitle);
+  });
+
+  it("keeps one vote per user, which can flip or be taken back", async () => {
+    const db = testDb();
+    const alice = requests(db, "alice");
+    const bob = requests(db, "bob");
+    const { id } = (await alice("POST", "", { title: "Dark mode plots" })).data;
+    expect((await bob("POST", `/${id}/vote`, { value: -1 })).data).toEqual({ id, up: 1, down: 1, score: 0, myVote: -1 });
+    expect((await bob("POST", `/${id}/vote`, { value: -1 })).data.score).toBe(0);
+    expect((await bob("POST", `/${id}/vote`, { value: 1 })).data).toMatchObject({ up: 2, down: 0, score: 2 });
+    expect((await bob("POST", `/${id}/vote`, { value: 0 })).data).toMatchObject({ up: 1, down: 0, myVote: 0 });
+    expect((await alice("POST", `/${id}/vote`, { value: 0 })).data.score).toBe(0);
+    expect((await bob("POST", `/${id}/vote`, { value: 5 })).status).toBe(400);
+    expect((await bob("POST", `/nope/vote`, { value: 1 })).status).toBe(404);
+  });
+
+  it("sorts by score or by date", async () => {
+    const db = testDb();
+    let t = 0;
+    const alice = requests(db, "alice", null, () => (t += 1000));
+    const bob = requests(db, "bob", null, () => (t += 1000));
+    const a = (await alice("POST", "", { title: "Older one" })).data;
+    const b = (await alice("POST", "", { title: "Newer one" })).data;
+    await bob("POST", `/${a.id}/vote`, { value: 1 });
+    await bob("POST", `/${b.id}/vote`, { value: -1 });
+    expect((await bob("GET", "?sort=top")).data.requests.map((r: { id: string }) => r.id)).toEqual([a.id, b.id]);
+    expect((await bob("GET", "?sort=new")).data.requests.map((r: { id: string }) => r.id)).toEqual([b.id, a.id]);
+  });
+
+  it("lets only the author delete a request, votes and all", async () => {
+    const db = testDb();
+    const alice = requests(db, "alice");
+    const bob = requests(db, "bob");
+    const { id } = (await alice("POST", "", { title: "Delete me" })).data;
+    await bob("POST", `/${id}/vote`, { value: 1 });
+    await bob("DELETE", `/${id}`);
+    expect((await alice("GET", "")).data.requests).toHaveLength(1);
+    expect((await alice("DELETE", `/${id}`)).status).toBe(204);
+    expect((await alice("GET", "")).data.requests).toEqual([]);
+    expect(db.raw.prepare("select count(*) as n from request_votes").get()).toEqual({ n: 0 });
+  });
+
+  it("limits how many requests one account makes in a day", async () => {
+    const db = testDb();
+    let t = 1_000_000;
+    const alice = requests(db, "alice", null, () => (t += 1000));
+    for (let i = 0; i < LIMITS.requestsPerDay; i++) expect((await alice("POST", "", { title: `Idea ${i}` })).status).toBe(201);
+    expect((await alice("POST", "", { title: "One more" })).status).toBe(429);
+    t += 24 * 60 * 60 * 1000;
+    expect((await alice("POST", "", { title: "Next day" })).status).toBe(201);
+  });
+
+  it("checks the reCAPTCHA token when the site has a secret", async () => {
+    const db = testDb();
+    const seen: string[] = [];
+    const check: CaptchaCheck = async (token) => (seen.push(token), token === "good");
+    const alice = requests(db, "alice", check);
+    expect((await alice("POST", "", { title: "No token" })).status).toBe(400);
+    expect((await alice("POST", "", { title: "Bad token", captcha: "bad" })).status).toBe(400);
+    expect((await alice("POST", "", { title: "Good token", captcha: "good" })).status).toBe(201);
+    expect(seen).toEqual(["", "bad", "good"]);
+    expect((await alice("GET", "")).data.requests).toHaveLength(1);
+  });
+
+  it("asks Google to verify the token, and fails closed", async () => {
+    const calls: { url: string; body: string }[] = [];
+    const ok = googleCaptcha("s3cret", (async (url: string, init: RequestInit) => {
+      calls.push({ url, body: String(init.body) });
+      return new Response(JSON.stringify({ success: true }));
+    }) as typeof fetch);
+    expect(await ok("tok")).toBe(true);
+    expect(calls[0].url).toBe("https://www.google.com/recaptcha/api/siteverify");
+    expect(calls[0].body).toBe("secret=s3cret&response=tok");
+    expect(await ok("")).toBe(false);
+    const down = googleCaptcha("s", (async () => { throw new Error("offline"); }) as typeof fetch);
+    expect(await down("tok")).toBe(false);
+    const no = googleCaptcha("s", (async () => new Response(JSON.stringify({ success: false }))) as typeof fetch);
+    expect(await no("tok")).toBe(false);
+  });
+
+  it("updates a request's score when the app votes before the server answers", () => {
+    const r = { id: "x", title: "t", body: "", status: "open" as const, created: 0, up: 3, down: 1, score: 2, myVote: 1, mine: false };
+    expect(applyVote(r, -1)).toMatchObject({ up: 2, down: 2, score: 0, myVote: -1 });
+    expect(applyVote(r, 0)).toMatchObject({ up: 2, down: 1, score: 1, myVote: 0 });
+    expect(applyVote({ ...r, myVote: 0 }, 1)).toMatchObject({ up: 4, score: 3 });
   });
 });

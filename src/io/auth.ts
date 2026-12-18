@@ -20,9 +20,11 @@ interface AuthState {
   providers: string[];
   /** email + password sign-in, for local testing only */
   devLogin: boolean;
+  /** Google reCAPTCHA site key for new feature requests, when the site has one */
+  recaptchaSiteKey: string | null;
 }
 
-export const useAuth = create<AuthState>(() => ({ status: "loading", user: null, providers: [], devLogin: false }));
+export const useAuth = create<AuthState>(() => ({ status: "loading", user: null, providers: [], devLogin: false, recaptchaSiteKey: null }));
 
 export const signedIn = () => useAuth.getState().status === "signedIn";
 
@@ -42,8 +44,8 @@ export async function initAuth() {
   try {
     const res = await fetch("/api/config", { credentials: "same-origin" });
     if (!res.ok || !res.headers.get("content-type")?.includes("application/json")) throw new Error("no API");
-    const cfg = (await res.json()) as { providers: string[]; devLogin: boolean; googleClientId?: string | null };
-    useAuth.setState({ providers: cfg.providers, devLogin: cfg.devLogin });
+    const cfg = (await res.json()) as { providers: string[]; devLogin: boolean; googleClientId?: string | null; recaptchaSiteKey?: string | null };
+    useAuth.setState({ providers: cfg.providers, devLogin: cfg.devLogin, recaptchaSiteKey: cfg.recaptchaSiteKey ?? null });
     initDrive(cfg.googleClientId);
     if (!cfg.providers.length && !cfg.devLogin) return useAuth.setState({ status: "unavailable" });
   } catch {

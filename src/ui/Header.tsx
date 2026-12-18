@@ -14,7 +14,7 @@ import { setChatOpen } from "./ChatPanel";
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
 const REPO_URL = "https://github.com/mcvnh/open-circuits";
-// New GitHub issue, prefilled as a feature request (the "enhancement" label exists in every new repo).
+// Sites without accounts: a new GitHub issue, prefilled as a feature request (the "enhancement" label exists in every new repo).
 const FEATURE_URL =
   `${REPO_URL}/issues/new?labels=enhancement&title=${encodeURIComponent("Feature request: ")}` +
   `&body=${encodeURIComponent("**What would you like OpenCircuits to do?**\n\n\n**Why would it help?** (what you're building, what's missing today)\n\n")}`;
@@ -160,17 +160,30 @@ export function Header() {
         </div>
         <div className="group right">
           {!viewing && <AiButton />}
-          <a
-            className="tbtn labeled feature-req"
-            href={FEATURE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            data-tip="Request a feature"
-            aria-label="Request a feature on GitHub (opens in a new tab)"
-          >
-            <Icon name="idea" />
-            <span className="tlabel">Request feature</span>
-          </a>
+          {auth.status === "unavailable" ? (
+            // no accounts on this site (static hosting): requests go to GitHub instead
+            <a
+              className="tbtn labeled feature-req"
+              href={FEATURE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-tip="Request a feature"
+              aria-label="Request a feature on GitHub (opens in a new tab)"
+            >
+              <Icon name="idea" />
+              <span className="tlabel">Request feature</span>
+            </a>
+          ) : (
+            <button
+              className="tbtn labeled feature-req"
+              data-tip={auth.status === "signedIn" ? "Feature requests" : "Sign in to request features"}
+              aria-label="Feature requests"
+              onClick={() => st.set({ modal: { kind: "requests" } })}
+            >
+              <Icon name="idea" />
+              <span className="tlabel">Request feature</span>
+            </button>
+          )}
           {!viewing && (
             <button
               className="tbtn labeled"

@@ -10,6 +10,7 @@ import { ExamplesModal } from "./ExamplesModal";
 import { AccountModal, PRIVACY_URL, TERMS_URL } from "./AccountModal";
 import { MakeComponentModal } from "./ComponentDialog";
 import { ShareModal } from "./ShareModal";
+import { RequestsModal } from "./RequestsModal";
 import { ImportSpiceModal } from "./SpiceImport";
 import { EditSymbolModal } from "./SymbolEditor";
 import { getComponent } from "../io/components";
@@ -44,6 +45,7 @@ export function Modals() {
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
   if (modal.kind === "share") return <ShareModal />;
+  if (modal.kind === "requests") return <RequestsModal />;
   if (modal.kind === "spice") return <ImportSpiceModal edit={modal.id ? (getComponent(modal.id) ?? undefined) : undefined} />;
   if (modal.kind === "symbol") {
     // the library's newest version when it has one, otherwise the placed copy's own

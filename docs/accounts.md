@@ -74,6 +74,15 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
 
 9. **Publish a privacy policy and terms.** `public/privacy.html` and `public/terms.html` are served at `/privacy` and `/terms`, and the Sign in window links to them. Change who runs the site, its address and the contact in both, and check what your local law requires. Google's OAuth consent screen asks for these two addresses (`https://YOUR-SITE/privacy` and `https://YOUR-SITE/terms`).
 
+10. **Optional: reCAPTCHA for feature requests.** Signed-in users can suggest features and vote on them in the app (*Request feature*, stored in D1 by `migrations/0005_feature_requests.sql`). To check new requests with Google reCAPTCHA, create a **reCAPTCHA v2, "Invisible reCAPTCHA badge"** key at <https://www.google.com/recaptcha/admin> with your site's domain, then:
+    ```bash
+    npx wrangler secret put RECAPTCHA_SITE_KEY
+    ```
+    ```bash
+    npx wrangler secret put RECAPTCHA_SECRET
+    ```
+    Without both, requests are still limited to signed-in users and to 5 per account a day, but aren't checked. The site key isn't secret (`/api/config` passes it to the browser); it is a secret here only so it lives beside the other one. To mark a request planned, done or declined, set its `status` in D1, e.g. `npx wrangler d1 execute DB --remote --command "update requests set status = 'planned' where id = '…'"`.
+
 Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
 
 ## Limits and cost

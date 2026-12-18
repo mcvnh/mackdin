@@ -2776,3 +2776,93 @@ label.inline {
 .image-row {
   margin-top: 0;
 }
+
+/* ---------- feature requests ---------- */
+.requests-modal p {
+  margin: 0 0 12px;
+}
+.req-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.req-form {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.req-form textarea {
+  resize: vertical;
+}
+.req-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(60vh, 520px);
+  overflow-y: auto;
+}
+.req-item {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.req-item:first-child {
+  border-top: none;
+}
+.req-votes {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 36px;
+}
+.req-votes .icon-btn {
+  padding: 2px 6px;
+  line-height: 0;
+}
+.req-votes .icon-btn.on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.req-votes .icon-btn.on.down {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+.req-score {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.req-main {
+  flex: 1;
+  min-width: 0;
+}
+.req-main h3 {
+  margin: 2px 0 4px;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.requests-modal .req-body {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.req-status.done {
+  background: color-mix(in srgb, #16a34a 15%, transparent);
+  color: #16a34a;
+}
+.req-status.declined {
+  background: var(--panel-2);
+  color: var(--muted);
+}
+/* the invisible reCAPTCHA's floating badge: the request form shows Google's notice instead */
+.grecaptcha-badge {
+  visibility: hidden;
+}
