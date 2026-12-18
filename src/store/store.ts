@@ -24,6 +24,13 @@ const readSession = (k: string) => {
   }
 };
 
+/** An edit was tried on a read-only share link: say how to change it (once, not on every keystroke). */
+const READ_ONLY_MSG = "This shared circuit is read-only. Duplicate it to make changes.";
+function readOnly() {
+  const { toast, showToast } = useStore.getState();
+  if (toast !== READ_ONLY_MSG) showToast(READ_ONLY_MSG);
+}
+
 /** The My circuits store for each place. */
 export const storeFor = (w: Where): CircuitStore => (w === "cloud" ? cloudStore : w === "drive" ? driveStore : localStore);
 
@@ -107,6 +114,11 @@ interface State {
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**
+   * A short share link open read-only (/s/<id>): the share's id. Nothing on the circuit can change
+   * and nothing is autosaved; Duplicate (duplicateShared) makes an editable copy.
+   */
+  viewing: string | null;
+  /**
    * The saved entry being edited: where it lives (this browser or the account), its canonical saved
    * form (for the unsaved-changes dot), and its `updated` time when opened or last saved, which
    * account saves send so a change made elsewhere in the meantime isn't silently overwritten.
@@ -127,7 +139,10 @@ interface Actions {
   cancelGesture(): void;
   undo(): void;
   redo(): void;
-  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; doc?: Omit<Doc, "saved"> }): void;
+  /** Opening any circuit leaves the read-only view, unless `viewing` names the share being opened. */
+  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; doc?: Omit<Doc, "saved">; viewing?: string }): void;
+  /** Leave the read-only view of a share link with an editable, unsaved copy of its circuit. */
+  duplicateShared(): void;
   /**
    * Save the circuit to "My circuits", overwriting the open entry. A circuit not yet saved goes to the
    * account when signed in, else to this browser; `where` picks explicitly.
@@ -245,6 +260,7 @@ export const useStore = create<Store>()((set, get) => ({
   drawer: null,
   modal: null,
   embed: null,
+  viewing: null,
   doc: null,
   toast: null,
   themePref: loadPref(),
@@ -253,15 +269,18 @@ export const useStore = create<Store>()((set, get) => ({
   set: (p) => set(p),
 
   commit(fn) {
+    if (get().viewing) return readOnly();
     const { circuit, past } = get();
     const next = produce(circuit, fn);
     if (next === circuit) return;
     set({ circuit: next, past: [...past, circuit].slice(-HISTORY_LIMIT), future: [] });
   },
   mutate(fn) {
+    if (get().viewing) return;
     set({ circuit: produce(get().circuit, fn) });
   },
   beginGesture() {
+    if (get().viewing) return;
     set({ gestureBase: get().circuit });
   },
   endGesture() {
@@ -274,13 +293,13 @@ export const useStore = create<Store>()((set, get) => ({
     if (gestureBase) set({ circuit: gestureBase, gestureBase: null });
   },
   undo() {
-    const { past, circuit, future } = get();
-    if (!past.length) return;
+    const { past, circuit, future, viewing } = get();
+    if (!past.length || viewing) return;
     set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [circuit, ...future], selParts: [], selWires: [] });
   },
   redo() {
-    const { past, circuit, future } = get();
-    if (!future.length) return;
+    const { past, circuit, future, viewing } = get();
+    if (!future.length || viewing) return;
     set({ circuit: future[0], future: future.slice(1), past: [...past, circuit], selParts: [], selWires: [] });
   },
   loadCircuit(c, opts) {
@@ -299,9 +318,21 @@ export const useStore = create<Store>()((set, get) => ({
       netlistMode: "schematic",
       tool: { kind: "select" },
       doc: opts?.doc ? { ...opts.doc, saved: fingerprint(c) } : null,
+      viewing: opts?.viewing ?? null,
     });
   },
+  duplicateShared() {
+    const { circuit, viewing, showToast } = get();
+    if (!viewing) return;
+    // a new, unsaved circuit: undo still goes back to what was on the board before the link
+    set({ viewing: null, doc: null, circuit: { ...circuit, title: `${circuit.title} (copy)` } });
+    showToast("This copy is yours to change. Save it to keep it.");
+  },
   async saveToLibrary(opts) {
+    if (get().viewing) {
+      readOnly();
+      return false;
+    }
     const { circuit, doc, showToast } = get();
     let where: Where = opts?.where ?? doc?.where ?? (signedIn() ? "cloud" : "local");
     let note = "";

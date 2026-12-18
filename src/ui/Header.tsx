@@ -30,6 +30,10 @@ export function Header() {
   const saveWhere = target === "cloud" ? "your account" : target === "drive" ? "your Google Drive" : "My circuits in this browser";
 
   const share = () => st.set({ modal: { kind: "share" } });
+  // short links belong to an account; with no accounts on the site (static hosting) the link carries the circuit
+  const canShare = auth.status === "signedIn" || auth.status === "unavailable";
+  /** a share link open read-only: no editing tools, a way to make an editable copy instead */
+  const viewing = !!st.viewing;
 
   return (
     <header className="header">
@@ -42,7 +46,12 @@ export function Header() {
       </div>
       <div className="title-box" title={unsaved ? "Unsaved changes" : "Circuit title"}>
         <span className="title-text">{circuit.title}</span>
-        {unsaved && (
+        {viewing && (
+          <span className="readonly-badge" title="A shared circuit: you can run it and look around. Duplicate it to change it.">
+            Read-only
+          </span>
+        )}
+        {unsaved && !viewing && (
           <span className="unsaved-dot" role="img" aria-label="unsaved changes">
             •
           </span>
@@ -50,6 +59,7 @@ export function Header() {
       </div>
       <nav className="toolbar" aria-label="Editor tools">
         <div className="group mobile-only">
+{!viewing && (
           <button
             className={`tbtn icon${st.drawer === "parts" ? " on" : ""}`}
             aria-label="Parts"
@@ -58,6 +68,7 @@ export function Header() {
           >
             <Icon name="parts" />
           </button>
+          )}
           <button
             className={`tbtn icon mobile-only props-btn${st.drawer === "side" ? " on" : ""}${st.selParts.length + st.selWires.length ? " has-sel" : ""}`}
             aria-label="Properties and simulation settings"
@@ -68,6 +79,13 @@ export function Header() {
           </button>
         </div>
         <div className="group">
+          {viewing && (
+            <button className="btn primary duplicate-btn" title="Make your own copy of this shared circuit to change and save" onClick={st.duplicateShared}>
+              <Icon name="new" size={14} />
+              Duplicate to edit
+            </button>
+          )}
+          {!viewing && (
           <button className="tbtn labeled" onClick={async () => {
             if (st.circuit.parts.length || st.circuit.wires.length) {
               const yes = await askConfirm({ title: "Start a new circuit?", message: `This clears “${st.circuit.title}” from the board. You can undo it.`, ok: "Start new" });
@@ -78,19 +96,23 @@ export function Header() {
             <Icon name="new" />
             <span className="tlabel">New</span>
           </button>
+          )}
           <button className="tbtn labeled" title={auth.status === "signedIn" ? "My circuits: in your account and this browser (Ctrl+O)" : "My circuits: saved in this browser (Ctrl+O)"} onClick={() => st.set({ modal: { kind: "library" } })}>
             <Icon name="open" />
             <span className="tlabel">Open</span>
           </button>
+          {!viewing && (
           <button className="tbtn labeled" title={unsaved ? `Save to ${saveWhere} (Ctrl+S): unsaved changes` : `Saved in ${saveWhere} (Ctrl+S)`} onClick={() => void st.saveToLibrary()}>
             <Icon name="save" />
             <span className="tlabel">Save</span>
           </button>
+          )}
           <button className="tbtn labeled" onClick={() => st.set({ modal: { kind: "examples" } })}>
             <Icon name="examples" />
             <span className="tlabel">Examples</span>
           </button>
         </div>
+        {!viewing && (
         <div className="group">
           <button className="tbtn icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={st.undo}>
             <Icon name="undo" />
@@ -99,7 +121,10 @@ export function Header() {
             <Icon name="redo" />
           </button>
         </div>
+        )}
         <div className="group">
+          {!viewing && (
+          <>
           <button className={`tbtn labeled${tool.kind === "select" ? " on" : ""}`} title="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
             <Icon name="select" />
             <span className="tlabel">Select</span>
@@ -116,13 +141,15 @@ export function Header() {
             <Icon name="mirror" />
             <span className="tlabel">Mirror</span>
           </button>
+          </>
+          )}
           <button className="tbtn labeled" title="Fit to view (F)" onClick={fitView}>
             <Icon name="fit" />
             <span className="tlabel">Fit</span>
           </button>
         </div>
         <div className="group right">
-          <AiButton />
+          {!viewing && <AiButton />}
           <a
             className="tbtn labeled feature-req"
             href={FEATURE_URL}
@@ -135,10 +162,17 @@ export function Header() {
             <span className="tlabel">Request feature</span>
           </a>
           <ExportImageMenu />
-          <button className="tbtn labeled" onClick={share} title="Share a link to this circuit, or embed it in a web page">
-            <Icon name="share" />
-            <span className="tlabel">Share</span>
-          </button>
+          {!viewing && (
+            <button
+              className="tbtn labeled"
+              onClick={share}
+              disabled={!canShare}
+              title={canShare ? "Share a link to this circuit, or embed it in a web page" : "Sign in to share a link to this circuit"}
+            >
+              <Icon name="share" />
+              <span className="tlabel">Share</span>
+            </button>
+          )}
           <a
             className="tbtn icon"
             href={REPO_URL}

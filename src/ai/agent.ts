@@ -159,6 +159,8 @@ export async function sendMessage(text: string) {
   const env: ToolEnv = {
     circuit: () => useStore.getState().circuit,
     update: (c) => {
+      // a read-only share link on the board: the AI can look and simulate, not change it
+      if (useStore.getState().viewing) return;
       changed = true;
       useStore.setState({ circuit: c, selParts: [], selWires: [] });
     },

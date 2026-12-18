@@ -2723,3 +2723,37 @@ label.inline {
 .share-preview figcaption {
   margin-top: 4px;
 }
+
+/* ---------- a share link open read-only (/s/<id>) ---------- */
+/* no parts list: the canvas takes its column (phones already stack everything in one column) */
+@media (min-width: 901px) {
+  .app.viewing {
+    grid-template-columns: 0 minmax(0, 1fr) 292px;
+  }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .app.viewing {
+    grid-template-columns: 0 minmax(0, 1fr) 260px;
+  }
+}
+.side-fields {
+  display: contents;
+}
+.readonly-badge {
+  flex: none;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted, inherit);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.duplicate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}

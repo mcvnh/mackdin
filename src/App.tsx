@@ -35,18 +35,27 @@ function bootEmbed(id: string) {
   void loadEmbed(id);
 }
 
-/** /s/<id>: open a short share link on the board (undo brings back what was there), then tidy the address. */
+const EDITOR_TITLE = "OpenCircuits — circuit simulator in your browser";
+
+/**
+ * /s/<id>: show a short share link read-only, keeping its address so it can be reloaded and passed
+ * on. Duplicate makes an editable copy; undo after that brings back what was on the board before.
+ */
 async function openShortLink(id: string) {
   const { showToast, loadCircuit } = useStore.getState();
   try {
-    loadCircuit(await openShare(id), { keepHistory: true });
+    loadCircuit(await openShare(id), { keepHistory: true, viewing: id });
     requestAnimationFrame(fitView);
   } catch (e) {
     showToast((e as Error).message);
+    leaveShareAddress();
   }
-  history.replaceState(null, "", "/");
-  // the page came with the link's own title (for link previews); the editor moves on from it
-  document.title = "OpenCircuits — circuit simulator in your browser";
+}
+
+/** Back to the editor's own address and title (the page came with the link's, for link previews). */
+function leaveShareAddress() {
+  if (shareRoute()) history.replaceState(null, "", "/");
+  document.title = EDITOR_TITLE;
 }
 
 /** The full editor inside someone else's frame could be used to trick signed-in people into clicks. */
@@ -72,7 +81,10 @@ function boot() {
   if (shared) st.loadCircuit(shared);
   else {
     const auto = loadAutosave();
-    if (auto) {
+    if (auto && route?.mode === "open") {
+      // a share link goes on top read-only; what was here stays one undo away once it's duplicated
+      st.loadCircuit(auto.circuit);
+    } else if (auto) {
       // keep the link to its saved entry (if it still exists), and compare against what was saved there
       const saved = auto.doc?.where === "local" ? getSaved(auto.doc.id) : null;
       st.loadCircuit(auto.circuit);
@@ -114,7 +126,9 @@ function boot() {
   let t: ReturnType<typeof setTimeout>;
   const flush = () => {
     clearTimeout(t);
-    const { circuit, doc } = useStore.getState();
+    const { circuit, doc, viewing } = useStore.getState();
+    // a share link being viewed isn't your work: the last autosave (your board) stays as it was
+    if (viewing) return;
     autosave(circuit, doc ? { id: doc.id, where: doc.where } : null);
   };
   useStore.subscribe((s, p) => {
@@ -124,6 +138,11 @@ function boot() {
       } catch {
         /* storage blocked: the panel just starts closed after a reload */
       }
+    // the read-only view was left (Duplicate, New, Open…): the address is the editor's again
+    if (p.viewing && !s.viewing) {
+      leaveShareAddress();
+      return flush();
+    }
     // a different circuit was opened (or its entry changed): write at once; edits are batched
     if (s.doc?.id !== p.doc?.id) flush();
     else if (s.circuit !== p.circuit) {
@@ -161,15 +180,25 @@ function Editor() {
   const bottomH = useStore((s) => s.bottomH);
   const drawer = useStore((s) => s.drawer);
   const set = useStore((s) => s.set);
-  const chatOpen = useChat((s) => s.open);
+  const viewing = useStore((s) => !!s.viewing);
+  const duplicateShared = useStore((s) => s.duplicateShared);
+  const chatOpen = useChat((s) => s.open) && !viewing;
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
       <Header />
-      <PartsPanel />
+      {!viewing && <PartsPanel />}
       <main className="stage">
         <Canvas />
         <div className="status-bar" aria-live="polite">
-          {tool.kind === "place" && (
+          {viewing && (
+            <span>
+              Shared circuit, read-only: run it, select parts to see their values, drag to pan ·{" "}
+              <button className="link" onClick={duplicateShared}>
+                Duplicate to edit
+              </button>
+            </span>
+          )}
+          {!viewing && tool.kind === "place" && (
             <span>
               Placing <b>{tool.type}</b>: click to place<span className="desktop-only"> · <kbd>R</kbd> rotate · <kbd>M</kbd> mirror · <kbd>Esc</kbd> done</span>
               <button className="link mobile-only" onClick={() => set({ tool: { kind: "select" } })}>
@@ -177,7 +206,7 @@ function Editor() {
               </button>
             </span>
           )}
-          {tool.kind === "wire" && (
+          {!viewing && tool.kind === "wire" && (
             <span>
               Wire: click a start point, click to bend or finish (ends on a pin or wire)<span className="desktop-only"> · <kbd>Esc</kbd> stop</span>
               <button className="link mobile-only" onClick={() => set({ tool: { kind: "select" } })}>
@@ -185,7 +214,7 @@ function Editor() {
               </button>
             </span>
           )}
-          {tool.kind === "select" && (
+          {!viewing && tool.kind === "select" && (
             <span className="muted">
               Drag from a pin to wire<span className="desktop-only"> · <kbd>/</kbd> find parts · <kbd>?</kbd> shortcuts</span>
               <span className="mobile-only"> · drag empty space to pan, pinch to zoom</span>
@@ -197,7 +226,10 @@ function Editor() {
         <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
           ×
         </button>
-        <Inspector />
+        {/* read-only share link: values can be read, not changed (simulation settings stay usable to run it) */}
+        <fieldset className="side-fields" disabled={viewing}>
+          <Inspector />
+        </fieldset>
         <AnalysisPanel />
       </aside>
       {chatOpen && <ChatPanel />}

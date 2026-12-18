@@ -213,6 +213,16 @@ export function Canvas() {
     }
     if (e.button !== 0) return;
 
+    if (st.viewing) {
+      // a read-only share link: click to select and inspect, drag to pan; nothing moves or gets wired
+      const part = hitPart(st.circuit, w);
+      const wire = part ? null : hitWire(st.circuit, w, tl);
+      if (part || wire) return st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], e.shiftKey || e.metaKey || e.ctrlKey);
+      st.clearSelection();
+      gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
+      return;
+    }
+
     if (tool.kind === "place" && touch) {
       // placed when the finger lifts, so a pinch or pan doesn't drop parts
       gesture.current = { kind: "tapplace", sx: e.clientX, sy: e.clientY, at: { x: snap(w.x), y: snap(w.y) } };
