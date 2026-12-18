@@ -12,8 +12,9 @@ import type { NetlistResult } from "./netlist";
 import type { SimResult } from "../sim/engine";
 import type { LiveOp } from "../store/store";
 import { eng, parseSpice } from "./units";
+import { logicLevel, ohmsFrom } from "../parts/library";
 
-export const METER_TYPES = new Set(["voltmeter", "ammeter", "wattmeter"]);
+export const METER_TYPES = new Set(["voltmeter", "ammeter", "wattmeter", "ohmmeter", "logicprobe"]);
 const SINE_SOURCES: Record<string, string> = { vsin: "1k", isin: "1k", mains: "50" };
 
 /** Value of y at time tt, linearly interpolated (x ascending). */
@@ -325,7 +326,15 @@ export function meterReadings(src: MeterSource): Map<string, MeterReading> {
   for (const p of meters) {
     const pins = nl.nets.pinNets.get(p.id);
     if (!pins) continue;
-    if (p.type === "voltmeter") {
+    if (p.type === "ohmmeter") {
+      const iv = byName.get(nl.currents.get(p.id) ?? "");
+      if (!iv) continue;
+      out.set(p.id, ohmReading(valueAt(x, iv, w.t1)));
+    } else if (p.type === "logicprobe") {
+      const a = volt(pins[0]);
+      if (!a) continue;
+      out.set(p.id, logicReading(p, valueAt(x, a, w.t1)));
+    } else if (p.type === "voltmeter") {
       const a = volt(pins[0]);
       const b = volt(pins[1]);
       if (!a || !b) continue;
@@ -354,6 +363,26 @@ export function meterReadings(src: MeterSource): Map<string, MeterReading> {
   return out;
 }
 
+/** An ohmmeter's display from its source current. */
+function ohmReading(i: number): MeterReading {
+  const r = ohmsFrom(i);
+  if (!Number.isFinite(r)) return { display: ["OL"], rows: [["Resistance", "over 100 MΩ (open)"]] };
+  return { display: [fmt(r, "Ω")], rows: [["Resistance", fmt(r, "Ω")]], note: "Measured with a 0.5 V test voltage: switch the circuit's own sources off for a true reading." };
+}
+
+/** A logic probe's display from the voltage on its tip. */
+function logicReading(p: PartInstance, v: number): MeterReading {
+  const lv = logicLevel(p.params, v) ?? "?";
+  return {
+    display: [lv],
+    rows: [
+      ["Level", lv === "1" ? "high" : lv === "0" ? "low" : "undecided"],
+      ["Voltage", fmt(v, "V")],
+    ],
+    ...(lv === "?" ? { note: "Between 30 % and 70 % of logic high: neither a clean 0 nor a clean 1." } : {}),
+  };
+}
+
 const LIVE_AC_NOTE =
   "Live simulation runs the AC sources at their RMS value as a steady voltage, so this is V × I: the apparent power. Run a transient for real power and power factor.";
 
@@ -372,8 +401,13 @@ function liveReading(p: PartInstance, op: LiveOp, pins: string[] | undefined, ac
     const b = volt(pins?.[1]);
     return a === undefined || b === undefined ? null : steady(a - b, "V");
   }
+  if (p.type === "logicprobe") {
+    const a = volt(pins?.[0]);
+    return a === undefined ? null : logicReading(p, a);
+  }
   const i = op.partI[p.id];
   if (i === undefined) return null;
+  if (p.type === "ohmmeter") return ohmReading(i);
   if (p.type === "ammeter") return steady(i, "A");
   const a = volt(pins?.[0]);
   const n = volt(pins?.[2]);

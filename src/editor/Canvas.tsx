@@ -6,7 +6,7 @@ import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
-import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
+import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -545,7 +545,7 @@ export function Canvas() {
               key={p.id}
               part={p}
               selected={selP.has(p.id)}
-              glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id]) : undefined}
+              glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id], p.type === "logicprobe" ? pinVolt(nets.pinNets.get(p.id)?.[0], liveOp?.nodeV) : undefined) : undefined}
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               overload={over.has(p.id)}
@@ -736,8 +736,11 @@ const FlowLabels = memo(function FlowLabels({ segs, electrons }: { segs: FlowSeg
   );
 });
 
+/** Live voltage of a net (ground is 0). */
+const pinVolt = (net: string | undefined, nodeV: Record<string, number> | undefined) => (net === undefined || !nodeV ? undefined : net === "0" ? 0 : nodeV[net.toLowerCase()]);
+
 /** Brightness (0..1+) of light-emitting parts from their live current. */
-function glowOf(p: PartInstance, i: number | undefined, ch?: number[]): { color: string; level: number } | undefined {
+function glowOf(p: PartInstance, i: number | undefined, ch?: number[], pinV?: number): { color: string; level: number } | undefined {
   if (p.type === "rgbled") {
     // each colour's brightness relative to the rated current; the glow is their additive mix
     if (!ch) return undefined;
@@ -748,6 +751,7 @@ function glowOf(p: PartInstance, i: number | undefined, ch?: number[]): { color:
     const [r, g, b] = lv.map((x) => Math.round(255 * Math.sqrt(x / m)));
     return { color: `rgb(${r},${g},${b})`, level: m };
   }
+  if (p.type === "logicprobe") return logicLevel(p.params, pinV) === "1" ? { color: "#ef4444", level: 1 } : undefined;
   if (i === undefined) return undefined;
   if (p.type === "led") return { color: (LED_COLORS[p.params.color] ?? LED_COLORS.red).color, level: i / (parseSpice(p.params.irated) || 0.02) };
   if (p.type === "lamp") return { color: "#fbbf24", level: (i * i * lampResistance(p.params)) / (parseSpice(p.params.P) || 5) };

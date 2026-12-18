@@ -26,17 +26,39 @@ export interface Overload {
 }
 
 /** The part's limit, when it has one: max power (resistor, lamp) or max current (LED). */
-export function ratingOf(p: PartInstance): { kind: "power" | "current"; max: number } | null {
+export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltage"; max: number } | null {
   if (p.type === "resistor") return { kind: "power", max: parseSpice(p.params.prated ?? "250m") || 0.25 };
   // a lamp tolerates a little over-voltage; 20% over its wattage shortens its life a lot
   if (p.type === "lamp") return { kind: "power", max: 1.2 * (parseSpice(p.params.P ?? "5") || 5) };
   if (p.type === "led") return { kind: "current", max: parseSpice(p.params.imax ?? "30m") || 0.03 };
+  if (p.type === "optocoupler") return { kind: "current", max: parseSpice(p.params.ifmax ?? "50m") || 0.05 };
+  if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
+  if (p.type === "electrolytic") return { kind: "voltage", max: parseSpice(p.params.vrated ?? "25") || 25 };
   return null;
 }
 
-export function overloadOf(p: PartInstance, power: number | undefined, i: number | undefined): Overload | null {
+/** Voltage from a part's first pin to its second, from live node voltages. */
+export function partVoltage(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined): number | undefined {
+  if (!pinNets || pinNets.length < 2 || !nodeV) return undefined;
+  const v = (n: string) => (n === "0" ? 0 : nodeV[n.toLowerCase()]);
+  const a = v(pinNets[0]);
+  const b = v(pinNets[1]);
+  return a === undefined || b === undefined ? undefined : a - b;
+}
+
+/** an electrolytic tolerates about a volt of reverse bias before its oxide layer breaks down */
+const REVERSE_OK = 1;
+
+export function overloadOf(p: PartInstance, power: number | undefined, i: number | undefined, v?: number): Overload | null {
   const r = ratingOf(p);
   if (!r) return null;
+  if (r.kind === "voltage") {
+    if (v === undefined) return null;
+    if (v < -REVERSE_OK)
+      return { actual: `${eng(v, "V")}`, limit: "reverse bias", message: `${p.name} is reverse biased (${eng(v, "V")} on its + lead): an electrolytic capacitor can heat up and burst. Turn it round.` };
+    if (v > r.max) return { actual: eng(v, "V"), limit: `${eng(r.max, "V")} rating`, message: `${p.name} has ${eng(v, "V")} across it, over its ${eng(r.max, "V")} rating: use a higher-voltage capacitor.` };
+    return null;
+  }
   if (r.kind === "power") {
     if (power === undefined || !(power > r.max)) return null;
     const rated = p.type === "lamp" ? `${eng(r.max / 1.2, "W")} lamp` : `${eng(r.max, "W")} rating`;
@@ -55,7 +77,8 @@ export function overloads(c: Circuit, live: { nodeV: Record<string, number>; par
   const nets = extractNets(c);
   for (const p of rated) {
     const i = live.partI[p.id];
-    const o = overloadOf(p, partPower(nets.pinNets.get(p.id), live.nodeV, i), i);
+    const pins = nets.pinNets.get(p.id);
+    const o = overloadOf(p, partPower(pins, live.nodeV, i), i, partVoltage(pins, live.nodeV));
     if (o) out.set(p.id, o);
   }
   return out;

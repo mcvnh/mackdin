@@ -49,4 +49,17 @@ export const PMOS: DeviceModel[] = [
   { value: "P90", label: "90 nm PMOS (BSIM4)", text: "", include: "modelcard.CMOS90" },
 ];
 
-export const opts = (ms: DeviceModel[]) => ms.map((m) => ({ value: m.value, label: m.label }));
+/* JFETs: level-1 (Shichman-Hodges) approximations of the vendor models. As in SPICE, Vto is the
+ * pinch-off voltage and is negative for both channel types (depletion mode). */
+export const NJF: DeviceModel[] = [
+  { value: "J2N3819", label: "2N3819 (approx.)", text: ".model J2N3819 NJF(Vto=-3 Beta=1.304m Lambda=2.25m Rd=1 Rs=1 Cgs=2.414p Cgd=1.6p Pb=1 Is=33.57f Fc=0.5)" },
+  { value: "J2N5457", label: "2N5457 (approx.)", text: ".model J2N5457 NJF(Vto=-1.372 Beta=1.125m Lambda=2.3m Rd=1 Rs=1 Cgs=2.35p Cgd=2.35p Pb=1 Is=181.3f Fc=0.5)" },
+  { value: "JNJF", label: "Generic N-JFET", text: ".model JNJF NJF(Vto=-2 Beta=1m Lambda=0.01)" },
+];
+
+export const PJF: DeviceModel[] = [
+  { value: "J2N5460", label: "2N5460 (approx.)", text: ".model J2N5460 PJF(Vto=-2.7 Beta=1.1m Lambda=7m Rd=1 Rs=1 Cgs=6p Cgd=6p Pb=1 Is=0.1p Fc=0.5)" },
+  { value: "JPJF", label: "Generic P-JFET", text: ".model JPJF PJF(Vto=-2 Beta=1m Lambda=0.01)" },
+];
+
+export const opts =(ms: DeviceModel[]) => ms.map((m) => ({ value: m.value, label: m.label }));

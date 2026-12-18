@@ -33,7 +33,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
 }
 
 /** Parts that don't say what a circuit is (grounds, probes, labels…). */
-const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter"]);
+const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter", "ohmmeter", "logicprobe"]);
 
 /** A description for link previews when the sharer doesn't write one: what's in the circuit. */
 export function autoDescription(c: Circuit): string {

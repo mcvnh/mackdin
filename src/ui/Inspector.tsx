@@ -6,7 +6,7 @@ import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { overloadOf, partPower } from "../model/power";
+import { overloadOf, partPower, partVoltage } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 
@@ -201,7 +201,7 @@ function PartInspector({ partId }: { partId: string }) {
   const i = st.liveOp?.partI[part.id];
   const pinNets = extractNets(st.circuit).pinNets.get(part.id);
   const power = st.live ? partPower(pinNets, st.liveOp?.nodeV, i) : undefined;
-  const over = st.live ? overloadOf(part, power, i) : null;
+  const over = st.live ? overloadOf(part, power, i, partVoltage(pinNets, st.liveOp?.nodeV)) : null;
 
   const field = (q: ParamDef) => {
     const val = part.params[q.key] ?? q.default;
