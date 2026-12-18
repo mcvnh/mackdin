@@ -10,7 +10,7 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
 import { useShortcuts, fitView } from "./ui/shortcuts";
-import { useStore } from "./store/store";
+import { BOTTOM_OPEN_KEY, useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
 import { initAuth, useAuth } from "./io/auth";
@@ -118,6 +118,12 @@ function boot() {
     autosave(circuit, doc ? { id: doc.id, where: doc.where } : null);
   };
   useStore.subscribe((s, p) => {
+    if (s.bottomOpen !== p.bottomOpen)
+      try {
+        sessionStorage.setItem(BOTTOM_OPEN_KEY, s.bottomOpen ? "1" : "0");
+      } catch {
+        /* storage blocked: the panel just starts closed after a reload */
+      }
     // a different circuit was opened (or its entry changed): write at once; edits are batched
     if (s.doc?.id !== p.doc?.id) flush();
     else if (s.circuit !== p.circuit) {

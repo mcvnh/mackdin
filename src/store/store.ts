@@ -14,6 +14,16 @@ import { signedIn } from "../io/auth";
 import { askChoice, askConfirm } from "../ui/ConfirmDialog";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
 
+/** Whether the bottom panel is open, kept for this tab only (sessionStorage): a reload restores it. */
+export const BOTTOM_OPEN_KEY = "opencircuit:bottomOpen";
+const readSession = (k: string) => {
+  try {
+    return sessionStorage.getItem(k);
+  } catch {
+    return null; // storage blocked, or no browser (tests)
+  }
+};
+
 /** The My circuits store for each place. */
 export const storeFor = (w: Where): CircuitStore => (w === "cloud" ? cloudStore : w === "drive" ? driveStore : localStore);
 
@@ -228,7 +238,9 @@ export const useStore = create<Store>()((set, get) => ({
   traces: {},
   plotMode: "overlay",
   bottomTab: "plot",
-  bottomOpen: true,
+  // Results, Netlist and Log stay out of the way until a run (runMain opens them) or the user opens
+  // them; a reload keeps how this tab had it (App.tsx saves it)
+  bottomOpen: readSession(BOTTOM_OPEN_KEY) === "1",
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
   drawer: null,
   modal: null,
