@@ -185,13 +185,21 @@ kbd {
   letter-spacing: -0.01em;
 }
 .title-box {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 320px;
   color: var(--muted);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   padding-left: 12px;
   border-left: 1px solid var(--border);
+}
+/* only the title gives way when space is short; the badge and the unsaved dot stay whole */
+.title-text {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .toolbar {
   display: flex;
@@ -1427,6 +1435,7 @@ a.tbtn {
 
 /* ---------- My circuits ---------- */
 .unsaved-dot {
+  flex: none;
   color: var(--accent);
   margin-left: 6px;
   font-weight: 700;
@@ -2741,14 +2750,16 @@ label.inline {
 .readonly-badge {
   flex: none;
   margin-left: 8px;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--panel-2);
-  color: var(--muted, inherit);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.4;
   letter-spacing: 0.02em;
+  user-select: none;
 }
 .duplicate-btn {
   display: inline-flex;
