@@ -49,7 +49,11 @@ export function RequestsModal({ id }: { id?: string }) {
   /** the request on the details page; null while it loads */
   const [detail, setDetail] = useState<FeatureRequest | null>(null);
   const [detailError, setDetailError] = useState("");
+  /** bumped to load the list again */
+  const [reload, setReload] = useState(0);
   const signedIn = auth.status === "signedIn";
+  /** your request waiting for an answer: while there is one, you can't make another (anti-spam) */
+  const myOpen = list?.find((r) => r.mine && r.status === "open") ?? null;
   const open = (rid?: string) => set({ modal: { kind: "requests", id: rid } });
 
   // the page address names what's showing, so a request's page can be linked to
@@ -72,7 +76,7 @@ export function RequestsModal({ id }: { id?: string }) {
     return () => {
       live = false;
     };
-  }, [signedIn, sort]);
+  }, [signedIn, sort, reload]);
 
   useEffect(() => {
     if (!signedIn || !id) return;
@@ -132,6 +136,11 @@ export function RequestsModal({ id }: { id?: string }) {
       showToast("Thanks! Your request is listed.");
     } catch (err) {
       showToast((err as Error).message);
+      // e.g. an open request made on another device: show it, and why the form closed
+      if (/already have an open request/.test((err as Error).message)) {
+        setWriting(false);
+        setReload((n) => n + 1);
+      }
     } finally {
       setBusy(false);
     }
@@ -213,6 +222,7 @@ export function RequestsModal({ id }: { id?: string }) {
               {body.length} / {LIMITS.requestBody}
             </span>
           </label>
+          <p className="muted small">You can have one open request at a time, so put everything about this idea in it.</p>
           {auth.recaptchaSiteKey && (
             <p className="muted small">
               This form is protected by reCAPTCHA and the Google{" "}
@@ -244,10 +254,28 @@ export function RequestsModal({ id }: { id?: string }) {
               </button>
             ))}
           </div>
-          <button className="btn primary" onClick={() => setWriting(true)}>
+          <button
+            className="btn primary"
+            onClick={() => setWriting(true)}
+            disabled={!!myOpen}
+            title={myOpen ? "You can have one open request at a time" : undefined}
+          >
             <Icon name="idea" size={14} />
             New request
           </button>
+        </div>
+      )}
+
+      {myOpen && !writing && (
+        <div className="req-notice" role="status">
+          <Icon name="idea" size={16} />
+          <p>
+            You have an open request,{" "}
+            <button className="link-btn" onClick={() => open(myOpen.id)}>
+              {myOpen.title}
+            </button>
+            . To keep the list free of spam, each person can have one open request at a time. You can make another once it's planned, done or declined, or if you delete it.
+          </p>
         </div>
       )}
 

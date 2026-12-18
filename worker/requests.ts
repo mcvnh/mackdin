@@ -9,6 +9,9 @@
  *   POST   /api/requests/:id/vote      { value: 1 | -1 | 0 } (0 takes your vote back)
  *   DELETE /api/requests/:id           delete one of yours, with its votes
  *
+ * Anti-spam: each user can have one open request at a time (until it is planned, done or declined,
+ * or they delete it) and make at most 5 a day.
+ *
  * Authors' names and emails are never returned: a request shows only whether it is yours.
  * Kept free of Workers types (the DB interface from circuits.ts) so tests run on node.
  */
@@ -92,10 +95,21 @@ export async function handleRequests(req: Request, url: URL, db: DB, userId: str
       const title = oneLine(d.title, LIMITS.requestTitle);
       const body = text(d.body, LIMITS.requestBody);
       if (title.length < 4) return fail(400, "Give your request a short title.");
+      const open = await db
+        .prepare(`select id, title from requests where user_id = ? and status = 'open' order by created desc limit ?`)
+        .bind(userId, LIMITS.openRequests)
+        .all<{ id: string; title: string }>();
+      if (open.results.length >= LIMITS.openRequests) {
+        const o = open.results[0];
+        return json({ error: `You already have an open request, “${o.title}”. You can make another once it's planned, done or declined, or if you delete it.`, open: o.id }, 409);
+      }
       if (captcha && !(await captcha(typeof d.captcha === "string" ? d.captcha : ""))) return fail(400, "The reCAPTCHA check failed. Try again.");
       const t = now();
-      const recent = await db.prepare(`select count(*) as n from requests where user_id = ? and created > ?`).bind(userId, t - DAY).first<{ n: number }>();
+      const recent = await db.prepare(`select count(*) as n from request_posts where user_id = ? and created > ?`).bind(userId, t - DAY).first<{ n: number }>();
       if ((recent?.n ?? 0) >= LIMITS.requestsPerDay) return fail(429, `You can make ${LIMITS.requestsPerDay} requests a day. Try again tomorrow.`);
+      // older entries are no longer needed for the limit
+      await db.prepare(`delete from request_posts where user_id = ? and created <= ?`).bind(userId, t - DAY).run();
+      await db.prepare(`insert into request_posts (user_id, created) values (?, ?)`).bind(userId, t).run();
       const rid = crypto.randomUUID();
       await db.prepare(`insert into requests (id, user_id, title, body, created) values (?, ?, ?, ?, ?)`).bind(rid, userId, title, body, t).run();
       // your own request starts with your up vote

@@ -2792,6 +2792,25 @@ label.inline {
   align-items: center;
   gap: 6px;
 }
+.req-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+.req-notice .icon-svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.requests-modal .req-notice p {
+  margin: 0;
+}
 .req-title {
   background: none;
   border: none;

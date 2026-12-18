@@ -337,7 +337,7 @@ describe("feature requests API (worker)", () => {
     expect((await alice("GET", `/${made.data.id}`)).data).toMatchObject({ mine: true, myVote: 1, body: "For my PCB\n\nworkflow" });
     expect((await bob("GET", "/nope")).status).toBe(404);
     expect((await alice("POST", "", { title: "ab" })).status).toBe(400);
-    expect((await alice("POST", "", { title: "x".repeat(500) })).data.title).toHaveLength(LIMITS.requestTitle);
+    expect((await bob("POST", "", { title: "x".repeat(500) })).data.title).toHaveLength(LIMITS.requestTitle);
   });
 
   it("keeps one vote per user, which can flip or be taken back", async () => {
@@ -360,7 +360,7 @@ describe("feature requests API (worker)", () => {
     const alice = requests(db, "alice", null, () => (t += 1000));
     const bob = requests(db, "bob", null, () => (t += 1000));
     const a = (await alice("POST", "", { title: "Older one" })).data;
-    const b = (await alice("POST", "", { title: "Newer one" })).data;
+    const b = (await bob("POST", "", { title: "Newer one" })).data;
     await bob("POST", `/${a.id}/vote`, { value: 1 });
     await bob("POST", `/${b.id}/vote`, { value: -1 });
     expect((await bob("GET", "?sort=top")).data.requests.map((r: { id: string }) => r.id)).toEqual([a.id, b.id]);
@@ -380,11 +380,33 @@ describe("feature requests API (worker)", () => {
     expect(db.raw.prepare("select count(*) as n from request_votes").get()).toEqual({ n: 0 });
   });
 
-  it("limits how many requests one account makes in a day", async () => {
+  it("allows one open request per user at a time", async () => {
+    const db = testDb();
+    const alice = requests(db, "alice");
+    const first = (await alice("POST", "", { title: "First idea" })).data;
+    const again = await alice("POST", "", { title: "Second idea" });
+    expect(again.status).toBe(409);
+    expect(again.data).toMatchObject({ open: first.id });
+    expect(again.data.error).toContain("“First idea”");
+    // someone else still can
+    expect((await requests(db, "bob")("POST", "", { title: "Bob's idea" })).status).toBe(201);
+    // once it's handled, or deleted, there's room for another
+    db.raw.prepare(`update requests set status = 'planned' where id = ?`).run(first.id);
+    const second = await alice("POST", "", { title: "Second idea" });
+    expect(second.status).toBe(201);
+    await alice("DELETE", `/${second.data.id}`);
+    expect((await alice("POST", "", { title: "Third idea" })).status).toBe(201);
+  });
+
+  it("limits how many requests one account makes in a day, deleted ones included", async () => {
     const db = testDb();
     let t = 1_000_000;
     const alice = requests(db, "alice", null, () => (t += 1000));
-    for (let i = 0; i < LIMITS.requestsPerDay; i++) expect((await alice("POST", "", { title: `Idea ${i}` })).status).toBe(201);
+    for (let i = 0; i < LIMITS.requestsPerDay; i++) {
+      const r = await alice("POST", "", { title: `Idea ${i}` });
+      expect(r.status).toBe(201);
+      await alice("DELETE", `/${r.data.id}`);
+    }
     expect((await alice("POST", "", { title: "One more" })).status).toBe(429);
     t += 24 * 60 * 60 * 1000;
     expect((await alice("POST", "", { title: "Next day" })).status).toBe(201);

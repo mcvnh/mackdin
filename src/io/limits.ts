@@ -20,7 +20,9 @@ export const LIMITS = {
   /** longest feature request title and description */
   requestTitle: 120,
   requestBody: 2000,
-  /** feature requests one account can make in a day */
+  /** open (not yet planned, done or declined) feature requests one account can have at a time */
+  openRequests: 1,
+  /** feature requests one account can make in a day, so deleting and posting again doesn't get round the above */
   requestsPerDay: 5,
 } as const;
 
