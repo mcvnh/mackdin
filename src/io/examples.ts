@@ -1,5 +1,6 @@
 import { defaultParams, designator, getDef } from "../parts/library";
 import { routeWire } from "../editor/router";
+import { ecmExample } from "./ecmExample";
 import { emptyCircuit, toWorld, uid, type AnalysisConfig, type Circuit, type Pt, type Rot } from "../model/types";
 
 type PinRef = [string, number] | Pt;
@@ -448,6 +449,7 @@ export const EXAMPLES: Example[] = [
       return b.analysis({ kind: "op" }).c;
     },
   },
+  ecmExample,
   {
     id: "night-light",
     title: "Night light (LDR)",

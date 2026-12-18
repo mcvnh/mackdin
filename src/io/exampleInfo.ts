@@ -146,6 +146,25 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Run the earth fault as a transient (FAULT closed, EARTH open, 0 to 100 ms) and press Play on schematic: watch the current through PERSON stop as the RCD opens.",
     ],
   },
+  ecm: {
+    group: "Switching and loads",
+    details: [
+      "The ECM, the sensors, the injector, the ignition coil and the EGR valve are components: boxes with a circuit of ordinary parts inside. Select one and choose Edit inside to see how it works. The fuses, relays, motors, throttle potentiometer and temperature sensors are library parts, so you can drag their values live.",
+      "Power: the ignition switch wakes the ECM, which grounds the main relay's coil. The relay's contact then feeds the switched 12 V (EFI) to the injector, the coil, the EGR valve, the MAF and the oxygen sensor heater. Each circuit has its own fuse. Inside the ECM, a zener and a pass transistor make the 5 V reference (VREF) for the sensors.",
+      "Sensors: the throttle (TPS) and pedal (APP) sensors are potentiometers on VREF; the pedal has two tracks so the ECM can tell a fault from a real movement. The coolant (ECT) and intake air (IAT) sensors are NTC thermistors pulled up inside the ECM. The MAF gives about 1.8 V at idle, and the oxygen sensor swings between 0.1 V (lean) and 0.9 V (rich).",
+      "Engine position: the inductive crank sensor makes an AC signal from a toothed wheel, and the ECM rectifies it to know the engine is turning: only then does it ground the fuel pump relay. The Hall effect cam sensor pulls CMP low for a short window once per cam turn.",
+      "Fuel and spark: the window's falling edge triggers a 555 one-shot whose threshold is the MAF voltage, so more air gives a longer injector pulse (about 2.2 ms at idle, 7 ms or more at full load). During the same window a Darlington driver charges the ignition coil to about 6 A (the dwell). When the window ends the current stops, the primary flies back, and the 1:100 secondary fires the plug at about 8 kV.",
+      "Fan and EGR: LM393 comparators compare the coolant sensor's voltage with fixed thresholds. Above about 96 °C the fan relay pulls in. The EGR valve opens only when the engine is warm (above about 70 °C) and the throttle is not wide open: two open-collector outputs share one pull-up, so either one can close it. THERMO_SW is a backup radiator switch that runs the fan by itself.",
+      "CAN: the ECM's transceiver drives CAN H up to about 3.5 V and CAN L down to about 1.5 V for a dominant bit; for a recessive bit both float at 2.5 V. There is a 120 Ω terminator at each end of the bus. The frames here are simplified (no bit stuffing or CRC) and slowed to 2 kbit/s, so they show up next to the engine signals. Real CAN runs at 500 kbit/s.",
+    ],
+    tryIt: [
+      "Run the transient analysis (0.3 s, about 2 s to run) and compare the cam window, the injector pulse and the coil primary's flyback, once per cam turn.",
+      "Set the MAF's flow to 100 g/s and run again: the injector pulses get about three times longer.",
+      "With Live on, drag the ECT temperature below 96 °C: the fan relay drops out. Below 70 °C the EGR valve closes too. So does setting TPS above 80 %, wide-open throttle.",
+      "Set rpm to 0 on both CKP and CMP (a stalled engine): the fuel pump stops, as a safety measure after a crash.",
+      "Plot CAN H and CAN L together and zoom into a frame: the two lines mirror each other around 2.5 V.",
+    ],
+  },
   "night-light": {
     group: "Sensors",
     details: [
