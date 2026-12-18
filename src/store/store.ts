@@ -569,11 +569,14 @@ export const useStore = create<Store>()((set, get) => ({
     });
   },
   toggleSwitch(partId) {
-    get().commit((d) => {
+    const fn = (d: Draft<Circuit>) => {
       const p = d.parts.find((x) => x.id === partId);
       const patch = p && getDef(p.type).toggle?.(p.params);
       if (p && patch) Object.assign(p.params, patch);
-    });
+    };
+    // a read-only share link can still be operated (switches, breakers, fuses): no history, nothing saved
+    if (get().viewing) set({ circuit: produce(get().circuit, fn) });
+    else get().commit(fn);
   },
   setFlow(mode) {
     localStorage.setItem(FLOW_KEY, mode);

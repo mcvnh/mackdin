@@ -69,12 +69,7 @@ export function Inspector() {
 
   if (selParts.length === 1) {
     const part = circuit.parts.find((p) => p.id === selParts[0]);
-    if (part)
-      return (
-        <ReadOnlyLock>
-          <PartInspector partId={part.id} />
-        </ReadOnlyLock>
-      );
+    if (part) return <PartInspector partId={part.id} />;
   }
   if (selParts.length + selWires.length > 1) {
     return (
@@ -263,22 +258,25 @@ function PartInspector({ partId }: { partId: string }) {
           )}
         </div>
       </div>
-      {part.type !== "ground" && part.type !== "label" && part.type !== "port" && (
-        <>
-          <label className="lbl">Name</label>
-          <CommitInput label="Name" value={part.name} onCommit={(v) => st.rename(part.id, v)} />
-        </>
-      )}
-      {def.params.map((q) => (
-        <div key={q.key}>
-          <label className="lbl" title={q.help}>
-            {q.label}
-            {q.help && <span className="muted"> · {q.help}</span>}
-          </label>
-          {field(q)}
-        </div>
-      ))}
-      <UserPartActions type={part.type} />
+      <ReadOnlyLock>
+        {part.type !== "ground" && part.type !== "label" && part.type !== "port" && (
+          <>
+            <label className="lbl">Name</label>
+            <CommitInput label="Name" value={part.name} onCommit={(v) => st.rename(part.id, v)} />
+          </>
+        )}
+        {def.params.map((q) => (
+          <div key={q.key}>
+            <label className="lbl" title={q.help}>
+              {q.label}
+              {q.help && <span className="muted"> · {q.help}</span>}
+            </label>
+            {field(q)}
+          </div>
+        ))}
+        <UserPartActions type={part.type} />
+      </ReadOnlyLock>
+      {/* operating the part (not editing it) works on a read-only share link too */}
       {part.type === "fuse" && part.params.state === "blown" && (
         <button className="btn" onClick={() => st.toggleSwitch(part.id)}>
           Replace fuse
@@ -311,17 +309,19 @@ function PartInspector({ partId }: { partId: string }) {
           {over.message}
         </p>
       )}
-      <div className="btn-row">
-        <button className="btn" onClick={st.rotateSelection} title="Rotate (R)">
-          ⟳ Rotate
-        </button>
-        <button className="btn" onClick={st.mirrorSelection} title="Mirror (M)">
-          ⇋ Mirror
-        </button>
-        <button className="btn danger" onClick={st.deleteSelection} title="Delete">
-          Delete
-        </button>
-      </div>
+      {!st.viewing && (
+        <div className="btn-row">
+          <button className="btn" onClick={st.rotateSelection} title="Rotate (R)">
+            ⟳ Rotate
+          </button>
+          <button className="btn" onClick={st.mirrorSelection} title="Mirror (M)">
+            ⇋ Mirror
+          </button>
+          <button className="btn danger" onClick={st.deleteSelection} title="Delete">
+            Delete
+          </button>
+        </div>
+      )}
     </section>
   );
 }

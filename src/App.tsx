@@ -192,7 +192,7 @@ function Editor() {
         <div className="status-bar" aria-live="polite">
           {viewing && (
             <span>
-              Shared circuit, read-only: run it, select parts to see their values, drag to pan ·{" "}
+              Shared circuit, read-only: run it, double-click switches to flip them, hold buttons to press them, drag to pan ·{" "}
               <button className="link" onClick={duplicateShared}>
                 Duplicate to edit
               </button>

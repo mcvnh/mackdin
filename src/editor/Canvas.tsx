@@ -26,7 +26,9 @@ type Gesture =
   | { kind: "pinwire"; start: Pt }
   // touch only: two fingers zoom and pan; a tap (not a drag) places a part
   | { kind: "pinch"; d0: number; mx: number; my: number; view: { x: number; y: number; k: number } }
-  | { kind: "tapplace"; sx: number; sy: number; at: Pt };
+  | { kind: "tapplace"; sx: number; sy: number; at: Pt }
+  // a push button held down on a read-only share link: let go and it springs back to `base`
+  | { kind: "press"; base: Circuit };
 
 
 export function Canvas() {
@@ -165,7 +167,7 @@ export function Canvas() {
   const cancelGesture = () => {
     const g = gesture.current;
     const st = useStore.getState();
-    if (g.kind === "drag") st.set({ circuit: g.base });
+    if (g.kind === "drag" || g.kind === "press") st.set({ circuit: g.base });
     if (g.kind === "marquee") setMarquee(null);
     if (g.kind === "pinwire") {
       setWireStart(null);
@@ -214,10 +216,19 @@ export function Canvas() {
     if (e.button !== 0) return;
 
     if (st.viewing) {
-      // a read-only share link: click to select and inspect, drag to pan; nothing moves or gets wired
+      // a read-only share link: click to select and inspect, drag to pan, operate switches and push
+      // buttons; nothing moves or gets wired
       const part = hitPart(st.circuit, w);
       const wire = part ? null : hitWire(st.circuit, w, tl);
-      if (part || wire) return st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], e.shiftKey || e.metaKey || e.ctrlKey);
+      const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      if (part || wire) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], additive);
+      const press = part && !additive ? getDef(part.type).press : undefined;
+      if (press && part) {
+        const id = part.id;
+        gesture.current = { kind: "press", base: st.circuit };
+        st.set({ circuit: produce(st.circuit, (d) => void Object.assign(d.parts.find((p) => p.id === id)!.params, press)) });
+      }
+      if (part || wire) return;
       st.clearSelection();
       gesture.current = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: st.view.x, vy: st.view.y };
       return;
@@ -364,6 +375,10 @@ export function Canvas() {
       return;
     }
     setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
+    if (g.kind === "press") {
+      st.set({ circuit: g.base });
+      return;
+    }
     if (g.kind === "drag") {
       if (!g.moved || eq(g.last, { x: 0, y: 0 })) {
         st.set({ circuit: g.base });
