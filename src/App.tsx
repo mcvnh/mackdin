@@ -226,10 +226,7 @@ function Editor() {
         <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
           ×
         </button>
-        {/* read-only share link: values can be read, not changed (simulation settings stay usable to run it) */}
-        <fieldset className="side-fields" disabled={viewing}>
-          <Inspector />
-        </fieldset>
+        <Inspector />
         <AnalysisPanel />
       </aside>
       {chatOpen && <ChatPanel />}

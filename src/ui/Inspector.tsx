@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { getDef } from "../parts/library";
 import type { ParamDef } from "../parts/types";
@@ -8,6 +8,17 @@ import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 import { overloadOf, partPower } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
+import { exportImage } from "../io/image";
+
+/** On a read-only share link the fields can be read, not changed. */
+function ReadOnlyLock({ children }: { children: ReactNode }) {
+  const viewing = useStore((s) => !!s.viewing);
+  return (
+    <fieldset className="side-fields" disabled={viewing}>
+      {children}
+    </fieldset>
+  );
+}
 
 /** Text field that commits on blur/Enter (one undo step per edit). */
 function CommitInput({
@@ -58,48 +69,57 @@ export function Inspector() {
 
   if (selParts.length === 1) {
     const part = circuit.parts.find((p) => p.id === selParts[0]);
-    if (part) return <PartInspector partId={part.id} />;
+    if (part)
+      return (
+        <ReadOnlyLock>
+          <PartInspector partId={part.id} />
+        </ReadOnlyLock>
+      );
   }
   if (selParts.length + selWires.length > 1) {
     return (
-      <section className="inspector">
-        <h2 className="panel-title">{selParts.length + selWires.length} items selected</h2>
-        <div className="btn-row">
-          <button className="btn" onClick={st.rotateSelection}>
-            Rotate (R)
-          </button>
-          <button className="btn" onClick={st.mirrorSelection}>
-            Mirror (M)
-          </button>
-          <button className="btn danger" onClick={st.deleteSelection}>
-            Delete
-          </button>
-        </div>
-      </section>
+      <ReadOnlyLock>
+        <section className="inspector">
+          <h2 className="panel-title">{selParts.length + selWires.length} items selected</h2>
+          <div className="btn-row">
+            <button className="btn" onClick={st.rotateSelection}>
+              Rotate (R)
+            </button>
+            <button className="btn" onClick={st.mirrorSelection}>
+              Mirror (M)
+            </button>
+            <button className="btn danger" onClick={st.deleteSelection}>
+              Delete
+            </button>
+          </div>
+        </section>
+      </ReadOnlyLock>
     );
   }
   if (selWires.length === 1) {
     const net = extractNets(circuit).wireNets.get(selWires[0]);
     const v = net && net !== "0" ? st.liveOp?.nodeV[net.toLowerCase()] : net === "0" ? 0 : undefined;
     return (
-      <section className="inspector">
-        <h2 className="panel-title">Wire</h2>
-        <dl className="kv">
-          <dt>Net</dt>
-          <dd>{net === "0" ? "0 (ground)" : net}</dd>
-          {v !== undefined && st.live && (
-            <>
-              <dt>Voltage</dt>
-              <dd>{eng(v, "V", 5)}</dd>
-            </>
-          )}
-        </dl>
-        {net && net !== "0" && <NetNameField wireId={selWires[0]} net={net} />}
-        {net && net !== "0" && <PlotNetButton net={net} />}
-        <button className="btn danger" onClick={st.deleteSelection}>
-          Delete wire
-        </button>
-      </section>
+      <ReadOnlyLock>
+        <section className="inspector">
+          <h2 className="panel-title">Wire</h2>
+          <dl className="kv">
+            <dt>Net</dt>
+            <dd>{net === "0" ? "0 (ground)" : net}</dd>
+            {v !== undefined && st.live && (
+              <>
+                <dt>Voltage</dt>
+                <dd>{eng(v, "V", 5)}</dd>
+              </>
+            )}
+          </dl>
+          {net && net !== "0" && <NetNameField wireId={selWires[0]} net={net} />}
+          {net && net !== "0" && <PlotNetButton net={net} />}
+          <button className="btn danger" onClick={st.deleteSelection}>
+            Delete wire
+          </button>
+        </section>
+      </ReadOnlyLock>
     );
   }
   return <CircuitInfo />;
@@ -148,20 +168,33 @@ function CircuitInfo() {
   return (
     <section className="inspector">
       <h2 className="panel-title">Circuit</h2>
-      <label className="lbl">Title</label>
-      <CommitInput
-        label="Circuit title"
-        value={circuit.title}
-        onCommit={(v) =>
-          commit((d) => {
-            d.title = v;
-          })
-        }
-      />
+      <ReadOnlyLock>
+        <label className="lbl">Title</label>
+        <CommitInput
+          label="Circuit title"
+          value={circuit.title}
+          onCommit={(v) =>
+            commit((d) => {
+              d.title = v;
+            })
+          }
+        />
+      </ReadOnlyLock>
       <p className="muted small">
         {circuit.parts.length} parts · {circuit.wires.length} wires. Select a part to edit its values.
       </p>
-      <ComponentSection />
+      <div className="lbl">Download image</div>
+      <div className="btn-row image-row">
+        <button className="btn" title="Picture of the schematic, for documents and chat" onClick={() => void exportImage("png")}>
+          PNG
+        </button>
+        <button className="btn" title="Vector image of the schematic, sharp at any size" onClick={() => void exportImage("svg")}>
+          SVG
+        </button>
+      </div>
+      <ReadOnlyLock>
+        <ComponentSection />
+      </ReadOnlyLock>
     </section>
   );
 }

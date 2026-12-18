@@ -6,8 +6,6 @@ import { emptyCircuit } from "../model/types";
 import { runMain } from "../sim/runner";
 import { LABEL, NEXT, type ThemePref } from "./theme";
 import { Icon, type IconName } from "./Icon";
-import { useEffect, useRef, useState } from "react";
-import { exportImage } from "../io/image";
 import { useAuth } from "../io/auth";
 import { Avatar } from "./AccountModal";
 import { useChat } from "../ai/agent";
@@ -43,6 +41,18 @@ export function Header() {
           <path d="M4 16h6l2-6 4 12 4-12 2 6h6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
         </svg>
         <span>OpenCircuits</span>
+        <a
+          className="tbtn icon brand-gh"
+          href={REPO_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-tip="Source code on GitHub"
+          aria-label="Source code on GitHub (opens in a new tab)"
+        >
+          <svg className="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+          </svg>
+        </a>
       </div>
       <div className="title-box" title={unsaved ? "Unsaved changes" : "Circuit title"}>
         <span className="title-text">{circuit.title}</span>
@@ -86,7 +96,7 @@ export function Header() {
             </button>
           )}
           {!viewing && (
-          <button className="tbtn labeled" onClick={async () => {
+          <button className="tbtn labeled" data-tip="New circuit" onClick={async () => {
             if (st.circuit.parts.length || st.circuit.wires.length) {
               const yes = await askConfirm({ title: "Start a new circuit?", message: `This clears “${st.circuit.title}” from the board. You can undo it.`, ok: "Start new" });
               if (!yes) return;
@@ -97,27 +107,27 @@ export function Header() {
             <span className="tlabel">New</span>
           </button>
           )}
-          <button className="tbtn labeled" title={auth.status === "signedIn" ? "My circuits: in your account and this browser (Ctrl+O)" : "My circuits: saved in this browser (Ctrl+O)"} onClick={() => st.set({ modal: { kind: "library" } })}>
+          <button className="tbtn labeled" data-tip="Open my circuits (Ctrl+O)" onClick={() => st.set({ modal: { kind: "library" } })}>
             <Icon name="open" />
             <span className="tlabel">Open</span>
           </button>
           {!viewing && (
-          <button className="tbtn labeled" title={unsaved ? `Save to ${saveWhere} (Ctrl+S): unsaved changes` : `Saved in ${saveWhere} (Ctrl+S)`} onClick={() => void st.saveToLibrary()}>
+          <button className="tbtn labeled" data-tip={unsaved ? `Save to ${saveWhere} (Ctrl+S)` : `Saved in ${saveWhere}`} onClick={() => void st.saveToLibrary()}>
             <Icon name="save" />
             <span className="tlabel">Save</span>
           </button>
           )}
-          <button className="tbtn labeled" onClick={() => st.set({ modal: { kind: "examples" } })}>
+          <button className="tbtn labeled" data-tip="Examples" onClick={() => st.set({ modal: { kind: "examples" } })}>
             <Icon name="examples" />
             <span className="tlabel">Examples</span>
           </button>
         </div>
         {!viewing && (
         <div className="group">
-          <button className="tbtn icon" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={st.undo}>
+          <button className="tbtn icon" data-tip="Undo (Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={st.undo}>
             <Icon name="undo" />
           </button>
-          <button className="tbtn icon" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!future.length} onClick={st.redo}>
+          <button className="tbtn icon" data-tip="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!future.length} onClick={st.redo}>
             <Icon name="redo" />
           </button>
         </div>
@@ -125,25 +135,25 @@ export function Header() {
         <div className="group">
           {!viewing && (
           <>
-          <button className={`tbtn labeled${tool.kind === "select" ? " on" : ""}`} title="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
+          <button className={`tbtn labeled${tool.kind === "select" ? " on" : ""}`} data-tip="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
             <Icon name="select" />
             <span className="tlabel">Select</span>
           </button>
-          <button className={`tbtn labeled${tool.kind === "wire" ? " on" : ""}`} title="Wire (W)" onClick={() => st.set({ tool: { kind: "wire" } })}>
+          <button className={`tbtn labeled${tool.kind === "wire" ? " on" : ""}`} data-tip="Wire (W)" onClick={() => st.set({ tool: { kind: "wire" } })}>
             <Icon name="wire" />
             <span className="tlabel">Wire</span>
           </button>
-          <button className="tbtn labeled" title="Rotate (R)" onClick={st.rotateSelection}>
+          <button className="tbtn labeled" data-tip="Rotate (R)" onClick={st.rotateSelection}>
             <Icon name="rotate" />
             <span className="tlabel">Rotate</span>
           </button>
-          <button className="tbtn labeled" title="Mirror (M)" onClick={st.mirrorSelection}>
+          <button className="tbtn labeled" data-tip="Mirror (M)" onClick={st.mirrorSelection}>
             <Icon name="mirror" />
             <span className="tlabel">Mirror</span>
           </button>
           </>
           )}
-          <button className="tbtn labeled" title="Fit to view (F)" onClick={fitView}>
+          <button className="tbtn labeled" data-tip="Fit to view (F)" onClick={fitView}>
             <Icon name="fit" />
             <span className="tlabel">Fit</span>
           </button>
@@ -155,56 +165,43 @@ export function Header() {
             href={FEATURE_URL}
             target="_blank"
             rel="noopener noreferrer"
-            title="Request a feature on GitHub"
+            data-tip="Request a feature"
             aria-label="Request a feature on GitHub (opens in a new tab)"
           >
             <Icon name="idea" />
             <span className="tlabel">Request feature</span>
           </a>
-          <ExportImageMenu />
           {!viewing && (
             <button
               className="tbtn labeled"
               onClick={share}
               disabled={!canShare}
-              title={canShare ? "Share a link to this circuit, or embed it in a web page" : "Sign in to share a link to this circuit"}
+              data-tip={canShare ? "Share a link or embed" : "Sign in to share"}
             >
               <Icon name="share" />
               <span className="tlabel">Share</span>
             </button>
           )}
-          <a
-            className="tbtn icon"
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Source code on GitHub"
-            aria-label="Source code on GitHub (opens in a new tab)"
-          >
-            <svg className="icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-              <path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.19 1.76 1.19 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
-            </svg>
-          </a>
           {auth.status === "signedOut" && (
-            <button className="tbtn labeled" title="Sign in to save circuits to your account" onClick={() => st.set({ modal: { kind: "account" } })}>
+            <button className="tbtn labeled" data-tip="Sign in to save circuits to your account" onClick={() => st.set({ modal: { kind: "account" } })}>
               <Icon name="user" />
               <span className="tlabel">Sign in</span>
             </button>
           )}
           {auth.status === "signedIn" && auth.user && (
-            <button className="tbtn icon account-btn" title={`Account: ${auth.user.email}`} aria-label={`Account: ${auth.user.email}`} onClick={() => st.set({ modal: { kind: "account" } })}>
+            <button className="tbtn icon account-btn" data-tip="Account" aria-label={`Account: ${auth.user.email}`} onClick={() => st.set({ modal: { kind: "account" } })}>
               <Avatar />
             </button>
           )}
           <button
             className="tbtn icon"
-            title={`${LABEL[st.themePref]}: click for ${LABEL[NEXT[st.themePref]].toLowerCase()} (Shift+T)`}
+            data-tip={`${LABEL[st.themePref]} (Shift+T)`}
             aria-label={`${LABEL[st.themePref]}. Switch to ${LABEL[NEXT[st.themePref]].toLowerCase()}`}
             onClick={() => st.setTheme(NEXT[st.themePref])}
           >
             <Icon name={THEME_ICON[st.themePref]} />
           </button>
-          <button className="tbtn icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => st.set({ modal: { kind: "shortcuts" } })}>
+          <button className="tbtn icon" data-tip="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => st.set({ modal: { kind: "shortcuts" } })}>
             <Icon name="help" />
           </button>
           <button className="btn primary" onClick={() => runMain()} title="Run simulation (Ctrl+Enter)">
@@ -217,57 +214,6 @@ export function Header() {
   );
 }
 
-/** "Image" button: download the schematic as PNG or SVG. */
-function ExportImageMenu() {
-  const [open, setOpen] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const [at, setAt] = useState({ x: 0, y: 0 });
-  useEffect(() => {
-    if (!open) return;
-    const close = (e: Event) => !(e.target as Element).closest?.(".export-menu, .export-btn") && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("pointerdown", close);
-    window.addEventListener("keydown", esc);
-    return () => {
-      window.removeEventListener("pointerdown", close);
-      window.removeEventListener("keydown", esc);
-    };
-  }, [open]);
-  const pick = (f: "png" | "svg") => {
-    setOpen(false);
-    void exportImage(f);
-  };
-  return (
-    <>
-      <button
-        ref={btn}
-        className="tbtn labeled export-btn"
-        title="Download the schematic as an image"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => {
-          const r = btn.current!.getBoundingClientRect();
-          setAt({ x: Math.min(r.left, window.innerWidth - 220), y: r.bottom + 4 });
-          setOpen((o) => !o);
-        }}
-      >
-        <Icon name="image" />
-        <span className="tlabel">Image</span>
-      </button>
-      {open && (
-        <div className="export-menu" role="menu" style={{ left: at.x, top: at.y }}>
-          <button role="menuitem" onClick={() => pick("png")}>
-            <b>PNG</b> <span className="muted small">picture, for documents and chat</span>
-          </button>
-          <button role="menuitem" onClick={() => pick("svg")}>
-            <b>SVG</b> <span className="muted small">vector, sharp at any size</span>
-          </button>
-        </div>
-      )}
-    </>
-  );
-}
-
 function AiButton() {
   const open = useChat((s) => s.open);
   const busy = useChat((s) => s.busy);
@@ -277,7 +223,7 @@ function AiButton() {
   return (
     <button
       className={`tbtn labeled ai-btn${shown ? " on" : ""}${busy ? " busy" : ""}`}
-      title="AI assistant: design circuits by describing them"
+      data-tip="AI assistant"
       aria-pressed={shown}
       onClick={() => setChatOpen(!shown)}
     >
