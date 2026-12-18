@@ -2390,6 +2390,12 @@ a.tbtn {
   font-weight: 400;
   color: var(--text);
 }
+/* the Done button shows the setup problem as its label: let a long one wrap instead of widening the panel */
+.settings-done {
+  white-space: normal;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 .privacy-note {
   background: var(--panel-2);
   border-radius: 8px;

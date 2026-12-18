@@ -308,7 +308,7 @@ function Settings({ onDone }: { onDone: () => void }) {
         {preset.kind === "anthropic" && " If Claude declines a request, it is retried once on a fallback model (server-side fallback)."}
       </div>
 
-      <button className="btn primary" onClick={onDone} disabled={!!problem} title={problem ?? ""}>
+      <button className="btn primary settings-done" onClick={onDone} disabled={!!problem} title={problem ?? ""}>
         {problem ?? "Done"}
       </button>
     </div>
