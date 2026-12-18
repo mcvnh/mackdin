@@ -41,6 +41,20 @@ class DSU {
 
 export const sanitizeNet = (s: string) => s.trim().replace(/[^A-Za-z0-9_+-]/g, "_") || "net";
 
+/** Net names ngspice takes as global ground, even inside a .subckt: node 0 and its alias gnd (any case). */
+export const isGroundName = (s: string) => /^(0|gnd)$/i.test(s);
+
+/**
+ * The SPICE node for a label's net: a name ngspice would read as ground gets a suffix
+ * (GND -> GND_n), one that no other label in the circuit uses. The label itself still shows its name.
+ */
+function nodeName(label: string, taken: Set<string>): string {
+  if (!isGroundName(label)) return label;
+  let nm = `${label}_n`;
+  for (let i = 2; taken.has(nm); i++) nm = `${label}_n${i}`;
+  return nm;
+}
+
 export function extractNets(c: Circuit): NetResult {
   const dsu = new DSU();
   const pinPos = new Map<string, Pt[]>();
@@ -99,13 +113,14 @@ export function extractNets(c: Circuit): NetResult {
     }
   }
   const gndRoot = dsu.parent.has("#GND") ? dsu.find("#GND") : null;
+  const labelNames = new Set([...labelsByRoot.values()].flat());
   let n = 1;
   const nameOf = (k: string) => {
     const r = dsu.find(k);
     let nm = rootName.get(r);
     if (!nm) {
       if (r === gndRoot) nm = "0";
-      else if (labelsByRoot.has(r)) nm = labelsByRoot.get(r)!.sort()[0];
+      else if (labelsByRoot.has(r)) nm = nodeName(labelsByRoot.get(r)!.sort()[0], labelNames);
       else nm = `N${String(n++).padStart(3, "0")}`;
       rootName.set(r, nm);
     }

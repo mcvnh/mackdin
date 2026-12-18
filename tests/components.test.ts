@@ -135,6 +135,64 @@ describe("user components", () => {
     expect(v).toBeLessThan(2.5);
   });
 
+  it("a pin named GND stays its own node, not ngspice's global ground", async () => {
+    // inside: IN -[1k]- GND, with no ground of its own
+    const b = new CircuitBuilder("Load");
+    const pin = b.add("port", 80, 100, { rot: 2, params: { net: "IN" } });
+    const r = b.add("resistor", 150, 100, { params: { R: "1k" } });
+    const gp = b.add("port", 260, 100, { params: { net: "GND" } });
+    b.wire([pin, 0], [r, 0]);
+    b.wire([r, 1], [gp, 0]);
+    const def = makeDef(b.c, { name: "Load" });
+    const s = subckt(def);
+    expect(s.errors).toEqual([]);
+    const header = s.text.split("\n")[0].split(/\s+/);
+    expect(header.slice(2)).toEqual(["IN", "GND_n"]);
+    for (const n of header.slice(2)) expect(n).not.toMatch(/^(0|gnd)$/i);
+    // a label shows its own name, whatever node it becomes
+    expect(b.c.parts.find((p) => p.id === gp)!.params.net).toBe("GND");
+
+    // outside: 10 V -> IN, GND -> 1k -> ground: two equal resistors in series, 5 mA through both
+    const type = registerComponent(def);
+    const o = new CircuitBuilder("Uses it");
+    const v = o.add("vdc", 60, 160, { params: { V: "10" } });
+    const u = o.add(type, 220, 140);
+    const rl = o.add("resistor", 360, 180, { rot: 1, params: { R: "1k" } });
+    const g = o.add("ground", 60, 260);
+    const g2 = o.add("ground", 360, 260);
+    o.wire([v, 0], [u, 0]);
+    o.wire([u, 1], [rl, 0]);
+    o.wire([rl, 1], [g2, 0]);
+    o.wire([v, 1], [g, 0]);
+    const c = o.c;
+    c.analysis.kind = "op";
+    const nl = generateNetlist(c, { analysis: "op", saveCurrents: true, pinCurrents: true });
+    expect(nl.errors).toEqual([]);
+    const res = await runNetlist(nl.text);
+    expect(res.errors, nl.text).toEqual([]);
+    const [iIn, iGnd] = nl.pinVectors.get(u)!.map((vec) => res.vectors.find((x) => x.name === vec)!.re[0]);
+    expect(iIn).toBeCloseTo(5e-3, 6);
+    expect(iGnd).toBeCloseTo(-5e-3, 6);
+    expect(Math.abs(iIn + iGnd)).toBeLessThan(1e-9);
+  });
+
+  it("a label named gnd (any case) gets a node of its own that no other label uses", () => {
+    const b = new CircuitBuilder("Labels");
+    const r1 = b.add("resistor", 100, 100);
+    const r2 = b.add("resistor", 100, 200);
+    const l1 = b.add("label", 200, 100, { params: { net: "gnd" } });
+    const l2 = b.add("label", 200, 200, { params: { net: "gnd_n" } });
+    b.add("ground", 0, 300);
+    b.wire([r1, 1], [l1, 0]);
+    b.wire([r2, 1], [l2, 0]);
+    const nets = extractNets(b.c);
+    const a = nets.pinNets.get(l1)![0];
+    const c2 = nets.pinNets.get(l2)![0];
+    expect(a).not.toMatch(/^(0|gnd)$/i);
+    expect(a).not.toBe(c2);
+    expect(c2).toBe("gnd_n");
+  });
+
   it("travels with the circuit: file and share link carry the definitions", () => {
     const def = makeDef(dividerInside());
     const type = registerComponent(def);
