@@ -4,6 +4,7 @@
  * (invisible v2) when the site has a secret for it.
  *
  *   GET    /api/requests?sort=top|new  every request with its votes and your own vote (signed in)
+ *   GET    /api/requests/:id           one request, for its details page (signed in)
  *   POST   /api/requests               make one { title, body?, captcha? } (signed in)
  *   POST   /api/requests/:id/vote      { value: 1 | -1 | 0 } (0 takes your vote back)
  *   DELETE /api/requests/:id           delete one of yours, with its votes
@@ -69,6 +70,12 @@ export function googleCaptcha(secret: string, fetcher: typeof fetch = fetch): Ca
   };
 }
 
+const SELECT = `select r.id, r.title, r.body, r.status, r.created, (r.user_id = ?) as mine,
+    coalesce(sum(case when v.value = 1 then 1 else 0 end), 0) as up,
+    coalesce(sum(case when v.value = -1 then 1 else 0 end), 0) as down,
+    coalesce(max(case when v.user_id = ? then v.value end), 0) as my
+  from requests r left join request_votes v on v.request_id = r.id`;
+
 export async function handleRequests(req: Request, url: URL, db: DB, userId: string, captcha: CaptchaCheck | null, now = Date.now): Promise<Response> {
   const [id, extra] = url.pathname.replace(/\/+$/, "").split("/").slice(3);
   const method = req.method;
@@ -76,17 +83,7 @@ export async function handleRequests(req: Request, url: URL, db: DB, userId: str
   if (!id) {
     if (method === "GET") {
       const order = url.searchParams.get("sort") === "new" ? "r.created desc" : "(up - down) desc, up desc, r.created desc";
-      const { results } = await db
-        .prepare(
-          `select r.id, r.title, r.body, r.status, r.created, (r.user_id = ?) as mine,
-             coalesce(sum(case when v.value = 1 then 1 else 0 end), 0) as up,
-             coalesce(sum(case when v.value = -1 then 1 else 0 end), 0) as down,
-             coalesce(max(case when v.user_id = ? then v.value end), 0) as my
-           from requests r left join request_votes v on v.request_id = r.id
-           group by r.id order by ${order} limit ${MAX_LIST}`,
-        )
-        .bind(userId, userId)
-        .all<Row>();
+      const { results } = await db.prepare(`${SELECT} group by r.id order by ${order} limit ${MAX_LIST}`).bind(userId, userId).all<Row>();
       return json({ requests: results.map(out) });
     }
     if (method === "POST") {
@@ -132,6 +129,10 @@ export async function handleRequests(req: Request, url: URL, db: DB, userId: str
   }
   if (extra) return fail(404, "Not found.");
 
+  if (method === "GET") {
+    const r = await db.prepare(`${SELECT} where r.id = ? group by r.id`).bind(userId, userId, id).first<Row>();
+    return r ? json(out(r)) : fail(404, "This request doesn't exist or was deleted.");
+  }
   if (method === "DELETE") {
     await db.prepare(`delete from request_votes where request_id = (select id from requests where id = ? and user_id = ?)`).bind(id, userId).run();
     await db.prepare(`delete from requests where id = ? and user_id = ?`).bind(id, userId).run();

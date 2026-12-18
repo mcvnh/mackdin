@@ -45,7 +45,7 @@ export function Modals() {
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
   if (modal.kind === "share") return <ShareModal />;
-  if (modal.kind === "requests") return <RequestsModal />;
+  if (modal.kind === "requests") return <RequestsModal id={modal.id} />;
   if (modal.kind === "spice") return <ImportSpiceModal edit={modal.id ? (getComponent(modal.id) ?? undefined) : undefined} />;
   if (modal.kind === "symbol") {
     // the library's newest version when it has one, otherwise the placed copy's own

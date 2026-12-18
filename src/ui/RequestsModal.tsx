@@ -3,7 +3,7 @@ import { useStore } from "../store/store";
 import { useAuth } from "../io/auth";
 import { LIMITS } from "../io/limits";
 import { captchaToken } from "../io/recaptcha";
-import { applyVote, createRequest, deleteRequest, listRequests, voteRequest, type FeatureRequest, type Sort, type Vote } from "../io/requests";
+import { applyVote, createRequest, deleteRequest, getRequest, listRequests, requestUrl, voteRequest, type FeatureRequest, type Sort, type Vote } from "../io/requests";
 import { askConfirm } from "./ConfirmDialog";
 import { Icon } from "./Icon";
 import { Modal } from "./Modals";
@@ -19,8 +19,24 @@ const ago = (t: number) => {
   return `${k} ${unit}${k === 1 ? "" : "s"} ago`;
 };
 
-/** Feature requests: everyone's suggestions, with up and down votes. Signed-in users only. */
-export function RequestsModal() {
+function Votes({ r, onVote, big }: { r: FeatureRequest; onVote: (r: FeatureRequest, dir: 1 | -1) => void; big?: boolean }) {
+  return (
+    <div className={`req-votes${big ? " big" : ""}`} aria-label={`Score ${r.score}`}>
+      <button className={`icon-btn${r.myVote === 1 ? " on" : ""}`} aria-label="Vote up" aria-pressed={r.myVote === 1} title={`${r.up} up`} onClick={() => onVote(r, 1)}>
+        <Icon name="up" size={big ? 20 : 16} />
+      </button>
+      <span className="req-score">{r.score}</span>
+      <button className={`icon-btn${r.myVote === -1 ? " on down" : ""}`} aria-label="Vote down" aria-pressed={r.myVote === -1} title={`${r.down} down`} onClick={() => onVote(r, -1)}>
+        <Icon name="down" size={big ? 20 : 16} />
+      </button>
+    </div>
+  );
+}
+
+const Status = ({ r }: { r: FeatureRequest }) => (STATUS_LABEL[r.status] ? <span className={`chip req-status ${r.status}`}>{STATUS_LABEL[r.status]}</span> : null);
+
+/** Feature requests: everyone's suggestions with up and down votes, and a details page for each. Signed-in users only. */
+export function RequestsModal({ id }: { id?: string }) {
   const auth = useAuth();
   const { set, showToast } = useStore();
   const [sort, setSort] = useState<Sort>("top");
@@ -30,7 +46,20 @@ export function RequestsModal() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  /** the request on the details page; null while it loads */
+  const [detail, setDetail] = useState<FeatureRequest | null>(null);
+  const [detailError, setDetailError] = useState("");
   const signedIn = auth.status === "signedIn";
+  const open = (rid?: string) => set({ modal: { kind: "requests", id: rid } });
+
+  // the page address names what's showing, so a request's page can be linked to
+  useEffect(() => {
+    const prev = location.hash;
+    return () => history.replaceState(null, "", prev.startsWith("#/requests") ? " " : prev || " ");
+  }, []);
+  useEffect(() => {
+    history.replaceState(null, "", id ? `#/requests/${encodeURIComponent(id)}` : "#/requests");
+  }, [id]);
 
   useEffect(() => {
     if (!signedIn) return;
@@ -45,6 +74,21 @@ export function RequestsModal() {
     };
   }, [signedIn, sort]);
 
+  useEffect(() => {
+    if (!signedIn || !id) return;
+    let live = true;
+    setDetailError("");
+    // show what the list already has at once, then the latest from the server
+    setDetail(list?.find((x) => x.id === id) ?? null);
+    getRequest(id).then(
+      (r) => live && setDetail(r),
+      (e: Error) => live && setDetailError(e.message),
+    );
+    return () => {
+      live = false;
+    };
+  }, [signedIn, id]);
+
   if (!signedIn) {
     return (
       <Modal title="Feature requests" className="requests-modal">
@@ -58,15 +102,19 @@ export function RequestsModal() {
     );
   }
 
+  const swap = (rid: string, f: (x: FeatureRequest) => FeatureRequest) => {
+    setList((l) => l?.map((x) => (x.id === rid ? f(x) : x)) ?? l);
+    setDetail((d) => (d?.id === rid ? f(d) : d));
+  };
+
   const vote = async (r: FeatureRequest, dir: 1 | -1) => {
     const value: Vote = r.myVote === dir ? 0 : dir;
-    const swap = (f: (x: FeatureRequest) => FeatureRequest) => setList((l) => l?.map((x) => (x.id === r.id ? f(x) : x)) ?? l);
-    swap((x) => applyVote(x, value));
+    swap(r.id, (x) => applyVote(x, value));
     try {
       const v = await voteRequest(r.id, value);
-      swap((x) => ({ ...x, ...v }));
+      swap(r.id, (x) => ({ ...x, ...v }));
     } catch (e) {
-      swap(() => r);
+      swap(r.id, () => r);
       showToast((e as Error).message);
     }
   };
@@ -94,10 +142,61 @@ export function RequestsModal() {
     try {
       await deleteRequest(r.id);
       setList((l) => l?.filter((x) => x.id !== r.id) ?? l);
+      if (id === r.id) open();
     } catch (e) {
       showToast((e as Error).message);
     }
   };
+
+  const copyLink = async (r: FeatureRequest) => {
+    try {
+      await navigator.clipboard.writeText(requestUrl(r.id));
+      showToast("Link copied.");
+    } catch {
+      showToast("Couldn't copy the link.");
+    }
+  };
+
+  if (id) {
+    return (
+      <Modal title="Feature request" wide className="requests-modal">
+        <button className="link-btn req-back" onClick={() => open()}>
+          ← All requests
+        </button>
+        {detailError && !detail ? (
+          <p className="error-text">{detailError}</p>
+        ) : !detail ? (
+          <p className="muted">Loading…</p>
+        ) : (
+          <article className="req-detail">
+            <Votes r={detail} onVote={vote} big />
+            <div className="req-main">
+              <h3 className="req-detail-title">
+                {detail.title}
+                <Status r={detail} />
+              </h3>
+              <div className="req-meta muted small">
+                {detail.mine ? "Your request · " : ""}
+                {new Date(detail.created).toLocaleString()} · {detail.up} up · {detail.down} down
+              </div>
+              {detail.body ? <p className="req-body full">{detail.body}</p> : <p className="muted">No details given.</p>}
+              <div className="row-end">
+                {detail.mine && (
+                  <button className="btn danger" onClick={() => remove(detail)}>
+                    Delete
+                  </button>
+                )}
+                <button className="btn" onClick={() => copyLink(detail)}>
+                  <Icon name="share" size={14} />
+                  Copy link
+                </button>
+              </div>
+            </div>
+          </article>
+        )}
+      </Modal>
+    );
+  }
 
   return (
     <Modal title="Feature requests" wide className="requests-modal">
@@ -109,7 +208,10 @@ export function RequestsModal() {
           </label>
           <label className="share-row">
             <span>Why would it help? (optional: what you're building, what's missing today)</span>
-            <textarea className="input" rows={4} maxLength={LIMITS.requestBody} value={body} onChange={(e) => setBody(e.target.value)} />
+            <textarea className="input" rows={6} maxLength={LIMITS.requestBody} value={body} onChange={(e) => setBody(e.target.value)} />
+            <span className="req-count">
+              {body.length} / {LIMITS.requestBody}
+            </span>
           </label>
           {auth.recaptchaSiteKey && (
             <p className="muted small">
@@ -158,32 +260,22 @@ export function RequestsModal() {
         <ul className="req-list" aria-label="Feature requests">
           {list.map((r) => (
             <li key={r.id} className="req-item">
-              <div className="req-votes" aria-label={`Score ${r.score}`}>
-                <button className={`icon-btn${r.myVote === 1 ? " on" : ""}`} aria-label="Vote up" aria-pressed={r.myVote === 1} title={`${r.up} up`} onClick={() => vote(r, 1)}>
-                  <Icon name="up" />
-                </button>
-                <span className="req-score">{r.score}</span>
-                <button className={`icon-btn${r.myVote === -1 ? " on down" : ""}`} aria-label="Vote down" aria-pressed={r.myVote === -1} title={`${r.down} down`} onClick={() => vote(r, -1)}>
-                  <Icon name="down" />
-                </button>
-              </div>
+              <Votes r={r} onVote={vote} />
               <div className="req-main">
                 <h3>
-                  {r.title}
-                  {STATUS_LABEL[r.status] && <span className={`chip req-status ${r.status}`}>{STATUS_LABEL[r.status]}</span>}
+                  <button className="req-title" onClick={() => open(r.id)}>
+                    {r.title}
+                  </button>
+                  <Status r={r} />
                 </h3>
-                {r.body && <p className="req-body">{r.body}</p>}
+                {r.body && <p className="req-body clamp">{r.body}</p>}
                 <div className="req-meta muted small">
                   {r.mine ? "Your request · " : ""}
                   {ago(r.created)}
-                  {r.mine && (
-                    <>
-                      {" · "}
-                      <button className="link-btn" onClick={() => remove(r)}>
-                        Delete
-                      </button>
-                    </>
-                  )}
+                  {" · "}
+                  <button className="link-btn" onClick={() => open(r.id)}>
+                    Details
+                  </button>
                 </div>
               </div>
             </li>

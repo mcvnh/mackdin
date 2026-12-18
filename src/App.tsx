@@ -20,6 +20,7 @@ import { initSimulation } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
 import { openShare, shareRoute } from "./io/shares";
+import { requestRoute } from "./io/requests";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 
 let booted = false;
@@ -107,6 +108,8 @@ function boot() {
   });
   void initAuth();
   if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
+  const req = requestRoute();
+  if (req !== null) st.set({ modal: { kind: "requests", id: req || undefined } });
   if (route?.mode === "open") void openShortLink(route.id);
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
@@ -117,6 +120,8 @@ function boot() {
   window.addEventListener("hashchange", () => {
     const part = /^#\/parts\/([\w-]+)/.exec(location.hash);
     if (part) return useStore.getState().set({ modal: { kind: "part", type: part[1] } });
+    const req = requestRoute();
+    if (req !== null) return useStore.getState().set({ modal: { kind: "requests", id: req || undefined } });
     const c = fromShareHash(location.hash);
     if (c) {
       useStore.getState().loadCircuit(c, { keepHistory: true });

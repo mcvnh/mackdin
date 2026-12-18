@@ -2777,7 +2777,70 @@ label.inline {
   margin-top: 0;
 }
 
+/* a dialog's buttons, at the end of a row with room between them (Share, Feature requests) */
+.row-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* ---------- feature requests ---------- */
+.requests-modal .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.req-title {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.req-title:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+/* the list shows the start of each request; its details page shows all of it */
+.requests-modal .req-body.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.req-count {
+  align-self: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+.req-back {
+  margin-bottom: 12px;
+  text-decoration: none;
+}
+.req-detail {
+  display: flex;
+  gap: 16px;
+}
+.req-votes.big {
+  min-width: 44px;
+}
+.req-votes.big .req-score {
+  font-size: 18px;
+}
+.req-detail-title {
+  font-size: 18px !important;
+}
+.requests-modal .req-body.full {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  max-height: min(55vh, 520px);
+  overflow-y: auto;
+}
 .requests-modal p {
   margin: 0 0 12px;
 }

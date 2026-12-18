@@ -333,6 +333,9 @@ describe("feature requests API (worker)", () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: made.data.id, mine: false, myVote: 0, score: 1 });
     expect(JSON.stringify(list)).not.toMatch(/alice/);
+    expect((await bob("GET", `/${made.data.id}`)).data).toEqual(list[0]);
+    expect((await alice("GET", `/${made.data.id}`)).data).toMatchObject({ mine: true, myVote: 1, body: "For my PCB\n\nworkflow" });
+    expect((await bob("GET", "/nope")).status).toBe(404);
     expect((await alice("POST", "", { title: "ab" })).status).toBe(400);
     expect((await alice("POST", "", { title: "x".repeat(500) })).data.title).toHaveLength(LIMITS.requestTitle);
   });

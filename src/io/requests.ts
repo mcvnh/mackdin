@@ -36,6 +36,7 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
 }
 
 export const listRequests = async (sort: Sort) => (await api<{ requests: FeatureRequest[] }>(`?sort=${sort}`)).requests;
+export const getRequest = (id: string) => api<FeatureRequest>(`/${encodeURIComponent(id)}`);
 export const createRequest = (title: string, body: string, captcha?: string) => api<FeatureRequest>("", "POST", { title, body, captcha });
 export const voteRequest = (id: string, value: Vote) =>
   api<{ id: string; up: number; down: number; score: number; myVote: number }>(`/${encodeURIComponent(id)}/vote`, "POST", { value });
@@ -46,4 +47,12 @@ export function applyVote(r: FeatureRequest, value: Vote): FeatureRequest {
   const up = r.up - (r.myVote === 1 ? 1 : 0) + (value === 1 ? 1 : 0);
   const down = r.down - (r.myVote === -1 ? 1 : 0) + (value === -1 ? 1 : 0);
   return { ...r, up, down, score: up - down, myVote: value };
+}
+
+/** The address of a request's details page: opens the app with that request showing. */
+export const requestUrl = (id: string, origin = location.origin) => `${origin}/#/requests/${encodeURIComponent(id)}`;
+/** The request id in a page address (#/requests/<id>), "" for the list (#/requests), null for neither. */
+export function requestRoute(hash = location.hash): string | null {
+  const m = /^#\/requests(?:\/([\w-]+))?\/?$/.exec(hash);
+  return m ? (m[1] ?? "") : null;
 }
