@@ -115,7 +115,7 @@ interface State {
   traces: Record<string, TraceStyle>;
   /** spectrum: amplitude against frequency (transient runs only) */
   plotMode: "overlay" | "stack" | "spectrum";
-  bottomTab: "plot" | "netlist" | "log";
+  bottomTab: "plot" | "netlist" | "log" | "notes";
   bottomOpen: boolean;
   bottomH: number;
   /** Wide screens: the parts list (left) or the properties and simulation panel (right) is hidden. */

@@ -508,6 +508,24 @@ function pedalComponent(): string {
 
 // ---------- the circuit ----------
 
+/** The notes that travel with the circuit (shown under its title in the Circuit panel). */
+const ECM_NOTES = `An engine control module (ECM) with the sensors, actuators, relays, fuses and CAN bus around it, idling at 1500 rpm with the coolant at 100 °C.
+
+Power: the ignition switch (IGN_SW) wakes the ECM, which grounds the main relay K1. K1 feeds the switched 12 V (EFI) to the injector, the ignition coil, the EGR valve, the MAF and the oxygen sensor heater. Each circuit has its own fuse (F1–F5). The ECM makes the 5 V sensor reference (VREF) itself.
+
+Inputs: crank position (CKP, inductive), cam position (CMP, Hall effect), mass airflow (MAF), throttle position (TPS), the two-track accelerator pedal (APP), coolant and intake air temperature (ECT, IAT, NTC thermistors) and the oxygen sensor (O2).
+
+Outputs: the fuel pump relay (K2), on only while the crank turns; the injector, opened for longer the more air the MAF measures; the coil-on-plug, charged during the cam window and fired as it ends; the radiator fan relay (K3), above about 96 °C; the EGR valve, open when warm and off full throttle; and CAN H / CAN L.
+
+Simplified: one cylinder; no closed-loop fuel trim from the O2 sensor; CAN frames without bit stuffing or CRC, slowed to 2 kbit/s so they show next to the engine signals.
+
+Try:
+- Run the transient (0.3 s) and compare cam, injector and coil primary.
+- Set MAF flow to 100 g/s: longer injector pulses.
+- Drag ECT below 96 °C (fan off) or 70 °C (EGR closes), or TPS above 80 %.
+- Set rpm to 0 on CKP and CMP: the fuel pump stops.
+- Select a box and choose Edit inside to see how it works.`;
+
 export const ecmExample: Example = {
   id: "ecm",
   title: "Engine management: ECM, sensors, injector, ignition and CAN",
@@ -657,6 +675,8 @@ export const ecmExample: Example = {
       b.add("label", 1160, y, { rot: 2, params: { net } });
       b.add("vprobe", 1160, y, { name });
     });
+
+    b.c.notes = ECM_NOTES;
 
     // Gear integration damps the numerical ringing that the coils' switch-off edges cause with the
     // default trapezoidal rule, and a looser tolerance keeps the run to a second or two

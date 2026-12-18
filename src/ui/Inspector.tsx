@@ -157,6 +157,23 @@ function PlotNetButton({ net }: { net: string }) {
   );
 }
 
+/** A pointer to the circuit's notes, which live in the bottom panel where they have room. */
+function NotesLink() {
+  const notes = useStore((s) => s.circuit.notes ?? "");
+  const viewing = useStore((s) => !!s.viewing);
+  const set = useStore((s) => s.set);
+  if (viewing && !notes.trim()) return null;
+  const words = notes.trim() ? notes.trim().split(/\s+/).length : 0;
+  return (
+    <p className="notes-link small">
+      <button className="link" onClick={() => set({ bottomTab: "notes", bottomOpen: true })}>
+        {words ? "Read the notes" : "Add notes"}
+      </button>
+      {words > 0 && <span className="muted"> · {words.toLocaleString()} words</span>}
+    </p>
+  );
+}
+
 function CircuitInfo() {
   const circuit = useStore((s) => s.circuit);
   const commit = useStore((s) => s.commit);
@@ -175,6 +192,7 @@ function CircuitInfo() {
           }
         />
       </ReadOnlyLock>
+      <NotesLink />
       <p className="muted small">
         {circuit.parts.length} parts · {circuit.wires.length} wires. Select a part to edit its values.
       </p>

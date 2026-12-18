@@ -5,6 +5,7 @@ import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
+import { NotesView } from "./NotesView";
 import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
@@ -19,13 +20,15 @@ export function BottomPanel() {
   const result = useStore((s) => s.result);
   // while the circuit is still being drawn (no ground yet), loose pins are expected: no warning dot
   const warned = useStore((s) => !s.simHint && (!!s.resultNetlist?.warnings.length || !!s.result?.warnings.length));
+  const hasNotes = useStore((s) => !!s.circuit.notes?.trim());
   return (
     <section className={`bottom${open ? "" : " collapsed"}`} aria-label="Results">
       {open && <ResizeHandle />}
       <div className="tabs" role="tablist">
-        {(["plot", "netlist", "log"] as const).map((t) => (
+        {(["plot", "netlist", "log", "notes"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => set({ bottomTab: t, bottomOpen: true })}>
-            {t === "plot" ? "Results" : t === "netlist" ? "Netlist" : "Log"}
+            {t === "plot" ? "Results" : t === "netlist" ? "Netlist" : t === "log" ? "Log" : "Notes"}
+            {t === "notes" && hasNotes && tab !== "notes" && <span className="dot-note" aria-label="has notes" />}
             {t === "log" && simError && <span className="dot-err" aria-label="has errors" />}
             {t === "log" && !simError && warned && <span className="dot-warn" aria-label="has warnings" />}
           </button>
@@ -47,6 +50,7 @@ export function BottomPanel() {
           {tab === "plot" && <ResultsView />}
           {tab === "netlist" && <NetlistEditor />}
           {tab === "log" && <LogView />}
+          {tab === "notes" && <NotesView />}
         </div>
       )}
     </section>

@@ -35,8 +35,17 @@ async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> 
 /** Parts that don't say what a circuit is (grounds, probes, labels…). */
 const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter", "ohmmeter", "logicprobe"]);
 
-/** A description for link previews when the sharer doesn't write one: what's in the circuit. */
+/** The circuit notes' first paragraph, cut at a word to fit a link preview. */
+function notesSummary(notes: string, max = 300): string {
+  const first = notes.trim().split(/\n\s*\n/)[0].replace(/\s+/g, " ");
+  if (first.length <= max) return first;
+  const cut = first.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max / 2))}…`;
+}
+
+/** A description for link previews when the sharer doesn't write one: the circuit's notes, or what's in it. */
 export function autoDescription(c: Circuit): string {
+  if (c.notes?.trim()) return notesSummary(c.notes);
   const parts = c.parts.filter((p) => !QUIET.has(p.type));
   const kinds = [...new Set(parts.map((p) => getDef(p.type).title.toLowerCase()))];
   const list = kinds.length > 4 ? `${kinds.slice(0, 4).join(", ")} and more` : kinds.join(", ");

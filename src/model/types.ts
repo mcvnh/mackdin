@@ -35,8 +35,13 @@ export interface AnalysisConfig {
   sweep?: { on: boolean; part: string; param: string; values: string };
 }
 
+/** Longest circuit notes kept, in characters. */
+export const NOTES_MAX = 5000;
+
 export interface Circuit {
   title: string;
+  /** The author's description of the circuit: what it does and how to use it (plain text, paragraphs split by blank lines). */
+  notes?: string;
   parts: PartInstance[];
   wires: Wire[];
   analysis: AnalysisConfig;

@@ -1,5 +1,5 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
-import { defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
+import { NOTES_MAX, defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
@@ -85,6 +85,7 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
   const parts = raw.parts.filter((p) => p && typeof p.type === "string" && knownType(p.type));
   const c: Circuit = {
     title: String(raw.title ?? "Untitled circuit"),
+    ...(typeof raw.notes === "string" && raw.notes.trim() ? { notes: raw.notes.slice(0, NOTES_MAX) } : {}),
     parts: parts.map((p) => ({
       id: String(p.id),
       type: p.type,
@@ -143,6 +144,7 @@ export function loadAutosave(): { circuit: Circuit; doc: DocRef | null } | null 
 export function shareUrl(c: Circuit, base = window.location.href): string {
   const compact = {
     t: c.title,
+    ...(c.notes ? { n: c.notes } : {}),
     p: c.parts.map((p) => [p.type, p.name, p.x, p.y, p.rot, p.mirror ? 1 : 0, p.params]),
     w: c.wires.map((w) => w.points.flatMap((q) => [q.x, q.y])),
     a: c.analysis,
@@ -162,6 +164,7 @@ export function fromShareHash(hash: string): Circuit | null {
     if (!json) return null;
     const d = JSON.parse(json) as {
       t: string;
+      n?: string;
       p: [string, string, number, number, number, number, Record<string, string>][];
       w: number[][];
       a: Circuit["analysis"];
@@ -172,6 +175,7 @@ export function fromShareHash(hash: string): Circuit | null {
       components: d.k,
       makes: d.m,
       title: d.t,
+      notes: d.n,
       parts: d.p.map(([type, name, x, y, rot, mirror, params], i) => ({ id: `p${i}`, type, name, x, y, rot, mirror: !!mirror, params })),
       wires: d.w.map((flat, i) => ({ id: `w${i}`, points: Array.from({ length: flat.length / 2 }, (_, k) => ({ x: flat[2 * k], y: flat[2 * k + 1] })) })),
       analysis: d.a,

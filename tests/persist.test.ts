@@ -28,3 +28,22 @@ describe("save and share", () => {
     expect(fromShareHash("#c=not-valid")).toBeNull();
   });
 });
+
+describe("circuit notes", () => {
+  const ecm = () => EXAMPLES.find((e) => e.id === "ecm")!.build();
+
+  it("are saved, shared and opened again", () => {
+    const c = ecm();
+    expect(c.notes).toMatch(/^An engine control module/);
+    expect(parseCircuit(JSON.parse(serialize(c))).notes).toBe(c.notes);
+    expect(fromShareHash(new URL(shareUrl(c)).hash)!.notes).toBe(c.notes);
+  });
+
+  it("are left out when blank or not text, and capped in length", () => {
+    const base = { title: "t", parts: [], wires: [] };
+    expect(parseCircuit({ ...base, notes: "  \n " }).notes).toBeUndefined();
+    expect(parseCircuit({ ...base, notes: 42 }).notes).toBeUndefined();
+    expect("notes" in parseCircuit(base)).toBe(false);
+    expect(parseCircuit({ ...base, notes: "x".repeat(9000) }).notes).toHaveLength(5000);
+  });
+});

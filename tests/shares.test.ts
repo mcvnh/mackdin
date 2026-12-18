@@ -63,3 +63,17 @@ describe("share pages: link previews", () => {
     expect(d).not.toMatch(/ground/);
   });
 });
+
+describe("link preview text from notes", () => {
+  it("uses the notes' first paragraph, cut at a word to fit", async () => {
+    const { EXAMPLES } = await import("../src/io/examples");
+    const c = EXAMPLES.find((e) => e.id === "ecm")!.build();
+    const d = autoDescription(c);
+    expect(d).toMatch(/^An engine control module/);
+    expect(d).not.toMatch(/Power:/);
+    expect(d.length).toBeLessThanOrEqual(300);
+    const long = autoDescription({ ...c, notes: "word ".repeat(100) });
+    expect(long.length).toBeLessThanOrEqual(300);
+    expect(long.endsWith("word…")).toBe(true);
+  });
+});
