@@ -24,6 +24,16 @@ const readSession = (k: string) => {
   }
 };
 
+/** Which side panels the user hid on wide screens (localStorage): "parts", "side" or both, comma-separated. */
+export const HIDDEN_PANELS_KEY = "opencircuit:hiddenPanels";
+const readHidden = (panel: "parts" | "side") => {
+  try {
+    return (localStorage.getItem(HIDDEN_PANELS_KEY) ?? "").split(",").includes(panel);
+  } catch {
+    return false; // storage blocked, or no browser (tests)
+  }
+};
+
 /** An edit was tried on a read-only share link: say how to change it (once, not on every keystroke). */
 const READ_ONLY_MSG = "This shared circuit is read-only. Duplicate it to make changes.";
 function readOnly() {
@@ -108,6 +118,9 @@ interface State {
   bottomTab: "plot" | "netlist" | "log";
   bottomOpen: boolean;
   bottomH: number;
+  /** Wide screens: the parts list (left) or the properties and simulation panel (right) is hidden. */
+  hideParts: boolean;
+  hideSide: boolean;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
   modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string };
@@ -257,6 +270,8 @@ export const useStore = create<Store>()((set, get) => ({
   // them; a reload keeps how this tab had it (App.tsx saves it)
   bottomOpen: readSession(BOTTOM_OPEN_KEY) === "1",
   bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
+  hideParts: readHidden("parts"),
+  hideSide: readHidden("side"),
   drawer: null,
   modal: null,
   embed: null,

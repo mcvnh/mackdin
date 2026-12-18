@@ -10,7 +10,7 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
 import { useShortcuts, fitView } from "./ui/shortcuts";
-import { BOTTOM_OPEN_KEY, useStore } from "./store/store";
+import { BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
 import { initAuth, useAuth } from "./io/auth";
@@ -143,6 +143,13 @@ function boot() {
       } catch {
         /* storage blocked: the panel just starts closed after a reload */
       }
+    if (s.hideParts !== p.hideParts || s.hideSide !== p.hideSide)
+      try {
+        const hidden = [s.hideParts && "parts", s.hideSide && "side"].filter(Boolean).join(",");
+        localStorage.setItem(HIDDEN_PANELS_KEY, hidden);
+      } catch {
+        /* storage blocked: the panels just come back after a reload */
+      }
     // the read-only view was left (Duplicate, New, Open…): the address is the editor's again
     if (p.viewing && !s.viewing) {
       leaveShareAddress();
@@ -188,8 +195,10 @@ function Editor() {
   const viewing = useStore((s) => !!s.viewing);
   const duplicateShared = useStore((s) => s.duplicateShared);
   const chatOpen = useChat((s) => s.open) && !viewing;
+  const hideParts = useStore((s) => s.hideParts);
+  const hideSide = useStore((s) => s.hideSide);
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}${hideParts ? " hide-parts" : ""}${hideSide ? " hide-side" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
       <Header />
       {!viewing && <PartsPanel />}
       <main className="stage">

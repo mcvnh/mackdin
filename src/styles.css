@@ -109,8 +109,12 @@ kbd {
 
 /* ---------- layout ---------- */
 .app {
+  /* side column widths: hiding a panel, or a narrower screen, only changes these */
+  --parts-w: 232px;
+  --side-w: 292px;
+  --chat-w: 360px;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr) 292px;
+  grid-template-columns: var(--parts-w) minmax(0, 1fr) var(--side-w);
   grid-template-rows: 48px minmax(0, 1fr) var(--bottom-h, 320px);
   height: 100vh;
 }
@@ -1389,7 +1393,8 @@ a.tbtn {
 
 @media (max-width: 1100px) {
   .app {
-    grid-template-columns: 200px minmax(0, 1fr) 260px;
+    --parts-w: 200px;
+    --side-w: 260px;
   }
   .title-box {
     display: none;
@@ -2169,7 +2174,7 @@ a.tbtn {
 
 /* ---------- AI assistant ---------- */
 .app.chat-open {
-  grid-template-columns: 232px minmax(0, 1fr) 292px 360px;
+  grid-template-columns: var(--parts-w) minmax(0, 1fr) var(--side-w) var(--chat-w);
 }
 .app.chat-open .bottom {
   grid-column: 1 / 4;
@@ -2185,12 +2190,15 @@ a.tbtn {
 }
 @media (max-width: 1439px) {
   .app.chat-open {
-    grid-template-columns: 200px minmax(0, 1fr) 260px 320px;
+    --parts-w: 200px;
+    --side-w: 260px;
+    --chat-w: 320px;
   }
 }
 @media (max-width: 1100px) {
   .app.chat-open {
-    grid-template-columns: 0 minmax(0, 1fr) 260px 300px;
+    --parts-w: 0px;
+    --chat-w: 300px;
   }
   .app.chat-open .parts-panel {
     display: none;
@@ -2742,12 +2750,7 @@ label.inline {
 /* no parts list: the canvas takes its column (phones already stack everything in one column) */
 @media (min-width: 901px) {
   .app.viewing {
-    grid-template-columns: 0 minmax(0, 1fr) 292px;
-  }
-}
-@media (min-width: 901px) and (max-width: 1100px) {
-  .app.viewing {
-    grid-template-columns: 0 minmax(0, 1fr) 260px;
+    --parts-w: 0px;
   }
 }
 .side-fields {
@@ -2953,4 +2956,26 @@ label.inline {
 /* the invisible reCAPTCHA's floating badge: the request form shows Google's notice instead */
 .grecaptcha-badge {
   visibility: hidden;
+}
+
+/* ---------- side panels hidden from the header ([ and ]) ---------- */
+/* wide screens only: on phones both panels are drawers already */
+@media (min-width: 901px) {
+  .app.hide-parts {
+    --parts-w: 0px;
+  }
+  .app.hide-parts .parts-panel {
+    display: none;
+  }
+  .app.hide-side {
+    --side-w: 0px;
+  }
+  .app.hide-side .side {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .panel-toggles {
+    display: none !important;
+  }
 }

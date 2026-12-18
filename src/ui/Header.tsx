@@ -159,6 +159,28 @@ export function Header() {
           </button>
         </div>
         <div className="group right">
+          <div className="group desktop-only panel-toggles">
+            {!viewing && (
+              <button
+                className={`tbtn icon${st.hideParts ? "" : " on"}`}
+                data-tip={`${st.hideParts ? "Show" : "Hide"} parts list ([)`}
+                aria-label="Parts list"
+                aria-pressed={!st.hideParts}
+                onClick={() => st.set({ hideParts: !st.hideParts })}
+              >
+                <Icon name="panelLeft" />
+              </button>
+            )}
+            <button
+              className={`tbtn icon${st.hideSide ? "" : " on"}`}
+              data-tip={`${st.hideSide ? "Show" : "Hide"} properties panel (])`}
+              aria-label="Properties and simulation panel"
+              aria-pressed={!st.hideSide}
+              onClick={() => st.set({ hideSide: !st.hideSide })}
+            >
+              <Icon name="panelRight" />
+            </button>
+          </div>
           {!viewing && <AiButton />}
           {auth.status === "unavailable" ? (
             // no accounts on this site (static hosting): requests go to GitHub instead

@@ -25,6 +25,8 @@ const PATHS = {
   monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
   up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
+  panelLeft: "M4 5h16v14H4Z M9 5v14",
+  panelRight: "M4 5h16v14H4Z M15 5v14",
   sparkle: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8Z",
 } as const;
 
