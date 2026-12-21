@@ -1,6 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CircuitBuilder } from "../src/io/examples";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
+import { generateNetlist } from "../src/model/netlist";
+import { noteLines, noteSize } from "../src/parts/note";
+import { partBox, routeWire } from "../src/editor/router";
 
 // the store reads browser storage and the colour scheme when it loads
 const mem = new Map<string, string>();
@@ -158,5 +161,38 @@ describe("group names", () => {
     expect(clip.decodeClip(clip.encodeClip(st().clipboard!))!.groups![0].name).toBe("Divider");
     st().paste();
     expect(st().circuit.groups!.map((g) => g.name)).toEqual(["Divider", "Divider"]);
+  });
+});
+
+describe("notes on the board", () => {
+  it("wraps long lines at spaces and sizes the card to the text", () => {
+    const long = "The divider halves the battery voltage, so the output sits at about 4.5 V with no load.";
+    const lines = noteLines(`Title\n${long}`);
+    expect(lines[0]).toBe("Title");
+    expect(lines.length).toBeGreaterThan(2);
+    expect(lines.every((l) => l.length <= 44)).toBe(true);
+    expect(lines.slice(1).join(" ")).toBe(long);
+    const small = noteSize("Hi");
+    const big = noteSize(`Title\n${long}`);
+    expect(big.w).toBeGreaterThan(small.w);
+    expect(big.h).toBeGreaterThan(small.h);
+    expect(big.w % 10 + big.h % 10).toBe(0);
+  });
+
+  it("is saved with the circuit but left out of the netlist and of wire routing", () => {
+    const c = divider();
+    const plain = generateNetlist(c);
+    expect(plain.text).toContain("R1");
+    c.parts.push({ id: "n1", type: "note", name: "1", x: 0, y: -100, rot: 0, mirror: false, params: { text: "Battery: 9 V" } });
+    const withNote = generateNetlist(c);
+    expect(withNote.text).toBe(plain.text);
+    expect(withNote.warnings).toEqual(plain.warnings);
+    expect(parseCircuit(JSON.parse(serialize(c))).parts.find((p) => p.id === "n1")!.params.text).toBe("Battery: 9 V");
+    // a note sits from its top-left corner, sized by its text, whatever its rotation
+    const b = partBox({ ...c.parts.at(-1)!, rot: 1 });
+    expect(b).toEqual({ x1: 0, y1: -100, x2: noteSize("Battery: 9 V").w, y2: -100 + noteSize("Battery: 9 V").h });
+    // a wire straight through the note stays straight
+    const at = { x: -40, y: -90 };
+    expect(routeWire(c, at, { x: 200, y: -90 })).toEqual([at, { x: 200, y: -90 }]);
   });
 });

@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { getDef } from "../parts/library";
 import type { ParamDef } from "../parts/types";
 import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
+import { NOTE_MAX } from "../parts/note";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 import { overloadOf, partPower, partVoltage } from "../model/power";
@@ -18,6 +19,45 @@ function ReadOnlyLock({ children }: { children: ReactNode }) {
     <fieldset className="side-fields" disabled={viewing}>
       {children}
     </fieldset>
+  );
+}
+
+/**
+ * Text area that commits on blur or Ctrl Enter (one undo step per edit); Esc puts back what was
+ * there. It also commits when it goes away mid-edit (a click on the canvas clears the selection
+ * before the browser sends blur), so typed text is never lost.
+ */
+function CommitTextarea({ value, onCommit, label }: { value: string; onCommit(v: string): void; label: string }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const latest = useRef({ v, value, onCommit });
+  latest.current = { v, value, onCommit };
+  useEffect(
+    () => () => {
+      const l = latest.current;
+      if (l.v !== l.value) l.onCommit(l.v);
+    },
+    [],
+  );
+  return (
+    <textarea
+      className="input note-input"
+      aria-label={label}
+      data-note-text
+      rows={Math.min(12, Math.max(3, v.split("\n").length + 1))}
+      maxLength={NOTE_MAX}
+      value={v}
+      onChange={(e) => setV(e.target.value)}
+      onBlur={() => v !== value && onCommit(v)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur();
+        if (e.key === "Escape") {
+          setV(value);
+          // the new value lands after this event; blur then sees nothing changed
+          setTimeout(() => (e.target as HTMLTextAreaElement).blur());
+        }
+      }}
+    />
   );
 }
 
@@ -259,6 +299,7 @@ function PartInspector({ partId }: { partId: string }) {
           ))}
         </select>
       );
+    if (q.kind === "multiline") return <CommitTextarea key={part.id} label={q.label} value={val} onCommit={(v) => st.setParam(part.id, q.key, v.slice(0, NOTE_MAX))} />;
     if (q.kind === "range")
       return (
         <div className="range-row">
@@ -303,7 +344,7 @@ function PartInspector({ partId }: { partId: string }) {
         </div>
       </div>
       <ReadOnlyLock>
-        {part.type !== "ground" && part.type !== "label" && part.type !== "port" && (
+        {part.type !== "ground" && part.type !== "label" && part.type !== "port" && part.type !== "note" && (
           <>
             <label className="lbl">Name</label>
             <CommitInput label="Name" value={part.name} onCommit={(v) => st.rename(part.id, v)} />

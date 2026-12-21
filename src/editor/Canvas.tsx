@@ -12,6 +12,7 @@ import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } fro
 import { routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
+import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
 import { LED_COLORS } from "../parts/models";
 import { eng, parseSpice } from "../model/units";
@@ -243,6 +244,11 @@ export function Canvas() {
     if (tool.kind === "place") {
       // stays in place mode for repeated placement; Esc returns to select
       st.addPart(tool.type, { x: snap(w.x), y: snap(w.y) }, tool.rot, tool.mirror);
+      // a note is placed once, then written
+      if (tool.type === "note") {
+        st.set({ tool: { kind: "select" } });
+        editNoteText();
+      }
       return;
     }
 
@@ -428,7 +434,10 @@ export function Canvas() {
   const onDoubleClick = (e: React.MouseEvent) => {
     const st = useStore.getState();
     const part = hitPart(st.circuit, toWorldPt(e));
-    if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
+    if (part?.type === "note" && tool.kind === "select") {
+      st.select([part.id], [], false, { single: true });
+      editNoteText();
+    } else if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
     // inside a group: a double-click picks just this part
     else if (part && tool.kind === "select" && groupOf(st.circuit, part.id)) st.select([part.id], [], false, { single: true });
     if (tool.kind === "wire") {
@@ -649,7 +658,7 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
   const liveOp = play?.op ?? liveValues;
   const live = liveOn || !!play;
   const def = getDef(part.type);
-  if (part.type === "ground" || part.type === "label" || part.type === "port") return null;
+  if (part.type === "ground" || part.type === "label" || part.type === "port" || part.type === "note") return null;
   const v = (n: string) => (n === "0" ? 0 : liveOp?.nodeV[n.toLowerCase()]);
   const i = liveOp?.partI[part.id];
   const va = pinNets.length >= 2 ? v(pinNets[0]) : undefined;
@@ -693,6 +702,38 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
         </div>
       )}
     </div>
+  );
+}
+
+/** Open the selected note's text for editing, in the properties panel (or its drawer on a phone). */
+function editNoteText() {
+  const st = useStore.getState();
+  if (window.matchMedia("(max-width: 900px)").matches) st.set({ drawer: "side" });
+  else if (st.hideSide) st.set({ hideSide: false });
+  // after React has shown the panel for the newly selected note
+  setTimeout(() => {
+    const el = document.querySelector<HTMLTextAreaElement>('textarea[data-note-text]');
+    el?.focus();
+    el?.select();
+  }, 50);
+}
+
+/** A note on the board: its text on a sticky-note card, upright whatever its rotation. */
+function NoteView({ part, selected }: { part: PartInstance; selected: boolean }) {
+  const b = partBox(part);
+  const lines = noteLines(part.params.text ?? "");
+  return (
+    <g className={`part note${selected ? " selected" : ""}`} data-part="note">
+      <rect x={b.x1} y={b.y1} width={b.x2 - b.x1} height={b.y2 - b.y1} rx={3} className="note-card" />
+      {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={5} className="sel-box" />}
+      <text className="note-text" fontSize={NOTE_FONT}>
+        {lines.map((l, i) => (
+          <tspan key={i} x={b.x1 + NOTE_PAD} y={b.y1 + NOTE_PAD + NOTE_FONT - 1 + i * NOTE_LINE}>
+            {l || "\u00a0"}
+          </tspan>
+        ))}
+      </text>
+    </g>
   );
 }
 
@@ -825,6 +866,7 @@ export const PartView = memo(function PartView({
   pinNets?: string[];
   dangling?: Set<string>;
 }) {
+  if (part.type === "note") return <NoteView part={part} selected={selected} />;
   const def = getDef(part.type);
   const b = partBox(part);
   const symParams = energized || lit ? { ...part.params, ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;

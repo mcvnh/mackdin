@@ -1,4 +1,5 @@
 import { getDef } from "../parts/library";
+import { noteSize } from "../parts/note";
 import { GRID, simplify, toWorld, type Circuit, type Pt } from "../model/types";
 
 const BLOCK = 1;
@@ -18,6 +19,11 @@ export interface RouteOptions {
 
 /** World-space bounding box of a part's body. */
 export function partBox(part: Circuit["parts"][number]) {
+  if (part.type === "note") {
+    // sized by its text, from its top-left corner, never turned
+    const s = noteSize(part.params.text ?? "");
+    return { x1: part.x, y1: part.y, x2: part.x + s.w, y2: part.y + s.h };
+  }
   const b = getDef(part.type).box;
   const corners = [
     toWorld({ x: b.x, y: b.y }, part),
@@ -89,7 +95,8 @@ export function routeWire(c: Circuit, from: Pt, to: Pt, opts: RouteOptions = {})
   let minY = Math.min(from.y, to.y) - MARGIN;
   let maxX = Math.max(from.x, to.x) + MARGIN;
   let maxY = Math.max(from.y, to.y) + MARGIN;
-  const parts = c.parts.filter((p) => !opts.ignoreParts?.has(p.id));
+  // notes are text over the board: wires may cross them
+  const parts = c.parts.filter((p) => !opts.ignoreParts?.has(p.id) && p.type !== "note");
   const boxes = parts.map(partBox);
   for (const b of boxes) {
     // only extend the search area for parts near the straight path

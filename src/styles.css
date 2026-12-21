@@ -611,6 +611,16 @@ a.tbtn {
   stroke-dasharray: 3 3;
   stroke-width: 1;
 }
+.note-card {
+  fill: color-mix(in srgb, #fde68a 55%, var(--bg));
+  stroke: color-mix(in srgb, #d97706 45%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.note-text {
+  fill: var(--text);
+  white-space: pre;
+}
 .group-box rect {
   fill: none;
   stroke: color-mix(in srgb, var(--text) 22%, transparent);
@@ -3037,4 +3047,10 @@ label.inline {
   .panel-toggles {
     display: none !important;
   }
+}
+textarea.note-input {
+  resize: vertical;
+  font: inherit;
+  line-height: 1.4;
+  min-height: 60px;
 }

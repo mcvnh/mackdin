@@ -5,7 +5,8 @@ export interface ParamDef {
   label: string;
   default: string;
   unit?: string;
-  kind?: "text" | "select" | "range";
+  /** multiline: a text area (notes on the board) */
+  kind?: "text" | "select" | "range" | "multiline";
   options?: { value: string; label: string }[];
   min?: number;
   max?: number;

@@ -1516,6 +1516,21 @@ const port: PartDef = {
   params: [p("net", "Pin name", "in"), select("side", "Side of the symbol", "auto", [["auto", "Automatic"], ["left", "Left"], ["right", "Right"], ["top", "Top"], ["bottom", "Bottom"]])],
 };
 
+/** Text on the board: no pins and nothing to simulate (sized and drawn from its text: parts/note.ts). */
+const note: PartDef = {
+  type: "note",
+  title: "Note",
+  category: "Probes & wiring",
+  prefix: "",
+  keywords: ["note", "text", "comment", "annotation", "label", "memo", "description"],
+  description:
+    "Text on the board, to explain a part of the circuit or leave a reminder. It isn't connected to anything and isn't simulated. Double-click a note to edit its text; it can be grouped with the parts it describes.",
+  pins: [],
+  box: { x: 0, y: 0, w: 60, h: 30 },
+  symbol: { paths: ["M0 0H50L60 10V30H0Z M50 0V10H60", "M8 12H44 M8 20H36"] },
+  params: [{ key: "text", label: "Text", default: "Note", kind: "multiline" }],
+};
+
 /** Parts that name a net instead of being a device (net labels and component pins). */
 export const isNetLabel = (type: string) => type === "label" || type === "port";
 
@@ -3059,6 +3074,7 @@ export const PARTS: PartDef[] = [
   ground,
   label,
   port,
+  note,
   vprobe,
   voltmeter,
   ammeter,
