@@ -8,6 +8,8 @@
  *   /api/components* the signed-in user's components (worker/components.ts)
  *   /api/shares*     short share links: anyone can open one, only signed-in users make them (worker/shares.ts)
  *   /api/requests*   feature requests and votes, for signed-in users (worker/requests.ts)
+ *   /c/<id>          a circuit's page: the app, with the circuit's preview tags if its owner shared it
+ *                    (worker/circuitShares.ts)
  *   /s/<id>          a share link's page: the app, with that link's title, description and preview
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
@@ -16,11 +18,16 @@ import { handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
 import { handleShares, openShare, openShareImage, shareMeta, type Bucket, type ShareMeta } from "./shares";
 import { sharePage } from "./sharePage";
+import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitMeta, PUBLIC_MAX_AGE } from "./circuitShares";
+import { CIRCUIT_ID } from "../src/io/circuitId";
 import { googleCaptcha, handleRequests } from "./requests";
 import type { Env } from "./env";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+const purgeCircuit = (edge: Cache, origin: string, id: string) =>
+  Promise.all(["public", "meta", "image"].map((s) => edge.delete(new Request(`${origin}/api/circuits/${encodeURIComponent(id)}/${s}`))));
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -68,6 +75,28 @@ export default {
         });
       }
 
+      // a circuit's page (/c/<id>): its preview tags when shared; otherwise just the app, which opens
+      // it for its owner. Never "not found": the address of a board that hasn't synced is still valid.
+      const circuitPage = /^\/c\/([\w-]+)\/?$/.exec(url.pathname)?.[1];
+      if (circuitPage && req.method === "GET" && env.ASSETS) {
+        const [app, meta] = await Promise.all([
+          env.ASSETS.fetch(new Request(`${url.origin}/`)),
+          CIRCUIT_ID.test(circuitPage)
+            ? cached(`/api/circuits/${circuitPage}/meta`, async () => {
+                const m = await sharedCircuitMeta(circuitPage, db);
+                return m ? new Response(JSON.stringify(m), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${PUBLIC_MAX_AGE}` } }) : json({ error: "Not found." }, 404);
+              })
+            : Promise.resolve(json({ error: "Not found." }, 404)),
+        ]);
+        const share = meta.ok ? ((await meta.json()) as ShareMeta) : null;
+        return new Response(sharePage(await app.text(), share, url.origin, "open", "circuit"), {
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...(share?.listed ? {} : { "x-robots-tag": "noindex" }) },
+        });
+      }
+      const pub = /^\/api\/circuits\/([^/]+)\/(public|image)\/?$/.exec(url.pathname);
+      if (pub && req.method === "GET")
+        return cached(`/api/circuits/${encodeURIComponent(pub[1])}/${pub[2]}`, () => (pub[2] === "public" ? openSharedCircuit(pub[1], db) : openCircuitImage(pub[1], db, images)));
+
       const imageOf = /^\/api\/shares\/([^/]+)\/image\/?$/.exec(url.pathname)?.[1];
       if (imageOf && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(imageOf)}/image`, () => openShareImage(imageOf, db, images));
 
@@ -96,7 +125,16 @@ export default {
             ctx.waitUntil(Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${url.origin}/api/shares/${encodeURIComponent(shareId)}${s}`)))));
           return res;
         }
-        return handleCircuits(req, url, db, session.user.id);
+        if (/^\/api\/circuits\/[^/]+\/(share|image)\/?$/.test(url.pathname)) {
+          const res = await handleCircuitShare(req, url, db, session.user.id, images);
+          if (res.ok && edge) ctx.waitUntil(purgeCircuit(edge, url.origin, url.pathname.split("/")[3]));
+          return res;
+        }
+        const res = await handleCircuits(req, url, db, session.user.id, Date.now, images);
+        // a save or delete shows up for others at once here; other locations within a minute
+        const cid = url.pathname.split("/")[3];
+        if (cid && req.method !== "GET" && res.ok && edge) ctx.waitUntil(purgeCircuit(edge, url.origin, cid));
+        return res;
       }
       return json({ error: "Not found." }, 404);
     } catch (e) {

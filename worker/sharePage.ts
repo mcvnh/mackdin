@@ -1,5 +1,5 @@
 /**
- * The page sent for a share link (/s/<id>) or embed (/e/<id>): the app's own index.html, with the
+ * The page sent for a share link (/s/<id>), a shared circuit (/c/<id>) or an embed (/e/<id>): the app's own index.html, with the
  * title, description, preview picture and robots rules of that link. Link previews (chat apps,
  * social sites) don't run JavaScript, so these tags must be in the HTML itself.
  *
@@ -15,10 +15,17 @@ export const defaultDescription = (title: string) => `“${title}”: a circuit 
  * `share` null means the link doesn't exist (any more): the page still loads the app, which says so,
  * but nothing about it is indexed.
  */
-export function sharePage(html: string, share: ShareMeta | null, origin: string, mode: "open" | "embed"): string {
-  const title = share ? `${share.title} · OpenCircuits` : "Link not found · OpenCircuits";
-  const description = share ? share.description || defaultDescription(share.title) : "This share link doesn't exist or was deleted by its owner.";
-  const url = share ? `${origin}/s/${share.id}` : origin;
+export function sharePage(html: string, share: ShareMeta | null, origin: string, mode: "open" | "embed", kind: "share" | "circuit" = "share"): string {
+  const circuit = kind === "circuit";
+  // a circuit that isn't shared may still be its owner's own board: don't call it missing
+  const title = share ? `${share.title} · OpenCircuits` : circuit ? "OpenCircuits — circuit simulator in your browser" : "Link not found · OpenCircuits";
+  const description = share
+    ? share.description || defaultDescription(share.title)
+    : circuit
+      ? "Draw a circuit, run it and watch it work, in your browser."
+      : "This share link doesn't exist or was deleted by its owner.";
+  const url = share ? `${origin}/${circuit ? "c" : "s"}/${share.id}` : origin;
+  const image = share && `${origin}/api/${circuit ? "circuits" : "shares"}/${share.id}/image`;
   // embeds and missing links are never indexed; a link is listed only if its owner chose to
   const index = !!share && share.listed && mode === "open";
   const tags = [
@@ -33,7 +40,7 @@ export function sharePage(html: string, share: ShareMeta | null, origin: string,
           `<meta property="og:url" content="${esc(url)}" />`,
           ...(share.image
             ? [
-                `<meta property="og:image" content="${esc(`${origin}/api/shares/${share.id}/image`)}" />`,
+                `<meta property="og:image" content="${esc(image!)}" />`,
                 `<meta property="og:image:width" content="1200" />`,
                 `<meta property="og:image:height" content="630" />`,
                 `<meta property="og:image:alt" content="${esc(`Schematic of ${share.title}`)}" />`,

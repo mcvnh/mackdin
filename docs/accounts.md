@@ -6,10 +6,11 @@ Until you finish this setup, the site behaves exactly as it does today, with no 
 
 ## How it fits together
 
-- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*` and share pages (`/s/*`) run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
+- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*`, share pages (`/s/*`) and circuit pages (`/c/*`) run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
 - Share links' preview pictures are kept in a Cloudflare R2 bucket (`SHARE_IMAGES`). The browser makes each picture when the link is made and uploads it.
 - [Better Auth](https://www.better-auth.com) handles sign-in, sessions and account deletion at `/api/auth/*` (`worker/auth.ts`). Sessions are an HttpOnly cookie.
 - Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user.
+- Every board has its own address, `/c/<id>`, with an id the browser picks when the board is made (`src/io/circuitId.ts`). Signed in, a board syncs to the account under that id once it's edited, with no Save needed (`src/io/sync.ts`), until the account's board limit is reached; past it, boards stay in the browser. Share turns on sharing of that address (`worker/circuitShares.ts`): others see the board's latest saved version, read-only. A board that can't be in the account gets a snapshot share link (`/s/<id>`) instead.
 - In the app, `src/io/circuitStore.ts` puts "this browser" and "your account" behind one interface. `src/io/cloud.ts` talks to the API, and `src/io/auth.ts` keeps track of who is signed in.
 
 ## One-time setup on Cloudflare
@@ -27,7 +28,7 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
    ```bash
    npx wrangler d1 migrations apply DB --remote
    ```
-   Run this again whenever a new file appears in `migrations/` (for example `0004_share_previews.sql`, which adds link previews to share links). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+   Run this again whenever a new file appears in `migrations/` (for example `0004_share_previews.sql`, which adds link previews to share links, or `0007_circuit_sharing.sql`, which lets circuits be shared at their own `/c/<id>` address). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
 
 4. **Create the R2 bucket for link-preview pictures,** before the next deploy: `wrangler.jsonc` names it, and the deploy fails if it doesn't exist. Turn on R2 in the Cloudflare dashboard first (*R2 Object Storage*); Cloudflare may ask for a payment method even for the free tier. Then:
    ```bash
@@ -90,7 +91,7 @@ Never set `DEV_LOGIN` in production: it turns on email and password sign-in with
 The site is meant to run on Cloudflare's free plan. What each account can keep is set in `src/io/limits.ts` (3 boards of up to 20 parts, 20 components, 10 share links, 32 KB each), and the Worker enforces it. When a save is refused, the API answers 403 with a `limit` code, and the app offers Google Drive or browser storage instead. Raise the numbers there if you're on a paid plan.
 
 - **Storage:** an account holds at most about 1 MB, so the free plan's D1 storage covers thousands of heavy users.
-- **Requests:** opening a share link (its circuit, its page details and its picture) is cached for 5 minutes at each Cloudflare location, so a popular embed costs one database read per location rather than one per view. Everything else (the app and the simulator) is static files, which aren't billed.
+- **Requests:** opening a share link (its circuit, its page details and its picture) is cached for 5 minutes at each Cloudflare location, and a shared circuit for 1 minute (its owner's saves clear the copy at their own location), so a popular embed costs one database read per location rather than one per view. Everything else (the app and the simulator) is static files, which aren't billed.
 - On the free plan, going over Cloudflare's daily allowance makes `/api` requests fail until the next day; it doesn't bill you.
 
 ## Local development

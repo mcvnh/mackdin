@@ -12,6 +12,7 @@ import { ConflictError, LimitError, localStore, type CircuitStore, type Where } 
 import { cloudStore } from "../io/cloud";
 import { connectDrive, driveStore, useDrive } from "../io/drive";
 import { signedIn } from "../io/auth";
+import { newCircuitId } from "../io/circuitId";
 import { askChoice, askConfirm } from "../ui/ConfirmDialog";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
 
@@ -141,6 +142,12 @@ interface State {
    * account saves send so a change made elsewhere in the meantime isn't silently overwritten.
    */
   doc: Doc | null;
+  /**
+   * The board's own address, /c/<cid>: picked when a circuit is made or opened, and the circuit's id
+   * in the account once it syncs (src/io/sync.ts). An account entry's id is its cid; a share being
+   * viewed keeps the address it was opened at.
+   */
+  cid: string;
   toast: string | null;
   themePref: ThemePref;
   theme: Theme;
@@ -157,7 +164,7 @@ interface Actions {
   undo(): void;
   redo(): void;
   /** Opening any circuit leaves the read-only view, unless `viewing` names the share being opened. */
-  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; doc?: Omit<Doc, "saved">; viewing?: string }): void;
+  loadCircuit(c: Circuit, opts?: { keepHistory?: boolean; doc?: Omit<Doc, "saved">; viewing?: string; cid?: string }): void;
   /** Leave the read-only view of a share link with an editable, unsaved copy of its circuit. */
   duplicateShared(): void;
   /**
@@ -360,6 +367,7 @@ export const useStore = create<Store>()((set, get) => ({
   embed: null,
   viewing: null,
   doc: null,
+  cid: newCircuitId(),
   toast: null,
   themePref: loadPref(),
   theme: resolveTheme(loadPref()),
@@ -425,13 +433,14 @@ export const useStore = create<Store>()((set, get) => ({
       tool: { kind: "select" },
       doc: opts?.doc ? { ...opts.doc, saved: fingerprint(c) } : null,
       viewing: opts?.viewing ?? null,
+      cid: opts?.cid ?? (opts?.doc?.where === "cloud" ? opts.doc.id : newCircuitId()),
     });
   },
   duplicateShared() {
     const { circuit, viewing, showToast } = get();
     if (!viewing) return;
     // a new, unsaved circuit: undo still goes back to what was on the board before the link
-    set({ viewing: null, doc: null, circuit: { ...circuit, title: `${circuit.title} (copy)` } });
+    set({ viewing: null, doc: null, cid: newCircuitId(), circuit: { ...circuit, title: `${circuit.title} (copy)` } });
     showToast("This copy is yours to change. Save it to keep it.");
   },
   async saveToLibrary(opts) {
@@ -447,12 +456,16 @@ export const useStore = create<Store>()((set, get) => ({
       note = " You're signed out, so it was saved as a new entry here.";
     }
     const id = !opts?.asNew && doc?.where === where ? doc.id : null;
+    // a board's first save to the account goes under its own address (a copy gets a new one)
+    const fresh = where === "cloud" && !id && !opts?.asNew ? get().cid : null;
     const saved = fingerprint(circuit); // what is being saved, even if the user keeps editing meanwhile
+    /** the open circuit is now entry `e`: an account entry's id is the board's address */
+    const linked = (e: { id: string; updated: number }) => set({ doc: { id: e.id, where, updated: e.updated, saved }, ...(where === "cloud" ? { cid: e.id } : {}) });
     try {
       let e;
       try {
         if (where === "drive" && !useDrive.getState().connected) await connectDrive();
-        e = await storeFor(where).save(circuit, id, id ? doc?.updated : undefined);
+        e = fresh ? await cloudStore.put(circuit, fresh, { create: true }) : await storeFor(where).save(circuit, id, id ? doc?.updated : undefined);
       } catch (err) {
         if (err instanceof LimitError) {
           // over the account's limits: keep it in Google Drive (no limits) or in this browser instead
@@ -472,7 +485,7 @@ export const useStore = create<Store>()((set, get) => ({
           where = pick === "ok" ? "drive" : "local";
           if (where === "drive" && !useDrive.getState().connected) await connectDrive();
           e = await storeFor(where).save(circuit, null);
-          set({ doc: { id: e.id, where, updated: e.updated, saved } });
+          linked(e);
           showToast(where === "drive" ? `Saved “${e.title}” to your Google Drive (OpenCircuits folder).` : `Saved “${e.title}” to My circuits (this browser).`);
           return true;
         }
@@ -485,9 +498,9 @@ export const useStore = create<Store>()((set, get) => ({
           alt: "Overwrite",
         });
         if (!pick) return false;
-        e = await storeFor(where).save(circuit, pick === "alt" ? id : null);
+        e = pick === "alt" ? await storeFor(where).save(circuit, id ?? fresh) : await storeFor(where).save(circuit, null);
       }
-      set({ doc: { id: e.id, where, updated: e.updated, saved } });
+      linked(e);
       showToast(
         where === "cloud" ? `Saved “${e.title}” to your account.` : where === "drive" ? `Saved “${e.title}” to your Google Drive.` : `Saved “${e.title}” to My circuits (this browser).${note}`,
       );

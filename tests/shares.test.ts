@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { autoDescription, embedCode, embedUrl, shareRoute, shortUrl } from "../src/io/shares";
+import { autoDescription, embedCode, embedUrl, isShareId, openUrl, shareRoute, shortUrl } from "../src/io/shares";
 import { sharePage } from "../worker/sharePage";
 import { EXAMPLES } from "../src/io/examples";
 
@@ -46,6 +46,26 @@ describe("share pages: link previews", () => {
     const gone = sharePage(html, null, "https://oc.test", "open");
     expect(gone).toContain(`content="noindex"`);
     expect(gone).not.toContain("og:title");
+  });
+
+  it("a shared circuit's page points at its own address and picture; one not shared isn't called missing", () => {
+    const out = sharePage(html, { ...meta, id: "abcdEFGH23" }, "https://oc.test", "open", "circuit");
+    expect(out).toContain(`<link rel="canonical" href="https://oc.test/c/abcdEFGH23" />`);
+    expect(out).toContain(`<meta property="og:image" content="https://oc.test/api/circuits/abcdEFGH23/image" />`);
+    const own = sharePage(html, null, "https://oc.test", "open", "circuit");
+    expect(own).not.toContain("not found");
+    expect(own).toContain(`content="noindex"`);
+  });
+
+  it("tells share links and circuit addresses apart at /e/", () => {
+    expect(shareRoute("/e/ab3dEf9h")).toEqual({ mode: "embed", id: "ab3dEf9h" });
+    expect(shareRoute("/e/abcdEFGH23")).toEqual({ mode: "embed", id: "abcdEFGH23" });
+    expect(isShareId("ab3dEf9h")).toBe(true);
+    expect(isShareId("abcdEFGH23")).toBe(false);
+    // only share links open at /s/
+    expect(shareRoute("/s/abcdEFGH23")).toBeNull();
+    expect(openUrl("abcdEFGH23", "https://oc.test")).toBe("https://oc.test/c/abcdEFGH23");
+    expect(openUrl("ab3dEf9h", "https://oc.test")).toBe("https://oc.test/s/ab3dEf9h");
   });
 
   it("without a picture, uses a small card and no image tag", () => {

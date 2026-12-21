@@ -1,12 +1,15 @@
 /**
- * Short share links (/s/<id>) and embeds (/e/<id>), through the Worker's /api/shares
- * (worker/shares.ts). Only signed-in users make them; anyone with the link can open one.
- * A link is a snapshot: later edits to the circuit need a new link.
+ * Sharing. A board in the account is shared at its own address, /c/<id>, once its owner turns
+ * sharing on (worker/circuitShares.ts): others see its latest saved version, read-only. A board that
+ * can't be in the account (it's full) gets a short share link instead, /s/<id> (worker/shares.ts):
+ * a snapshot, which later edits don't change. Either can be embedded at /e/<id>. Only signed-in users
+ * share; anyone with the link can open it.
  */
 import type { Circuit } from "../model/types";
 import { withComponents } from "../parts/user";
 import { parseCircuit } from "./persist";
 import { getDef } from "../parts/library";
+import { CIRCUIT_ID, circuitPath } from "./circuitId";
 
 export interface ShareInfo {
   id: string;
@@ -14,10 +17,10 @@ export interface ShareInfo {
   created: number;
 }
 
-async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+async function api<T>(path: string, method = "GET", body?: unknown, base = "/api/shares"): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/shares${path}`, {
+    res = await fetch(`${base}${path}`, {
       method,
       credentials: "same-origin",
       headers: body === undefined ? undefined : { "content-type": "application/json" },
@@ -71,7 +74,13 @@ export async function openShare(id: string): Promise<Circuit> {
   return parseCircuit(d.circuit);
 }
 
+/** Share link ids are 8 letters and digits; anything else at /e/ is a circuit's address. */
+export const isShareId = (id: string) => /^[a-zA-Z0-9]{8}$/.test(id);
+
 export const shortUrl = (id: string, origin = location.origin) => `${origin}/s/${id}`;
+export const circuitUrl = (id: string, origin = location.origin) => `${origin}${circuitPath(id)}`;
+/** Where an embed's "Open in OpenCircuits" goes. */
+export const openUrl = (id: string, origin = location.origin) => (isShareId(id) ? shortUrl(id, origin) : circuitUrl(id, origin));
 export const embedUrl = (id: string, origin = location.origin) => `${origin}/e/${id}`;
 
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -80,8 +89,42 @@ const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").
 export const embedCode = (id: string, title: string, origin = location.origin) =>
   `<iframe src="${embedUrl(id, origin)}" title="${escAttr(title)}" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy" allow="clipboard-write"></iframe>`;
 
-/** The share route in the page address: /s/<id> opens in the editor, /e/<id> is the embed view. */
+/** The share route in the page address: /s/<id> opens in the editor, /e/<id> is the embed view (of a share link or a shared circuit). */
 export function shareRoute(pathname = location.pathname): { mode: "open" | "embed"; id: string } | null {
-  const m = /^\/([se])\/([a-zA-Z0-9]{8})\/?$/.exec(pathname);
-  return m ? { mode: m[1] === "e" ? "embed" : "open", id: m[2] } : null;
+  const m = /^\/([se])\/([\w-]+)\/?$/.exec(pathname);
+  if (!m || !(isShareId(m[2]) || (m[1] === "e" && CIRCUIT_ID.test(m[2])))) return null;
+  return { mode: m[1] === "e" ? "embed" : "open", id: m[2] };
 }
+
+export interface CircuitShare {
+  shared: boolean;
+  description: string;
+  listed: boolean;
+  image: boolean;
+}
+
+async function circuitApi<T>(id: string, path: string, method = "GET", body?: unknown): Promise<T> {
+  return api<T>(path, method, body, `/api/circuits/${encodeURIComponent(id)}`);
+}
+
+/** Whether the account circuit `id` is shared (its owner only). */
+export const getCircuitShare = (id: string) => circuitApi<CircuitShare>(id, "/share");
+/** Turn sharing of the account circuit `id` on or off. */
+export const setCircuitShare = (id: string, s: { shared: boolean; description?: string; listed?: boolean }) => circuitApi<CircuitShare>(id, "/share", "POST", s);
+
+/** Attach a link-preview picture to a shared circuit. Returns false if the site has no previews set up. */
+export async function uploadCircuitImage(id: string, image: Blob): Promise<boolean> {
+  const res = await fetch(`/api/circuits/${encodeURIComponent(id)}/image`, { method: "PUT", credentials: "same-origin", headers: { "content-type": image.type }, body: image });
+  if (res.status === 501) return false;
+  if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `The server answered ${res.status}.`);
+  return true;
+}
+
+/** Someone's shared circuit, as its owner last saved it (anyone can open it). */
+export async function openSharedCircuit(id: string): Promise<Circuit> {
+  const d = await circuitApi<{ circuit: unknown }>(id, "/public");
+  return parseCircuit(d.circuit);
+}
+
+/** What an embed shows: a share link's snapshot, or a shared circuit as it is now. */
+export const openEmbedded = (id: string) => (isShareId(id) ? openShare(id) : openSharedCircuit(id));

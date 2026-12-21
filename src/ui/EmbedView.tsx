@@ -3,7 +3,7 @@ import { Canvas } from "../editor/Canvas";
 import { BottomPanel } from "../results/Results";
 import { useStore } from "../store/store";
 import { runMain } from "../sim/runner";
-import { openShare, shortUrl } from "../io/shares";
+import { openEmbedded, openUrl } from "../io/shares";
 import { fitView } from "./shortcuts";
 import { Icon } from "./Icon";
 
@@ -13,7 +13,7 @@ const useEmbed = create<{ state: "loading" | "ready" | "error"; error: string }>
 export async function loadEmbed(id: string) {
   useEmbed.setState({ state: "loading" });
   try {
-    useStore.getState().loadCircuit(await openShare(id));
+    useStore.getState().loadCircuit(await openEmbedded(id));
     useEmbed.setState({ state: "ready" });
     requestAnimationFrame(fitView);
   } catch (e) {
@@ -22,7 +22,7 @@ export async function loadEmbed(id: string) {
 }
 
 /**
- * The embed view (/e/<id>): a shared circuit inside another site's iframe. People can try it (flip
+ * The embed view (/e/<id>): a share link's snapshot, or a shared circuit as it is now, inside another site's iframe. People can try it (flip
  * switches, move parts, run it), but nothing is saved; "Open in OpenCircuits" opens it in the editor.
  */
 export function EmbedView({ id }: { id: string }) {
@@ -33,7 +33,7 @@ export function EmbedView({ id }: { id: string }) {
   return (
     <div className={`embed${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
       <header className="embed-bar">
-        <a className="embed-brand" href={shortUrl(id)} target="_blank" rel="noreferrer" title="Open in OpenCircuits">
+        <a className="embed-brand" href={openUrl(id)} target="_blank" rel="noreferrer" title="Open in OpenCircuits">
           <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden>
             <rect width="32" height="32" rx="7" fill="var(--accent)" />
             <path d="M4 16h6l2-6 4 12 4-12 2 6h6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
@@ -46,7 +46,7 @@ export function EmbedView({ id }: { id: string }) {
         <button className="tbtn labeled" title="Go back to the circuit as it was shared" onClick={() => loadEmbed(id)}>
           Reset
         </button>
-        <a className="tbtn labeled" href={shortUrl(id)} target="_blank" rel="noreferrer">
+        <a className="tbtn labeled" href={openUrl(id)} target="_blank" rel="noreferrer">
           Open in OpenCircuits ↗
         </a>
         <button className="btn primary" disabled={state !== "ready"} onClick={() => runMain()}>

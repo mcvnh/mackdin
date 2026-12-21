@@ -13,19 +13,72 @@ import { useShortcuts, fitView } from "./ui/shortcuts";
 import { BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
-import { initAuth, useAuth } from "./io/auth";
+import { initAuth, signedIn, useAuth } from "./io/auth";
 import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
 import { EXAMPLES } from "./io/examples";
 import { initSimulation } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
-import { openShare, shareRoute } from "./io/shares";
+import { openShare, openSharedCircuit, shareRoute } from "./io/shares";
+import { circuitPath, circuitRoute } from "./io/circuitId";
+import { cloudStore } from "./io/cloud";
+import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 
 let booted = false;
 
-let pendingCloudDoc: string | null = null;
+const EDITOR_TITLE = "OpenCircuits — circuit simulator in your browser";
+
+let pendingCloudDoc: { id: string; updated?: number; dirty?: boolean } | null = null;
+
+/** While a /c/<id> address is being opened, the page keeps that address (not the board's). */
+let holdAddress = false;
+
+/** The page address is the board's own (/c/<cid>), except while a share link is being viewed. */
+function syncAddress() {
+  const { cid, viewing } = useStore.getState();
+  if (holdAddress || viewing) return;
+  const path = circuitPath(cid);
+  if (location.pathname !== path) history.replaceState(null, "", path + location.search + location.hash);
+  // the page may have come with a shared circuit's title, for link previews
+  document.title = EDITOR_TITLE;
+}
+
+const authSettled = () =>
+  new Promise<void>((resolve) => {
+    if (useAuth.getState().status !== "loading") return resolve();
+    const off = useAuth.subscribe((a) => a.status !== "loading" && (off(), resolve()));
+  });
+
+/**
+ * /c/<id> that isn't the board this browser had open: the signed-in owner gets it to edit; anyone
+ * else sees it read-only if its owner shared it.
+ */
+async function openCircuitAddress(id: string) {
+  const { showToast, loadCircuit } = useStore.getState();
+  holdAddress = true;
+  try {
+    await authSettled();
+    if (signedIn()) {
+      const e = await cloudStore.get(id).catch(() => null);
+      if (e) {
+        loadCircuit(e.circuit, { keepHistory: true, doc: { id: e.id, where: "cloud", updated: e.updated } });
+        requestAnimationFrame(fitView);
+        return;
+      }
+    }
+    try {
+      loadCircuit(await openSharedCircuit(id), { keepHistory: true, viewing: id, cid: id });
+      requestAnimationFrame(fitView);
+    } catch {
+      showToast(signedIn() ? "That circuit doesn't exist, or its owner hasn't shared it." : "That circuit isn't shared, or it's in someone's account. Sign in if it's yours.");
+    }
+  } finally {
+    holdAddress = false;
+    syncAddress();
+  }
+}
 
 /** The embed view: the shared circuit only. No account, no autosave, nothing written to storage. */
 function bootEmbed(id: string) {
@@ -36,27 +89,27 @@ function bootEmbed(id: string) {
   void loadEmbed(id);
 }
 
-const EDITOR_TITLE = "OpenCircuits — circuit simulator in your browser";
-
 /**
  * /s/<id>: show a short share link read-only, keeping its address so it can be reloaded and passed
  * on. Duplicate makes an editable copy; undo after that brings back what was on the board before.
  */
 async function openShortLink(id: string) {
   const { showToast, loadCircuit } = useStore.getState();
+  holdAddress = true;
   try {
     loadCircuit(await openShare(id), { keepHistory: true, viewing: id });
     requestAnimationFrame(fitView);
   } catch (e) {
     showToast((e as Error).message);
-    leaveShareAddress();
+  } finally {
+    holdAddress = false;
+    if (!useStore.getState().viewing) leaveShareAddress();
   }
 }
 
-/** Back to the editor's own address and title (the page came with the link's, for link previews). */
+/** Back to the board's own address and the editor's title (the page came with the link's, for link previews). */
 function leaveShareAddress() {
-  if (shareRoute()) history.replaceState(null, "", "/");
-  document.title = EDITOR_TITLE;
+  syncAddress();
 }
 
 /** The full editor inside someone else's frame could be used to trick signed-in people into clicks. */
@@ -82,25 +135,28 @@ function boot() {
   if (shared) st.loadCircuit(shared);
   else {
     const auto = loadAutosave();
+    const addressed = circuitRoute(location.pathname);
+    // the board's own address: what this browser had open there, or the circuit in an account
+    if (addressed && auto?.cid !== addressed) void openCircuitAddress(addressed);
     if (auto && route?.mode === "open") {
       // a share link goes on top read-only; what was here stays one undo away once it's duplicated
       st.loadCircuit(auto.circuit);
     } else if (auto) {
       // keep the link to its saved entry (if it still exists), and compare against what was saved there
       const saved = auto.doc?.where === "local" ? getSaved(auto.doc.id) : null;
-      st.loadCircuit(auto.circuit);
+      st.loadCircuit(auto.circuit, auto.cid ? { cid: auto.cid } : undefined);
       if (saved) useStore.setState({ doc: { id: saved.id, where: "local", updated: saved.updated, saved: fingerprint(saved.circuit) } });
       // an account entry can only be linked again once we know who is signed in
-      if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc.id;
+      if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc;
     } else st.loadCircuit(EXAMPLES[0].build());
   }
   let wasSignedIn = false;
   useAuth.subscribe((a) => {
     if (a.status === "loading") return;
     if (pendingCloudDoc !== null) {
-      const id = pendingCloudDoc;
+      const d = pendingCloudDoc;
       pendingCloudDoc = null;
-      if (a.status === "signedIn") void restoreCloudDoc(id);
+      if (a.status === "signedIn") void restoreCloudDoc(d.id, d.updated, d.dirty);
     }
     if (a.status === "signedIn" && !wasSignedIn) void onSignedIn();
     if (a.status !== "signedIn" && wasSignedIn) onSignedOut();
@@ -131,10 +187,10 @@ function boot() {
   let t: ReturnType<typeof setTimeout>;
   const flush = () => {
     clearTimeout(t);
-    const { circuit, doc, viewing } = useStore.getState();
+    const { circuit, doc, viewing, cid } = useStore.getState();
     // a share link being viewed isn't your work: the last autosave (your board) stays as it was
     if (viewing) return;
-    autosave(circuit, doc ? { id: doc.id, where: doc.where } : null);
+    autosave(circuit, doc ? { id: doc.id, where: doc.where, ...(doc.where === "cloud" ? { updated: doc.updated, dirty: fingerprint(circuit) !== doc.saved } : {}) } : null, cid);
   };
   useStore.subscribe((s, p) => {
     if (s.bottomOpen !== p.bottomOpen)
@@ -155,8 +211,9 @@ function boot() {
       leaveShareAddress();
       return flush();
     }
+    if (s.cid !== p.cid) syncAddress();
     // a different circuit was opened (or its entry changed): write at once; edits are batched
-    if (s.doc?.id !== p.doc?.id) flush();
+    if (s.doc?.id !== p.doc?.id || s.cid !== p.cid || s.doc?.updated !== p.doc?.updated) flush();
     else if (s.circuit !== p.circuit) {
       clearTimeout(t);
       t = setTimeout(flush, 400);
@@ -165,6 +222,8 @@ function boot() {
   // never lose the last edit to a reload or closed tab
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
+  initSync();
+  syncAddress();
   requestAnimationFrame(fitView);
 }
 

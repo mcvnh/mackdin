@@ -5,7 +5,10 @@
  *   GET    /api/circuits                list (newest first); ?full=1 includes each circuit, for Export all
  *   POST   /api/circuits                add { circuit, title?, created? }
  *   GET    /api/circuits/:id            one circuit
- *   PUT    /api/circuits/:id            replace { circuit, base? }: 409 if `base` isn't the stored `updated`
+ *   PUT    /api/circuits/:id            replace { circuit, base? }: 409 if `base` isn't the stored `updated`.
+ *                                       With no `base`, a new id is added under that id (the browser picks
+ *                                       ids, so a circuit's address /c/<id> exists before it syncs);
+ *                                       `create: true` refuses to replace one that exists (409).
  *   PATCH  /api/circuits/:id            rename { title }
  *   POST   /api/circuits/:id/duplicate  copy
  *   DELETE /api/circuits/:id            remove
@@ -15,6 +18,7 @@
  * readable, renamable and deletable.
  */
 import { LIMITS, limitMessage, type LimitCode } from "../src/io/limits";
+import { CIRCUIT_ID, newCircuitId } from "../src/io/circuitId";
 
 export interface Stmt {
   bind(...values: unknown[]): Stmt;
@@ -83,25 +87,32 @@ export async function readJson(req: Request): Promise<Record<string, unknown> | 
   }
 }
 
-export async function handleCircuits(req: Request, url: URL, db: DB, userId: string, now = Date.now): Promise<Response> {
+/** Deletes a circuit's link-preview picture (worker/circuitShares.ts) along with it. */
+export interface ImageStore {
+  delete(keys: string | string[]): Promise<void>;
+}
+
+export async function handleCircuits(req: Request, url: URL, db: DB, userId: string, now = Date.now, images?: ImageStore): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, "").split("/").slice(3); // after /api/circuits
   const [id, action] = path;
   const method = req.method;
 
   const get = (cid: string) => db.prepare(`select * from circuits where id = ? and user_id = ?`).bind(cid, userId).first<Row>();
 
-  const insert = async (c: CircuitLike, title: string, created: number) => {
+  const insert = async (c: CircuitLike, title: string, created: number, newId: string = newCircuitId()) => {
     const body = JSON.stringify({ ...c, title });
     const bad = checkBoard(c, body);
     if (bad) return bad;
     const count = await db.prepare(`select count(*) as n from circuits where user_id = ?`).bind(userId).first<{ n: number }>();
     if ((count?.n ?? 0) >= LIMITS.circuits) return overLimit("circuits");
     const t = now();
-    const row: Row = { id: crypto.randomUUID(), title, body, parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
-    await db
-      .prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?)`)
+    const row: Row = { id: newId, title, body, parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
+    // ids are global: one the browser picked may (very rarely) belong to someone else's circuit
+    const res = await db
+      .prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing`)
       .bind(row.id, userId, row.title, row.body, row.parts, row.wires, row.created, row.updated)
       .run();
+    if (!res.meta.changes) return json({ error: "That circuit address is taken.", taken: true }, 409);
     return json(full(row), 201);
   };
 
@@ -144,10 +155,15 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
     const c = readCircuit(d.circuit);
     if (typeof c === "string") return fail(400, c);
     const r = await get(id);
-    if (!r) return fail(404, "Not found.");
+    const base = d.base == null ? null : Number(d.base);
+    if (!r) {
+      // a save based on a version that's gone was deleted elsewhere: don't bring it back unasked
+      if (base !== null || !CIRCUIT_ID.test(id)) return fail(404, "Not found.");
+      return insert(c, c.title, now(), id);
+    }
+    if (d.create === true) return json({ error: "This circuit was changed somewhere else since you opened it.", current: info(r) }, 409);
     const bad = checkBoard(c, JSON.stringify(c));
     if (bad) return bad;
-    const base = d.base == null ? null : Number(d.base);
     if (base !== null && base !== r.updated) return json({ error: "This circuit was changed somewhere else since you opened it.", current: info(r) }, 409);
     const updated = Math.max(now(), r.updated + 1);
     // the `updated = ?` condition makes the check-and-write atomic: a save that lands in between wins, this one gets 409
@@ -175,7 +191,8 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
   }
 
   if (method === "DELETE") {
-    await db.prepare(`delete from circuits where id = ? and user_id = ?`).bind(id, userId).run();
+    const res = await db.prepare(`delete from circuits where id = ? and user_id = ?`).bind(id, userId).run();
+    if (res.meta.changes && images) await images.delete(`circuits/${id}`);
     return new Response(null, { status: 204 });
   }
 

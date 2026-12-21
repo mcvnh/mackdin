@@ -16,12 +16,21 @@ setSyncErrorHandler((msg) => useStore.getState().showToast(msg));
 
 const offeredKey = (userId: string) => `opencircuit:offered-upload:${userId}`;
 
-/** After a reload, re-link the working copy to the account entry it came from (if it still exists). */
-export async function restoreCloudDoc(id: string) {
+/**
+ * After a reload, re-link the working copy to the account entry it came from (if it still exists).
+ * `base` is the version the board was based on: if the entry changed since (on another device), an
+ * unchanged board takes the newer version, and a changed one is linked to the old version, so the
+ * next save asks which to keep rather than overwriting.
+ */
+export async function restoreCloudDoc(id: string, base?: number, dirty?: boolean) {
   try {
     const e = await cloudStore.get(id);
+    const st = useStore.getState();
     // only if nothing else was opened in the meantime
-    if (e && !useStore.getState().doc) useStore.setState({ doc: { id: e.id, where: "cloud", updated: e.updated, saved: fingerprint(e.circuit) } });
+    if (!e || st.doc || st.viewing || st.cid !== id) return;
+    if (base === undefined || e.updated === base) useStore.setState({ doc: { id: e.id, where: "cloud", updated: e.updated, saved: fingerprint(e.circuit) } });
+    else if (!dirty) st.loadCircuit(e.circuit, { keepHistory: true, doc: { id: e.id, where: "cloud", updated: e.updated } });
+    else useStore.setState({ doc: { id: e.id, where: "cloud", updated: base, saved: fingerprint(e.circuit) } });
   } catch {
     /* offline or signed out: the circuit stays on the board, just not linked */
   }

@@ -4,6 +4,7 @@ import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
+import { CIRCUIT_ID } from "./circuitId";
 
 // Storage keys and file-format ids keep the original "opencircuit" spelling on purpose: renaming them
 // would hide users' saved circuits and stop older exported files from importing.
@@ -127,28 +128,45 @@ export const serialize = (c: Circuit) => JSON.stringify({ format: FORMAT, circui
 export interface DocRef {
   id: string;
   where: "local" | "cloud" | "drive";
+  /** for an account entry: the version the board is based on, and whether it was changed since */
+  updated?: number;
+  dirty?: boolean;
+}
+
+export interface Autosaved {
+  circuit: Circuit;
+  doc: DocRef | null;
+  /** the board's address, /c/<cid> (records from before addresses have none) */
+  cid: string | null;
 }
 
 /**
  * The working copy, kept across reloads. `doc` is the My circuits entry it belongs to; storing
  * both in one record means a reload can never pair one circuit with another circuit's entry.
  */
-export function autosave(c: Circuit, doc: DocRef | null = null) {
+export function autosave(c: Circuit, doc: DocRef | null = null, cid: string | null = null) {
   try {
-    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ format: FORMAT, circuit: withComponents(c), docId: doc?.id ?? null, where: doc?.where ?? null }));
+    localStorage.setItem(
+      AUTOSAVE_KEY,
+      JSON.stringify({ format: FORMAT, circuit: withComponents(c), docId: doc?.id ?? null, where: doc?.where ?? null, updated: doc?.updated ?? null, dirty: !!doc?.dirty, cid }),
+    );
   } catch {
     /* storage full or disabled */
   }
 }
 
-export function loadAutosave(): { circuit: Circuit; doc: DocRef | null } | null {
+export function loadAutosave(): Autosaved | null {
   try {
     const s = localStorage.getItem(AUTOSAVE_KEY);
     if (!s) return null;
     const d = JSON.parse(s);
     // records written before accounts existed have no `where`: they were always this browser's entries
-    const doc: DocRef | null = typeof d?.docId === "string" ? { id: d.docId, where: d.where === "cloud" || d.where === "drive" ? d.where : "local" } : null;
-    return { circuit: parseCircuit(d), doc };
+    const doc: DocRef | null =
+      typeof d?.docId === "string"
+        ? { id: d.docId, where: d.where === "cloud" || d.where === "drive" ? d.where : "local", ...(typeof d.updated === "number" ? { updated: d.updated, dirty: !!d.dirty } : {}) }
+        : null;
+    const cid = typeof d?.cid === "string" && CIRCUIT_ID.test(d.cid) ? d.cid : doc?.where === "cloud" ? doc.id : null;
+    return { circuit: parseCircuit(d), doc, cid };
   } catch {
     return null;
   }

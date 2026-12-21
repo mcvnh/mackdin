@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits";
 import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
+import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitMeta } from "../worker/circuitShares";
+import { CIRCUIT_ID, circuitRoute, newCircuitId } from "../src/io/circuitId";
 import { SHARE_ID, handleShares, imageType, openShare, openShareImage, shareMeta, type Bucket } from "../worker/shares";
 import { LIMITS } from "../src/io/limits";
 import { googleCaptcha, handleRequests, type CaptchaCheck } from "../worker/requests";
@@ -39,6 +41,84 @@ function client(db: DB, user: string) {
 
 const ex = (i: number) => EXAMPLES[i].build();
 
+describe("circuit addresses (/c/<id>)", () => {
+  it("new ids are 10 letters and digits without look-alikes; old UUIDs still count", () => {
+    const ids = new Set(Array.from({ length: 200 }, newCircuitId));
+    expect(ids.size).toBe(200);
+    for (const id of ids) expect(id).toMatch(/^[a-km-zA-HJ-NP-Z2-9]{10}$/);
+    expect(CIRCUIT_ID.test(crypto.randomUUID())).toBe(true);
+    expect(circuitRoute("/c/abcdEFGH23")).toBe("abcdEFGH23");
+    expect(circuitRoute("/c/abcdEFGH23/")).toBe("abcdEFGH23");
+    expect(circuitRoute("/c/ab")).toBeNull();
+    expect(circuitRoute("/s/abcdEFGH")).toBeNull();
+  });
+
+  it("PUT adds a circuit under the id the browser picked, once; create refuses to replace; a gone base is 404", async () => {
+    const db = testDb();
+    const alice = client(db, "alice");
+    const id = newCircuitId();
+    const made = await alice("PUT", `/${id}`, { circuit: ex(0), create: true });
+    expect(made.status).toBe(201);
+    expect(made.data.id).toBe(id);
+    // another tab made it first: create says it exists, with the current version
+    const again = await alice("PUT", `/${id}`, { circuit: ex(1), create: true });
+    expect(again).toMatchObject({ status: 409, data: { current: { id, updated: made.data.updated } } });
+    // saving on top of the version it's based on works as before
+    expect((await alice("PUT", `/${id}`, { circuit: ex(1), base: made.data.updated })).status).toBe(200);
+    // deleted elsewhere: a save based on it doesn't bring it back
+    await alice("DELETE", `/${id}`);
+    expect((await alice("PUT", `/${id}`, { circuit: ex(1), base: made.data.updated })).status).toBe(404);
+    // ids that can't be addresses are refused
+    expect((await alice("PUT", "/a.b", { circuit: ex(1) })).status).toBe(404);
+  });
+
+  it("the account's board limit applies to boards added by PUT", async () => {
+    const db = testDb();
+    const alice = client(db, "alice");
+    const small = { title: "Small", parts: [], wires: [] };
+    for (let i = 0; i < LIMITS.circuits; i++) expect((await alice("PUT", `/${newCircuitId()}`, { circuit: small, create: true })).status).toBe(201);
+    expect(await alice("PUT", `/${newCircuitId()}`, { circuit: small, create: true })).toMatchObject({ status: 403, data: { limit: "circuits" } });
+  });
+
+  it("only its owner shares it; anyone can open it while shared, and not after", async () => {
+    const db = testDb();
+    const alice = client(db, "alice");
+    const id = newCircuitId();
+    const circuit = { title: "Blinker", parts: [], wires: [] };
+    await alice("PUT", `/${id}`, { circuit, create: true });
+    const share = async (user: string, method: string, body?: unknown) => {
+      const url = new URL(`https://oc.test/api/circuits/${id}/share`);
+      const res = await handleCircuitShare(new Request(url, { method, body: body === undefined ? undefined : JSON.stringify(body) }), url, db, user);
+      return { status: res.status, data: await res.json() };
+    };
+    const pub = async () => {
+      const res = await openSharedCircuit(id, db);
+      return { status: res.status, data: await res.json() };
+    };
+
+    expect(await share("alice", "GET")).toMatchObject({ status: 200, data: { shared: false } });
+    expect((await pub()).status).toBe(404);
+    expect(await sharedCircuitMeta(id, db)).toBeNull();
+
+    expect((await share("bob", "POST", { shared: true })).status).toBe(404);
+    expect((await pub()).status).toBe(404);
+
+    expect(await share("alice", "POST", { shared: true, description: "  Blinks\n an LED ", listed: true })).toMatchObject({ status: 200, data: { shared: true, description: "Blinks an LED", listed: true } });
+    expect(await pub()).toMatchObject({ status: 200, data: { id, title: "Blinker", circuit } });
+    expect(await sharedCircuitMeta(id, db)).toEqual({ id, title: "Blinker", description: "Blinks an LED", image: false, listed: true });
+
+    // later saves show up: it's the circuit, not a snapshot
+    const cur = await alice("GET", `/${id}`);
+    await alice("PUT", `/${id}`, { circuit: { ...circuit, title: "Blinker 2" }, base: cur.data.updated });
+    expect((await pub()).data.title).toBe("Blinker 2");
+
+    // turning it off keeps the description for next time
+    expect(await share("alice", "POST", { shared: false })).toMatchObject({ data: { shared: false, description: "Blinks an LED" } });
+    expect((await pub()).status).toBe(404);
+    expect((await openCircuitImage(id, db)).status).toBe(404);
+  });
+});
+
 describe("circuits API (worker)", () => {
   it("adds, lists newest first, opens, and keeps each user's circuits apart", async () => {
     const db = testDb();
@@ -57,7 +137,9 @@ describe("circuits API (worker)", () => {
     // bob sees nothing of alice's, and can't open, change or delete her circuits
     expect((await bob("GET", "")).data.circuits).toEqual([]);
     expect((await bob("GET", `/${a.data.id}`)).status).toBe(404);
-    expect((await bob("PUT", `/${a.data.id}`, { circuit: ex(2) })).status).toBe(404);
+    // a PUT to her id can't add his own circuit there either: the id is taken (his browser picks another)
+    expect(await bob("PUT", `/${a.data.id}`, { circuit: ex(2) })).toMatchObject({ status: 409, data: { taken: true } });
+    expect((await alice("GET", `/${a.data.id}`)).data.circuit.wires).toEqual(c0.wires);
     expect((await bob("PATCH", `/${a.data.id}`, { title: "x" })).status).toBe(404);
     expect((await bob("POST", `/${a.data.id}/duplicate`)).status).toBe(404);
     await bob("DELETE", `/${a.data.id}`);
