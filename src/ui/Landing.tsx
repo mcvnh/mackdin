@@ -45,6 +45,24 @@ const STEPS = [
   { title: "Understand", text: "Read the plots, or play the run back on the schematic." },
 ];
 
+/** Short recordings of the editor (made by scripts/demo-house.mjs and scripts/demo-wipers.mjs). */
+const VIDEOS: { id: string; src: string; poster: string; title: string; text: string }[] = [
+  {
+    id: "house-wiring",
+    src: "/videos/house-wiring.mp4",
+    poster: "/videos/house-wiring.jpg",
+    title: "Wire a house",
+    text: "A supply, an RCD and one breaker per room, with a note on each room. Go live and the lights glow; plug in the kettle, microwave and toaster and the kitchen breaker trips.",
+  },
+  {
+    id: "wipers",
+    src: "/videos/wipers.mp4",
+    poster: "/videos/wipers.jpg",
+    title: "Run a car's windscreen wipers",
+    text: "A stalk, a relay, a 555 interval timer and a washer. An 8-second transient presses the wash button, then plays back on the schematic: the blades sweep and park.",
+  },
+];
+
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
 /** The landing page's boot: the simulator and the theme, nothing else (no account, no autosave). */
@@ -97,6 +115,7 @@ export function Landing() {
         <Brand />
         <div className="lp-nav-links">
           <a href="#demo">Demo</a>
+          <a href="#videos">Videos</a>
           <a href="#features">Features</a>
           <a href="#examples">Examples</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
@@ -152,6 +171,12 @@ export function Landing() {
             </div>
           </div>
         ))}
+      </section>
+
+      <section id="videos" className="lp-section">
+        <h2>See it in action</h2>
+        <p className="lp-sub">Ten seconds each, recorded in the editor: a circuit drawn from scratch, a note on each part of it, then a real simulation.</p>
+        <Videos />
       </section>
 
       <section id="features" className="lp-section">
@@ -278,6 +303,56 @@ function Demo({ id, onPick }: { id: string; onPick: (id: string) => void }) {
         <span className="lp-flow-key" aria-hidden /> Moving dots show conventional current, from + to −. This is the real editor, read-only: drag to pan, Ctrl/⌘ + scroll to zoom, click
         a part to see its values.
       </p>
+    </div>
+  );
+}
+
+/** The recordings, each playing (muted, looping) while it is on screen, unless the visitor prefers reduced motion. */
+function Videos() {
+  const refs = useRef<(HTMLVideoElement | null)[]>([]);
+  useEffect(() => {
+    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const v = e.target as HTMLVideoElement;
+          if (e.isIntersecting) void v.play().catch(() => {});
+          else v.pause();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    for (const v of refs.current) if (v) io.observe(v);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <div className="lp-videos">
+      {VIDEOS.map((v, i) => (
+        <article key={v.id} className="lp-video">
+          <video
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            src={v.src}
+            poster={v.poster}
+            width={1920}
+            height={1080}
+            muted
+            loop
+            playsInline
+            controls
+            preload="none"
+            aria-label={`${v.title}: a 10-second recording of the editor`}
+          />
+          <div className="lp-video-body">
+            <h3>{v.title}</h3>
+            <p>{v.text}</p>
+            <a className="btn small" href={exampleUrl(v.id)}>
+              Open this circuit in the editor
+            </a>
+          </div>
+        </article>
+      ))}
     </div>
   );
 }

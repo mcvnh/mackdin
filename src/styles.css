@@ -3417,6 +3417,46 @@ textarea.note-input {
   color: var(--accent);
 }
 
+/* recorded videos */
+.lp-videos {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+.lp-video {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  overflow: hidden;
+}
+.lp-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--border);
+}
+.lp-video-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1;
+  padding: 16px 18px 18px;
+}
+.lp-video-body h3 {
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+.lp-video-body p {
+  flex: 1;
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 /* examples gallery */
 .lp-chips {
   display: flex;
@@ -3533,7 +3573,8 @@ textarea.note-input {
 
 @media (max-width: 860px) {
   .lp-features,
-  .lp-steps {
+  .lp-steps,
+  .lp-videos {
     grid-template-columns: 1fr;
   }
   .lp-nav-links {
