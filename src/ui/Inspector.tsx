@@ -4,6 +4,7 @@ import { getDef } from "../parts/library";
 import type { ParamDef } from "../parts/types";
 import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
+import { groupOf } from "../model/groups";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 import { overloadOf, partPower, partVoltage } from "../model/power";
@@ -72,11 +73,24 @@ export function Inspector() {
     if (part) return <PartInspector partId={part.id} />;
   }
   if (selParts.length + selWires.length > 1) {
+    const groups = new Set([...selParts, ...selWires].map((id) => groupOf(circuit, id)?.id).filter(Boolean));
+    // the selection is exactly one group: offer to break it up; otherwise to make one
+    const oneGroup = groups.size === 1 && !selParts.some((id) => !groupOf(circuit, id)) && !selWires.some((id) => !groupOf(circuit, id));
     return (
       <ReadOnlyLock>
         <section className="inspector">
-          <h2 className="panel-title">{selParts.length + selWires.length} items selected</h2>
+          <h2 className="panel-title">{oneGroup ? `Group of ${selParts.length + selWires.length} items` : `${selParts.length + selWires.length} items selected`}</h2>
+          {oneGroup && <GroupNameField groupId={[...groups][0]!} />}
           <div className="btn-row">
+            {oneGroup ? (
+              <button className="btn" onClick={st.ungroupSelection}>
+                Ungroup (Ctrl Shift G)
+              </button>
+            ) : (
+              <button className="btn" onClick={st.groupSelection}>
+                Group (Ctrl G)
+              </button>
+            )}
             <button className="btn" onClick={st.rotateSelection}>
               Rotate (R)
             </button>
@@ -118,6 +132,18 @@ export function Inspector() {
     );
   }
   return <CircuitInfo />;
+}
+
+/** A group's name, shown on the board above it. */
+function GroupNameField({ groupId }: { groupId: string }) {
+  const name = useStore((s) => s.circuit.groups?.find((g) => g.id === groupId)?.name ?? "");
+  const renameGroup = useStore((s) => s.renameGroup);
+  return (
+    <>
+      <label className="lbl">Name</label>
+      <CommitInput label="Group name" value={name} placeholder="e.g. Power supply" onCommit={(v) => renameGroup(groupId, v)} />
+    </>
+  );
 }
 
 /** Name the selected wire's net (renames its labels, or adds one on the wire). */

@@ -3,13 +3,12 @@
  * The payload is JSON with a prefix (it reads as text anywhere else). Ctrl C / X / V still work
  * when the browser fires no clipboard events: the keys update the in-app clipboard directly.
  */
-import { useStore } from "../store/store";
+import { useStore, type Clip } from "../store/store";
 import { PART_MAP } from "../parts/library";
-import type { PartInstance, Wire } from "../model/types";
+import type { Group, PartInstance, Wire } from "../model/types";
 
 export const CLIP_PREFIX = "opencircuits-clipboard:";
 
-type Clip = { parts: PartInstance[]; wires: Wire[] };
 
 let lastWritten = "";
 let keyCopyAt = -1e9;
@@ -25,7 +24,7 @@ const hasSelection = () => {
   return s.selParts.length + s.selWires.length > 0;
 };
 
-export const encodeClip = (c: Clip) => CLIP_PREFIX + JSON.stringify({ v: 1, parts: c.parts, wires: c.wires });
+export const encodeClip = (c: Clip) => CLIP_PREFIX + JSON.stringify({ v: 1, parts: c.parts, wires: c.wires, ...(c.groups?.length ? { groups: c.groups } : {}) });
 
 /** The parts and wires in clipboard text, or null when it isn't ours (unknown part types are dropped). */
 export function decodeClip(text: string): Clip | null {
@@ -35,7 +34,10 @@ export function decodeClip(text: string): Clip | null {
     if (!Array.isArray(d.parts) || !Array.isArray(d.wires)) return null;
     const parts = (d.parts as PartInstance[]).filter((p) => p && typeof p.type === "string" && PART_MAP[p.type] && Number.isFinite(p.x) && Number.isFinite(p.y));
     const wires = (d.wires as Wire[]).filter((w) => Array.isArray(w?.points) && w.points.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)));
-    return parts.length || wires.length ? { parts: parts.map((p) => ({ ...p, params: { ...p.params } })), wires } : null;
+    const str = (a: unknown) => (Array.isArray(a) ? a.filter((x): x is string => typeof x === "string") : []);
+    // paste drops members that aren't in the clip, and groups left with fewer than two
+    const groups: Group[] = Array.isArray(d.groups) ? (d.groups as Group[]).map((g) => ({ id: String(g?.id), ...(typeof g?.name === "string" && g.name ? { name: g.name } : {}), parts: str(g?.parts), wires: str(g?.wires) })) : [];
+    return parts.length || wires.length ? { parts: parts.map((p) => ({ ...p, params: { ...p.params } })), wires, ...(groups.length ? { groups } : {}) } : null;
   } catch {
     return null;
   }

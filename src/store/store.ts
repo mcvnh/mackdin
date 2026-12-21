@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
-import { emptyCircuit, eq, onSegment, simplify, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
+import { emptyCircuit, eq, onSegment, simplify, snap, toWorld, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { routeWire } from "../editor/router";
+import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
 import type { NetlistResult } from "../model/netlist";
@@ -43,6 +44,9 @@ function readOnly() {
 
 /** The My circuits store for each place. */
 export const storeFor = (w: Where): CircuitStore => (w === "cloud" ? cloudStore : w === "drive" ? driveStore : localStore);
+
+/** What copy holds: parts, wires and the groups among them. */
+export type Clip = { parts: PartInstance[]; wires: Wire[]; groups?: Group[] };
 
 export interface Doc {
   id: string;
@@ -94,7 +98,7 @@ interface State {
   selWires: string[];
   tool: Tool;
   view: View;
-  clipboard: { parts: PartInstance[]; wires: Wire[] } | null;
+  clipboard: Clip | null;
   gestureBase: Circuit | null;
 
   engineReady: boolean;
@@ -162,11 +166,18 @@ interface Actions {
    */
   saveToLibrary(opts?: { asNew?: boolean; where?: Where }): Promise<boolean>;
 
-  select(parts: string[], wires: string[], additive?: boolean): void;
+  /** Select parts and wires; a group is selected whole unless `single` (one part inside a group). */
+  select(parts: string[], wires: string[], additive?: boolean, opts?: { single?: boolean }): void;
   clearSelection(): void;
   addPart(type: string, at: Pt, rot?: Rot, mirror?: boolean): string;
   addWire(points: Pt[]): void;
   deleteSelection(): void;
+  /** Make the selection one group (merging groups it touches). */
+  groupSelection(): void;
+  /** Break up the groups the selection is in. */
+  ungroupSelection(): void;
+  /** Name a group ("" removes the name). */
+  renameGroup(groupId: string, name: string): void;
   rotateSelection(): void;
   mirrorSelection(): void;
   copy(): void;
@@ -296,6 +307,15 @@ export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires:
   }
 }
 
+/** Keep a circuit's groups in step with its parts and wires after an edit (see cleanGroups). */
+function tidyGroups(d: Draft<Circuit>) {
+  if (!d.groups) return;
+  const g = cleanGroups(d as Circuit);
+  if (g === d.groups) return;
+  if (g) d.groups = g;
+  else delete d.groups;
+}
+
 function centerOf(parts: PartInstance[]): Pt {
   const xs = parts.map((p) => p.x);
   const ys = parts.map((p) => p.y);
@@ -349,13 +369,21 @@ export const useStore = create<Store>()((set, get) => ({
   commit(fn) {
     if (get().viewing) return readOnly();
     const { circuit, past } = get();
-    const next = produce(circuit, fn);
+    const next = produce(circuit, (d) => {
+      fn(d);
+      tidyGroups(d);
+    });
     if (next === circuit) return;
     set({ circuit: next, past: [...past, circuit].slice(-HISTORY_LIMIT), future: [] });
   },
   mutate(fn) {
     if (get().viewing) return;
-    set({ circuit: produce(get().circuit, fn) });
+    set({
+      circuit: produce(get().circuit, (d) => {
+        fn(d);
+        tidyGroups(d);
+      }),
+    });
   },
   beginGesture() {
     if (get().viewing) return;
@@ -470,7 +498,8 @@ export const useStore = create<Store>()((set, get) => ({
     }
   },
 
-  select(parts, wires, additive) {
+  select(parts, wires, additive, opts) {
+    if (!opts?.single) ({ parts, wires } = expandToGroups(get().circuit, parts, wires));
     if (!additive) return set({ selParts: parts, selWires: wires });
     const { selParts, selWires } = get();
     const toggle = (cur: string[], ids: string[]) => {
@@ -544,6 +573,33 @@ export const useStore = create<Store>()((set, get) => ({
     });
     set({ selParts: [], selWires: [] });
   },
+  groupSelection() {
+    const { selParts, selWires, circuit, showToast } = get();
+    const r = groupWith(circuit, selParts, selWires);
+    if (!r) return showToast("Select two or more parts or wires to group.");
+    get().commit((d) => {
+      d.groups = r.groups;
+    });
+    set({ selParts: r.group.parts, selWires: r.group.wires });
+  },
+  ungroupSelection() {
+    const { selParts, selWires, circuit } = get();
+    const left = ungroupFrom(circuit, selParts, selWires);
+    if ((left?.length ?? 0) === (circuit.groups?.length ?? 0)) return;
+    get().commit((d) => {
+      if (left) d.groups = left;
+      else delete d.groups;
+    });
+  },
+  renameGroup(groupId, name) {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, GROUP_NAME_MAX);
+    get().commit((d) => {
+      const g = d.groups?.find((x) => x.id === groupId);
+      if (!g || (g.name ?? "") === clean) return;
+      if (clean) g.name = clean;
+      else delete g.name;
+    });
+  },
   rotateSelection() {
     const { selParts, circuit, tool } = get();
     if (tool.kind === "place") return set({ tool: { ...tool, rot: ((tool.rot + 1) % 4) as Rot } });
@@ -592,7 +648,11 @@ export const useStore = create<Store>()((set, get) => ({
         selWires.includes(w.id) ||
         (w.points.length > 1 && pinKeys.has(`${w.points[0].x},${w.points[0].y}`) && pinKeys.has(`${w.points.at(-1)!.x},${w.points.at(-1)!.y}`)),
     );
-    set({ clipboard: { parts: structuredClone(parts), wires: structuredClone(wires) } });
+    // groups wholly inside what is copied come along (a selection always holds groups whole)
+    const pIds = new Set(parts.map((p) => p.id));
+    const wIds = new Set(wires.map((w) => w.id));
+    const groups = (circuit.groups ?? []).filter((g) => g.parts.every((id) => pIds.has(id)) && g.wires.every((id) => wIds.has(id)));
+    set({ clipboard: { parts: structuredClone(parts), wires: structuredClone(wires), ...(groups.length ? { groups: structuredClone(groups) } : {}) } });
   },
   cut() {
     get().copy();
@@ -604,23 +664,35 @@ export const useStore = create<Store>()((set, get) => ({
     const off = 40;
     const partIds: string[] = [];
     const wireIds: string[] = [];
+    const newId = new Map<string, string>();
     get().commit((d) => {
       for (const p of clipboard.parts) {
         const id = uid("p");
         partIds.push(id);
+        newId.set(p.id, id);
         d.parts.push({ ...structuredClone(p), id, x: p.x + off, y: p.y + off, name: nextName(d as Circuit, p.type) });
       }
       for (const w of clipboard.wires) {
         const id = uid("w");
         wireIds.push(id);
+        newId.set(w.id, id);
         d.wires.push({ id, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) });
       }
+      // the copies keep their groups (with the new ids); tidyGroups drops any member that wasn't pasted
+      const pasted = (clipboard.groups ?? []).map((g) => ({
+        id: uid("g"),
+        ...(g.name ? { name: g.name } : {}),
+        parts: g.parts.flatMap((id) => (newId.has(id) ? [newId.get(id)!] : [])),
+        wires: g.wires.flatMap((id) => (newId.has(id) ? [newId.get(id)!] : [])),
+      }));
+      if (pasted.length) d.groups = [...(d.groups ?? []), ...pasted];
     });
     // shift the clipboard so repeated pastes cascade
     set({
       selParts: partIds,
       selWires: wireIds,
       clipboard: {
+        ...clipboard,
         parts: clipboard.parts.map((p) => ({ ...p, x: p.x + off, y: p.y + off })),
         wires: clipboard.wires.map((w) => ({ ...w, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) })),
       },

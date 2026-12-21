@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { produce } from "immer";
 import { useStore, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
+import { groupOf } from "../model/groups";
 import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
@@ -271,9 +272,11 @@ export function Canvas() {
     const wire = part ? null : hitWire(st.circuit, w, tl);
     if (part || wire) {
       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      // Alt picks the one part or wire inside a group instead of the whole group
+      const single = e.altKey;
       const isSel = part ? st.selParts.includes(part.id) : st.selWires.includes(wire!.wireId);
-      if (additive) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], true);
-      else if (!isSel) st.select(part ? [part.id] : [], wire ? [wire.wireId] : []);
+      if (additive) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], true, { single });
+      else if (!isSel || single) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], false, { single });
       const cur = useStore.getState();
       const before = new Map(cur.circuit.parts.filter((p) => cur.selParts.includes(p.id)).map((p) => [p.id, pinPositions(p)]));
       gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
@@ -426,6 +429,8 @@ export function Canvas() {
     const st = useStore.getState();
     const part = hitPart(st.circuit, toWorldPt(e));
     if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
+    // inside a group: a double-click picks just this part
+    else if (part && tool.kind === "select" && groupOf(st.circuit, part.id)) st.select([part.id], [], false, { single: true });
     if (tool.kind === "wire") {
       setWireStart(null);
       setWirePreview(null);
@@ -491,6 +496,32 @@ export function Canvas() {
   }, [live, liveOp, circuit.wires, nets]);
 
   const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
+  // a dashed outline around each group that is selected (or partly), under the mouse, or named
+  const groupBoxes = useMemo(() => {
+    if (!circuit.groups?.length) return [];
+    const parts = new Map(circuit.parts.map((p) => [p.id, p]));
+    const wires = new Map(circuit.wires.map((w) => [w.id, w]));
+    return circuit.groups.flatMap((g) => {
+      const selected = g.parts.some((id) => selP.has(id)) || g.wires.some((id) => selW.has(id));
+      const hover = !!hoverPart && g.parts.includes(hoverPart);
+      if (!selected && !hover && !g.name) return [];
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      const add = (x: number, y: number) => ((x1 = Math.min(x1, x)), (y1 = Math.min(y1, y)), (x2 = Math.max(x2, x)), (y2 = Math.max(y2, y)));
+      for (const id of g.parts) {
+        const p = parts.get(id);
+        if (!p) continue;
+        const b = partBox(p);
+        add(b.x1, b.y1);
+        add(b.x2, b.y2);
+      }
+      for (const id of g.wires) for (const q of wires.get(id)?.points ?? []) add(q.x, q.y);
+      if (!Number.isFinite(x1)) return [];
+      const pad = 12;
+      // room above the parts for the name
+      const top = g.name ? 14 : 0;
+      return [{ id: g.id, name: g.name, x: x1 - pad, y: y1 - pad - top, w: x2 - x1 + pad * 2, h: y2 - y1 + pad * 2 + top, selected, active: selected || hover }];
+    });
+  }, [circuit, selP, selW, hoverPart]);
   // ratings are judged on steady values, not on one instant of a waveform
   const over = useMemo(() => (liveOn && !play ? overloads(circuit, liveValues) : new Map()), [liveOn, play, circuit, liveValues]);
 
@@ -538,6 +569,16 @@ export function Canvas() {
           ))}
           {nets.junctions.map((j) => (
             <circle key={`j${j.x},${j.y}`} cx={j.x} cy={j.y} r={3} className="junction" />
+          ))}
+          {groupBoxes.map((b) => (
+            <g key={b.id} className={`group-box${b.selected ? " selected" : ""}${b.active ? " active" : ""}`} pointerEvents="none">
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={6} />
+              {b.name && (
+                <text x={b.x + 7} y={b.y + 12} className="group-name">
+                  {b.name}
+                </text>
+              )}
+            </g>
           ))}
           {flowOn && <FlowLabels segs={flowSegs} electrons={flow === "electron"} />}
           {circuit.parts.map((p) => (

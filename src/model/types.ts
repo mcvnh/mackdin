@@ -23,6 +23,18 @@ export interface Wire {
   points: Pt[];
 }
 
+/**
+ * Parts and wires that are selected, moved, copied and deleted as one. Flat: grouping groups
+ * merges them. Every member is in at most one group, and a group has at least two members.
+ */
+export interface Group {
+  id: string;
+  /** shown on the board above the group, e.g. "Power supply" */
+  name?: string;
+  parts: string[];
+  wires: string[];
+}
+
 export type AnalysisKind = "op" | "dc" | "ac" | "tran";
 
 export interface AnalysisConfig {
@@ -44,6 +56,8 @@ export interface Circuit {
   notes?: string;
   parts: PartInstance[];
   wires: Wire[];
+  /** groups of parts and wires (see Group); absent when there are none */
+  groups?: Group[];
   analysis: AnalysisConfig;
   /**
    * Definitions of the user-made components this circuit uses, keyed by part type

@@ -2,6 +2,7 @@ import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from
 import { NOTES_MAX, defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
+import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 
 // Storage keys and file-format ids keep the original "opencircuit" spelling on purpose: renaming them
@@ -101,6 +102,19 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
       .map((w) => ({ id: String(w.id), points: w.points.map((q) => ({ x: Number(q.x) || 0, y: Number(q.y) || 0 })) })),
     analysis: { ...defaultAnalysis(), ...(raw.analysis ?? {}) },
   };
+  if (Array.isArray(raw.groups)) {
+    const ids = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
+    c.groups = raw.groups.map((g) => ({
+      id: String(g?.id),
+      ...(typeof g?.name === "string" && g.name.trim() ? { name: g.name.trim().slice(0, GROUP_NAME_MAX) } : {}),
+      parts: ids(g?.parts),
+      wires: ids(g?.wires),
+    }));
+    // drop members that aren't in the circuit (an unknown part type), and groups too small to keep
+    const groups = cleanGroups(c);
+    if (groups) c.groups = groups;
+    else delete c.groups;
+  }
   const components = collectComponents(c);
   if (components) c.components = components;
   if (typeof raw.makes === "string" && /^[\w-]{1,64}$/.test(raw.makes)) c.makes = raw.makes;
@@ -148,6 +162,16 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
     p: c.parts.map((p) => [p.type, p.name, p.x, p.y, p.rot, p.mirror ? 1 : 0, p.params]),
     w: c.wires.map((w) => w.points.flatMap((q) => [q.x, q.y])),
     a: c.analysis,
+    // groups as indices into p and w (ids aren't kept in the link)
+    ...(c.groups?.length
+      ? {
+          g: c.groups.map((g) => [
+            g.parts.map((id) => c.parts.findIndex((p) => p.id === id)),
+            g.wires.map((id) => c.wires.findIndex((w) => w.id === id)),
+            ...(g.name ? [g.name] : []),
+          ]),
+        }
+      : {}),
     ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
     ...(c.makes ? { m: c.makes } : {}),
   };
@@ -168,6 +192,7 @@ export function fromShareHash(hash: string): Circuit | null {
       p: [string, string, number, number, number, number, Record<string, string>][];
       w: number[][];
       a: Circuit["analysis"];
+      g?: [number[], number[], string?][];
       k?: Circuit["components"];
       m?: string;
     };
@@ -179,6 +204,7 @@ export function fromShareHash(hash: string): Circuit | null {
       parts: d.p.map(([type, name, x, y, rot, mirror, params], i) => ({ id: `p${i}`, type, name, x, y, rot, mirror: !!mirror, params })),
       wires: d.w.map((flat, i) => ({ id: `w${i}`, points: Array.from({ length: flat.length / 2 }, (_, k) => ({ x: flat[2 * k], y: flat[2 * k + 1] })) })),
       analysis: d.a,
+      ...(Array.isArray(d.g) ? { groups: d.g.map(([ps, ws, name], i) => ({ id: `g${i}`, name, parts: (ps ?? []).map((k) => `p${k}`), wires: (ws ?? []).map((k) => `w${k}`) })) } : {}),
     });
   } catch {
     return null;

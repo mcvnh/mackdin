@@ -17,6 +17,8 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Editing", keys: "Ctrl C / X / V", what: "Copy, cut, paste" },
   { group: "Editing", keys: "Ctrl D", what: "Duplicate" },
   { group: "Editing", keys: "Ctrl A", what: "Select all" },
+  { group: "Editing", keys: "Ctrl G / Ctrl Shift G", what: "Group the selection, ungroup" },
+  { group: "Editing", keys: "Alt click, double-click", what: "Pick one part inside a group" },
   { group: "Editing", keys: "Ctrl Z / Ctrl Shift Z / Ctrl Y", what: "Undo, redo" },
   { group: "Editing", keys: "Esc", what: "Cancel tool, clear selection" },
   { group: "Editing", keys: "double-click switch / fuse", what: "Toggle a switch, replace a blown fuse" },
@@ -79,6 +81,7 @@ export function useShortcuts() {
       if (mod && !e.shiftKey && ["c", "x", "v"].includes(k.toLowerCase())) return keyClipboard(k.toLowerCase() as "c");
       if (mod && k.toLowerCase() === "d") return e.preventDefault(), st.duplicate();
       if (mod && k.toLowerCase() === "a") return e.preventDefault(), st.select(st.circuit.parts.map((p) => p.id), st.circuit.wires.map((w) => w.id));
+      if (mod && k.toLowerCase() === "g") return e.preventDefault(), e.shiftKey ? st.ungroupSelection() : st.groupSelection();
       if (mod && k.toLowerCase() === "k") return e.preventDefault(), st.set({ modal: { kind: "search" } });
       if (mod && k.toLowerCase() === "o") return e.preventDefault(), st.set({ modal: { kind: "library" } });
       if (mod && !e.shiftKey && k.toLowerCase() === "s") return e.preventDefault(), void st.saveToLibrary();

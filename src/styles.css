@@ -611,6 +611,27 @@ a.tbtn {
   stroke-dasharray: 3 3;
   stroke-width: 1;
 }
+.group-box rect {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text) 22%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+.group-box.active rect {
+  stroke: color-mix(in srgb, var(--sel) 45%, transparent);
+}
+.group-box.selected rect {
+  stroke: color-mix(in srgb, var(--sel) 75%, transparent);
+}
+.group-name {
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: color-mix(in srgb, var(--text) 65%, transparent);
+}
+.group-box.active .group-name {
+  fill: var(--sel);
+}
 .part-name {
   font-size: 9.5px;
   font-weight: 600;
