@@ -123,6 +123,10 @@ export function Header() {
             <Icon name="examples" />
             <span className="tlabel">Examples</span>
           </button>
+          <button className="tbtn labeled" data-tip="Export for PCB (KiCad netlist)" onClick={() => st.set({ modal: { kind: "kicad" } })}>
+            <Icon name="pcb" />
+            <span className="tlabel">PCB</span>
+          </button>
         </div>
         {!viewing && (
         <div className="group">

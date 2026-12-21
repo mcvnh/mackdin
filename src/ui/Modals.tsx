@@ -13,6 +13,7 @@ import { ShareModal } from "./ShareModal";
 import { RequestsModal } from "./RequestsModal";
 import { ImportSpiceModal } from "./SpiceImport";
 import { EditSymbolModal } from "./SymbolEditor";
+import { KicadModal } from "./KicadModal";
 import { getComponent } from "../io/components";
 import { componentId, componentOf } from "../parts/user";
 
@@ -53,6 +54,7 @@ export function Modals() {
     return def ? <EditSymbolModal def={def} /> : null;
   }
   if (modal.kind === "component") return <MakeComponentModal />;
+  if (modal.kind === "kicad") return <KicadModal />;
   return null;
 }
 

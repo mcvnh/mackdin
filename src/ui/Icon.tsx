@@ -4,6 +4,7 @@ const PATHS = {
   open: "M3 7a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1Z",
   save: "M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1Z M8 4v5h7V4 M8 20v-6h8v6",
   download: "M12 4v11 M7 10l5 5 5-5 M5 20h14",
+  pcb: "M4 4h16v16H4Z M8 8h.01 M8 8v4h4 M16 16h.01 M16 16v-4h-4 M8 16h.01 M16 8h.01",
   examples: "M4 5h6a2 2 0 0 1 2 2v13a2 2 0 0 0-2-2H4Z M20 5h-6a2 2 0 0 0-2 2v13a2 2 0 0 1 2-2h6Z",
   undo: "M9 14 4 9l5-5 M4 9h10a6 6 0 0 1 0 12h-3",
   redo: "M15 14l5-5-5-5 M20 9H10a6 6 0 0 0 0 12h3",

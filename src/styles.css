@@ -3511,3 +3511,11 @@ textarea.note-input {
     height: 72vh;
   }
 }
+
+/* ---------- KiCad export ---------- */
+.kicad-steps {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+}
