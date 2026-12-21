@@ -17,7 +17,7 @@ const EXAMPLES = [
 export const setChatOpen = (open: boolean) => {
   useChat.setState({ open });
   try {
-    localStorage.setItem("opencircuit:chat-open", open ? "1" : "");
+    localStorage.setItem("mackdin:chat-open", open ? "1" : "");
   } catch {
     /* not persisted */
   }
@@ -304,7 +304,7 @@ function Settings({ onDone }: { onDone: () => void }) {
       {msg && <p className="small muted">{msg}</p>}
 
       <div className="privacy-note small">
-        <b>Your key stays in this browser.</b> It is sent only to {preset.kind === "anthropic" ? "Anthropic" : settings.baseUrl ? hostOf(settings.baseUrl) : "the provider"}, straight from this page. OpenCircuits' servers never receive it, and it's not saved with your circuits or share links. Your messages and the circuit on the board are sent to that provider, and usage is billed to your account there.
+        <b>Your key stays in this browser.</b> It is sent only to {preset.kind === "anthropic" ? "Anthropic" : settings.baseUrl ? hostOf(settings.baseUrl) : "the provider"}, straight from this page. MackDin' servers never receive it, and it's not saved with your circuits or share links. Your messages and the circuit on the board are sent to that provider, and usage is billed to your account there.
         {preset.kind === "anthropic" && " If Claude declines a request, it is retried once on a fallback model (server-side fallback)."}
       </div>
 

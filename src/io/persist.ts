@@ -6,13 +6,14 @@ import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 import { CIRCUIT_ID } from "./circuitId";
 
-// Storage keys and file-format ids keep the original "opencircuit" spelling on purpose: renaming them
-// would hide users' saved circuits and stop older exported files from importing.
-const AUTOSAVE_KEY = "opencircuit:autosave";
-export const FORMAT = "opencircuit/1";
+const AUTOSAVE_KEY = "mackdin:autosave";
+export const FORMAT = "mackdin/1";
+/** Files, saves and links from when the app was called OpenCircuits: they open as before. */
+export const LEGACY_FORMAT = "opencircuit/1";
+export const isCircuitFormat = (f: unknown) => f === FORMAT || f === LEGACY_FORMAT;
 
 interface FileV1 {
-  format: typeof FORMAT;
+  format: typeof FORMAT | typeof LEGACY_FORMAT;
   circuit: Circuit;
 }
 
@@ -80,8 +81,8 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
 
 /** Validate and normalize anything that claims to be a circuit. */
 export function parseCircuit(data: unknown, depth = 0): Circuit {
-  const raw = (data as FileV1)?.format === FORMAT ? (data as FileV1).circuit : (data as Circuit);
-  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an OpenCircuits file.");
+  const raw = isCircuitFormat((data as FileV1)?.format) ? (data as FileV1).circuit : (data as Circuit);
+  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an MackDin file.");
   // make the circuit's own components known before its parts are checked
   registerComponents(parseComponents(raw.components, depth));
   const parts = raw.parts.filter((p) => p && typeof p.type === "string" && knownType(p.type));

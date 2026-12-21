@@ -7,7 +7,7 @@ export interface Env {
   SHARE_IMAGES?: R2Bucket;
   /** optional: limits API requests per user */
   API_LIMITER?: RateLimit;
-  /** the site's public origin, e.g. https://opencircuits.example (http://localhost:5179 in development) */
+  /** the site's public origin, e.g. https://mackdin.example (http://localhost:5179 in development) */
   BETTER_AUTH_URL: string;
   /** random secret used to sign session cookies: `openssl rand -base64 32` */
   BETTER_AUTH_SECRET: string;

@@ -65,12 +65,12 @@ function bootLanding() {
 
 function Brand() {
   return (
-    <a className="lp-brand" href="/" aria-label="OpenCircuits home">
+    <a className="lp-brand" href="/" aria-label="MackDin home">
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden>
         <rect width="32" height="32" rx="7" fill="var(--accent)" />
         <path d="M4 16h6l2-6 4 12 4-12 2 6h6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
       </svg>
-      <span>OpenCircuits</span>
+      <span>MackDin</span>
     </a>
   );
 }
@@ -118,7 +118,7 @@ export function Landing() {
           <span>Watch it come alive.</span>
         </h1>
         <p className="lp-lead">
-          OpenCircuits is a schematic editor with a real SPICE engine. Draw a circuit, flip a switch, and see current flow, LEDs glow and waveforms appear, all without an install or an
+          MackDin is a schematic editor with a real SPICE engine. Draw a circuit, flip a switch, and see current flow, LEDs glow and waveforms appear, all without an install or an
           account.
         </p>
         <div className="lp-cta">

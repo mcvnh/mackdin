@@ -1,5 +1,5 @@
 /**
- * OpenCircuits' Worker. Cloudflare serves the built app (dist/) as static files; only /api/* reaches
+ * MackDin' Worker. Cloudflare serves the built app (dist/) as static files; only /api/* reaches
  * this code (see run_worker_first in wrangler.jsonc).
  *
  *   /api/auth/*      sign in, sign out, session, delete account (Better Auth)

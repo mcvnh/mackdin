@@ -14,7 +14,7 @@ import { useDrive } from "./drive";
 
 setSyncErrorHandler((msg) => useStore.getState().showToast(msg));
 
-const offeredKey = (userId: string) => `opencircuit:offered-upload:${userId}`;
+const offeredKey = (userId: string) => `mackdin:offered-upload:${userId}`;
 
 /**
  * After a reload, re-link the working copy to the account entry it came from (if it still exists).

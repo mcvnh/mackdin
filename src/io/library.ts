@@ -4,12 +4,14 @@
  * (Circuits saved to an account live in src/io/cloud.ts; src/io/circuitStore.ts puts both behind one interface.)
  */
 import { uid, type Circuit } from "../model/types";
-import { FORMAT, parseCircuit } from "./persist";
+import { isCircuitFormat, parseCircuit } from "./persist";
 import { withComponents } from "../parts/user";
 
 // Keep these ids as they are (see persist.ts): they identify stored data and exported files.
-export const LIBRARY_KEY = "opencircuit:library";
-export const LIBRARY_FORMAT = "opencircuit-library/1";
+export const LIBRARY_KEY = "mackdin:library";
+export const LIBRARY_FORMAT = "mackdin-library/1";
+/** Library exports from when the app was called OpenCircuits. */
+const LEGACY_LIBRARY_FORMAT = "opencircuit-library/1";
 
 export interface SavedCircuit {
   id: string;
@@ -187,9 +189,9 @@ export function parseImport(text: string): SavedCircuit[] {
   }
   const d = data as { format?: string; circuits?: unknown[] };
   let incoming: SavedCircuit[];
-  if (d?.format === LIBRARY_FORMAT && Array.isArray(d.circuits)) incoming = d.circuits.flatMap((e) => normalize(e));
-  else if (d?.format === FORMAT || Array.isArray((d as { parts?: unknown }).parts)) incoming = normalize({ circuit: data });
-  else throw new Error("Not an OpenCircuits file.");
+  if ((d?.format === LIBRARY_FORMAT || d?.format === LEGACY_LIBRARY_FORMAT) && Array.isArray(d.circuits)) incoming = d.circuits.flatMap((e) => normalize(e));
+  else if (isCircuitFormat(d?.format) || Array.isArray((d as { parts?: unknown }).parts)) incoming = normalize({ circuit: data });
+  else throw new Error("Not an MackDin file.");
   if (!incoming.length) throw new Error("No circuits found in the file.");
   return incoming;
 }

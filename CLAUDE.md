@@ -1,4 +1,4 @@
-# OpenCircuits
+# MackDin
 
 ## Git commits
 

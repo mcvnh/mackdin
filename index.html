@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="OpenCircuits: a free circuit simulator in your browser with a real SPICE engine." />
+    <meta name="description" content="MackDin: a free circuit simulator in your browser with a real SPICE engine." />
     <link rel="icon" href="/favicon.svg" />
-    <title>OpenCircuits — circuit simulator in your browser</title>
+    <title>MackDin — circuit simulator in your browser</title>
     <script>
       // apply the saved theme before first paint to avoid a flash
       try {
-        var t = localStorage.getItem("opencircuit:theme");
+        var t = localStorage.getItem("mackdin:theme") || localStorage.getItem("opencircuit:theme");
         if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = t;
       } catch (e) {}

@@ -86,10 +86,21 @@ describe("circuit library (browser storage)", () => {
     expect(listSaved(s)[0].title).toBe(EXAMPLES[2].title);
   });
 
+  it("imports files exported when the app was called OpenCircuits", () => {
+    const s = memory();
+    const old = (text: string) => text.replace('"mackdin/1"', '"opencircuit/1"').replace('"mackdin-library/1"', '"opencircuit-library/1"');
+    expect(importText(old(serialize(ex(2))), s)).toHaveLength(1);
+    const mine = memory();
+    const a = saveCircuit(ex(0), null, mine);
+    const other = memory();
+    const [b] = importText(old(exportAll(mine)), other);
+    expect(getSaved(b.id, other)!.circuit.parts).toEqual(a.circuit.parts);
+  });
+
   it("rejects files that aren't circuits and survives corrupt storage", () => {
     const s = memory();
     expect(() => importText("not json", s)).toThrow(/JSON/);
-    expect(() => importText(JSON.stringify({ hello: 1 }), s)).toThrow(/OpenCircuits/);
+    expect(() => importText(JSON.stringify({ hello: 1 }), s)).toThrow(/MackDin/);
     s.m.set(LIBRARY_KEY, "{broken");
     expect(listSaved(s)).toEqual([]);
     s.m.set(LIBRARY_KEY, JSON.stringify({ circuits: [{ id: "x", circuit: { nope: true } }, { id: "y", circuit: ex(0) }] }));

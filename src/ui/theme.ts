@@ -1,7 +1,7 @@
 export type ThemePref = "system" | "light" | "dark";
 export type Theme = "light" | "dark";
 
-const KEY = "opencircuit:theme";
+const KEY = "mackdin:theme";
 const media = () => window.matchMedia("(prefers-color-scheme: dark)");
 
 export function loadPref(): ThemePref {

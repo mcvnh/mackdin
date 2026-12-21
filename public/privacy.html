@@ -3,13 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="What OpenCircuits stores about you, why, and how to delete it." />
+    <meta name="description" content="What MackDin stores about you, why, and how to delete it." />
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/legal.css" />
-    <title>Privacy Policy · OpenCircuits</title>
+    <title>Privacy Policy · MackDin</title>
     <script>
       try {
-        var t = localStorage.getItem("opencircuit:theme");
+        var t = localStorage.getItem("mackdin:theme") || localStorage.getItem("opencircuit:theme");
         if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = t;
       } catch (e) {}
@@ -18,7 +18,7 @@
   <body>
     <header class="top">
       <nav>
-        <a class="brand" href="/">OpenCircuits</a>
+        <a class="brand" href="/">MackDin</a>
         <a href="/privacy" aria-current="page">Privacy</a>
         <a href="/terms">Terms</a>
       </nav>
@@ -28,21 +28,21 @@
       <p class="updated">Last updated 17 December 2026</p>
 
       <div class="summary">
-        <p><b>In short:</b> OpenCircuits works without an account, and then nothing you draw leaves your browser. If you sign in, we keep your name, email address and what you save to your account, only to run the service. We don't sell it, show ads or use tracking cookies. You can delete your account and everything in it at any time.</p>
+        <p><b>In short:</b> MackDin works without an account, and then nothing you draw leaves your browser. If you sign in, we keep your name, email address and what you save to your account, only to run the service. We don't sell it, show ads or use tracking cookies. You can delete your account and everything in it at any time.</p>
       </div>
 
       <h2>Who we are</h2>
-      <p>OpenCircuits at <a href="https://circuits.macanh.com">circuits.macanh.com</a> is run by Anh Mac ("we", "us"). OpenCircuits is open source: you can read exactly what it does in its <a href="https://github.com/mcvnh/open-circuits">source code</a>. To ask about this policy or your data, see <a href="#contact">Contact</a>.</p>
+      <p>MackDin at <a href="https://circuits.macanh.com">circuits.macanh.com</a> is run by Anh Mac ("we", "us"). MackDin is open source: you can read exactly what it does in its <a href="https://github.com/mcvnh/open-circuits">source code</a>. To ask about this policy or your data, see <a href="#contact">Contact</a>.</p>
 
       <h2>Without an account</h2>
-      <p>OpenCircuits runs in your browser, and simulations run on your own computer. Circuits you save without signing in stay in your browser's storage and are never sent to us. Links made without an account carry the circuit in the part of the address after <code>#</code>, which browsers don't send to servers.</p>
+      <p>MackDin runs in your browser, and simulations run on your own computer. Circuits you save without signing in stay in your browser's storage and are never sent to us. Links made without an account carry the circuit in the part of the address after <code>#</code>, which browsers don't send to servers.</p>
       <p>Opening a short share link (<code>/s/…</code>) or an embedded circuit fetches that circuit from our server. This needs no account.</p>
 
       <h2>What we store when you sign in</h2>
       <p>You can sign in with Google or GitHub. We then store:</p>
       <ul>
         <li><b>Your profile:</b> your name, email address and profile picture link, as your Google or GitHub account provides them.</li>
-        <li><b>Your sign-in link:</b> your Google or GitHub account ID, and the access tokens they return. The tokens are stored encrypted. OpenCircuits doesn't use them to access your Google or GitHub account.</li>
+        <li><b>Your sign-in link:</b> your Google or GitHub account ID, and the access tokens they return. The tokens are stored encrypted. MackDin doesn't use them to access your Google or GitHub account.</li>
         <li><b>Sessions:</b> for each device you are signed in on, a session ID, when it expires, its IP address and its browser's user agent. Sessions expire after 7 days of inactivity.</li>
         <li><b>Circuits you save to your account:</b> their titles, contents, and when they were created and changed.</li>
         <li><b>Your components:</b> the components in My components, with their contents, so they follow you to other devices.</li>
@@ -70,8 +70,8 @@
       <p>The AI assistant uses an API key you enter, with a provider you choose (such as Anthropic, OpenAI or Google). The key is stored only in your browser, for the current tab unless you choose to remember it on your device, and is sent only to that provider. When you use the assistant, your messages and the circuit on the board are sent directly from your browser to that provider and handled under its terms and privacy policy. None of this passes through or is stored on our servers.</p>
 
       <h2>Google Drive</h2>
-      <p>If you connect Google Drive, the circuits and components you save there are files in an "OpenCircuits" folder in your own Drive, kept under Google's terms and privacy policy. OpenCircuits asks Google only for access to files it creates (the <code>drive.file</code> scope), so it can't read anything else in your Drive. Google's access token stays in your browser for up to an hour and is sent only to Google. None of these files or tokens pass through or are stored on our servers. To stop access, choose <b>Disconnect</b> in My circuits, or remove OpenCircuits in your <a href="https://myaccount.google.com/permissions">Google Account's third-party connections</a>.</p>
-      <p>OpenCircuits' use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. We don't use Google user data to train AI models.</p>
+      <p>If you connect Google Drive, the circuits and components you save there are files in an "MackDin" folder in your own Drive, kept under Google's terms and privacy policy. MackDin asks Google only for access to files it creates (the <code>drive.file</code> scope), so it can't read anything else in your Drive. Google's access token stays in your browser for up to an hour and is sent only to Google. None of these files or tokens pass through or are stored on our servers. To stop access, choose <b>Disconnect</b> in My circuits, or remove MackDin in your <a href="https://myaccount.google.com/permissions">Google Account's third-party connections</a>.</p>
+      <p>MackDin' use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. We don't use Google user data to train AI models.</p>
 
       <h2>Cookies and browser storage</h2>
       <p>Signing in sets one cookie that keeps you signed in. It is needed for accounts to work and isn't used for tracking. The site uses no analytics or advertising cookies, and no third-party trackers.</p>
@@ -85,7 +85,7 @@
       <p>Depending on where you live, you may have the right to access, correct, export or delete your data, or to object to how it is used. Most of this you can do yourself in the app: <b>Export all</b> gives you your circuits, and <b>Delete account</b> erases everything. For anything else, <a href="#contact">contact us</a>. You can also complain to your local data protection authority.</p>
 
       <h2>Children</h2>
-      <p>OpenCircuits is for learning and anyone can use it without an account. You must be at least 13 (or the minimum age in your country) to create an account.</p>
+      <p>MackDin is for learning and anyone can use it without an account. You must be at least 13 (or the minimum age in your country) to create an account.</p>
 
       <h2>Changes to this policy</h2>
       <p>If we change this policy, we'll update the date at the top. If a change affects how we use data we already hold, we'll say so in the app before it takes effect.</p>

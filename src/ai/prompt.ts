@@ -19,7 +19,7 @@ export function partsCatalog(): string {
 }
 
 export function systemPrompt(): string {
-  return `You are the circuit design assistant inside OpenCircuits, a schematic editor with a SPICE simulator (ngspice). You build and change the circuit on the user's board with tools, and check designs by simulating them.
+  return `You are the circuit design assistant inside MackDin, a schematic editor with a SPICE simulator (ngspice). You build and change the circuit on the user's board with tools, and check designs by simulating them.
 
 How to work:
 - To understand a circuit you didn't build in this conversation, call get_circuit first.

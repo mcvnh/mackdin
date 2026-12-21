@@ -36,7 +36,7 @@ let booted = false;
  */
 const landing = location.pathname === "/" && !/[#&]c=/.test(location.hash) && !location.hash.startsWith("#/");
 
-const EDITOR_TITLE = "OpenCircuits — circuit simulator in your browser";
+const EDITOR_TITLE = "MackDin — circuit simulator in your browser";
 
 let pendingCloudDoc: { id: string; updated?: number; dirty?: boolean } | null = null;
 
@@ -269,9 +269,9 @@ export function App() {
   if (framed)
     return (
       <div className="framed">
-        <p>The OpenCircuits editor can't run inside another page. To embed a circuit, use Share in the editor to get embed code.</p>
+        <p>The MackDin editor can't run inside another page. To embed a circuit, use Share in the editor to get embed code.</p>
         <a className="btn primary" href={location.href} target="_blank" rel="noreferrer">
-          Open OpenCircuits ↗
+          Open MackDin ↗
         </a>
       </div>
     );

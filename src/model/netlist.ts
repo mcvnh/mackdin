@@ -158,7 +158,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   if (blocked) errors.push(`Extra SPICE directives can't use ${blocked.trim().split(/\s+/)[0]} (no .control blocks or file includes).`);
 
   const text = [
-    `* ${c.title || "OpenCircuits"}`,
+    `* ${c.title || "MackDin"}`,
     ...[...includes].map((f) => `.include ${f}`),
     ...lines,
     ...models,

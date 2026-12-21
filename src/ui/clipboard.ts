@@ -7,7 +7,9 @@ import { useStore, type Clip } from "../store/store";
 import { PART_MAP } from "../parts/library";
 import type { Group, PartInstance, Wire } from "../model/types";
 
-export const CLIP_PREFIX = "opencircuits-clipboard:";
+export const CLIP_PREFIX = "mackdin-clipboard:";
+/** Copied by a tab still running the app from when it was called OpenCircuits. */
+const LEGACY_CLIP_PREFIX = "opencircuits-clipboard:";
 
 
 let lastWritten = "";
@@ -28,9 +30,10 @@ export const encodeClip = (c: Clip) => CLIP_PREFIX + JSON.stringify({ v: 1, part
 
 /** The parts and wires in clipboard text, or null when it isn't ours (unknown part types are dropped). */
 export function decodeClip(text: string): Clip | null {
-  if (!text.startsWith(CLIP_PREFIX)) return null;
+  const prefix = [CLIP_PREFIX, LEGACY_CLIP_PREFIX].find((p) => text.startsWith(p));
+  if (!prefix) return null;
   try {
-    const d = JSON.parse(text.slice(CLIP_PREFIX.length));
+    const d = JSON.parse(text.slice(prefix.length));
     if (!Array.isArray(d.parts) || !Array.isArray(d.wires)) return null;
     const parts = (d.parts as PartInstance[]).filter((p) => p && typeof p.type === "string" && PART_MAP[p.type] && Number.isFinite(p.x) && Number.isFinite(p.y));
     const wires = (d.wires as Wire[]).filter((w) => Array.isArray(w?.points) && w.points.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y)));

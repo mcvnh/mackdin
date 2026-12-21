@@ -36,7 +36,7 @@ interface ChatState {
 
 const wasOpen = () => {
   try {
-    return localStorage.getItem("opencircuit:chat-open") === "1";
+    return localStorage.getItem("mackdin:chat-open") === "1";
   } catch {
     return false;
   }

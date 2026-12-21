@@ -1,4 +1,4 @@
-# OpenCircuits
+# MackDin
 
 A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account needed. Simulations run on your own machine, and your circuits stay in your browser unless you choose to sign in and save them to an account.
 
@@ -7,7 +7,7 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
 - **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, share a circuit as a short link, or embed it in a web page.
 
-![OpenCircuits playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
+![MackDin playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
 
 *The **Windscreen wipers** example, played back on the schematic. A 1 s press of the washer button gives three wipes, then the blades park. At 2.2 s, shown here, the washer has stopped and the blade is on its second sweep. (Regenerate this picture with `node scripts/screenshot.mjs`.)*
 
@@ -22,7 +22,7 @@ Open the app, pick **Examples → Relay-controlled cooling fan** and double-clic
 
 Requirements: Node 20+ and pnpm. The production build is a static site (see [Deploying](#deploying)).
 
-## Using OpenCircuits
+## Using MackDin
 
 ### Drawing a circuit
 
@@ -93,7 +93,7 @@ Without an account, everything stays in your browser and nothing is uploaded to 
 | --- | --- |
 | **Save** (`Ctrl S`) | Saves the open circuit to **My circuits** in the browser's local storage. The first save adds it, and later saves update that entry. A dot after the title means unsaved changes |
 | **Open** (`Ctrl O`) | Opens **My circuits**: every saved circuit with its size and when it was saved. Open, rename, duplicate, download or delete each one. **Save as copy** keeps a new version |
-| **Export all** | Downloads every saved circuit as one `opencircuits-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
+| **Export all** | Downloads every saved circuit as one `mackdin-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
 | **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
 | Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
 | Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
@@ -106,7 +106,7 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **Sign in** button appears in the toolbar. Sign in with Google or GitHub, and:
 
 - **Save** puts new circuits in your account, and *My circuits* gets two tabs: **Your account** and **This browser**.
-- The first time you sign in on a browser that already has saved circuits, OpenCircuits offers to copy them to your account. They stay in the browser too.
+- The first time you sign in on a browser that already has saved circuits, MackDin offers to copy them to your account. They stay in the browser too.
 - If a circuit was saved from another tab or device after you opened it, Save asks whether to overwrite that version or save yours as a copy, so nothing is lost silently.
 - **Account** (your picture in the toolbar) has Sign out and **Delete account**, which deletes the account and every circuit in it.
 
@@ -119,7 +119,7 @@ To keep the site free to run, an account keeps:
 | Share links | 10 |
 | Size of one board, component or share | 32 KB |
 
-When a save goes over a limit, OpenCircuits offers to save it to Google Drive or this browser instead. Boards saved before these limits stay in the account and can still be opened, renamed and deleted.
+When a save goes over a limit, MackDin offers to save it to Google Drive or this browser instead. Boards saved before these limits stay in the account and can still be opened, renamed and deleted.
 
 What is stored is described in the [privacy policy](public/privacy.html), served at `/privacy` next to the [terms of service](public/terms.html) at `/terms`.
 
@@ -127,10 +127,10 @@ What is stored is described in the [privacy policy](public/privacy.html), served
 
 For more than the account keeps, connect **Google Drive** in *My circuits* (on sites that set it up, see [docs/accounts.md](docs/accounts.md)). It works with or without an account:
 
-- Boards are saved as files in an **OpenCircuits** folder in your Drive, with no limit on boards or parts. They use your own Drive space.
+- Boards are saved as files in an **MackDin** folder in your Drive, with no limit on boards or parts. They use your own Drive space.
 - My components are kept there too, in *My components.json*, and follow you to any browser where you connect Drive. The newest version of each wins, and a component deleted on one device is deleted everywhere.
-- OpenCircuits asks only for access to files it makes itself (the `drive.file` permission). It can't see anything else in your Drive.
-- Google's access is kept in the browser tab for up to an hour and never reaches the OpenCircuits server. After that, Drive asks again with one click.
+- MackDin asks only for access to files it makes itself (the `drive.file` permission). It can't see anything else in your Drive.
+- Google's access is kept in the browser tab for up to an hour and never reaches the MackDin server. After that, Drive asks again with one click.
 - Deleting a board moves it to Drive's trash, where you can restore it for 30 days. **Disconnect** (in the Drive tab) stops access; your files stay in your Drive.
 
 #### Sharing and embedding
@@ -147,7 +147,7 @@ On a site with accounts, **Share** makes a short link, such as `https://your-sit
 - **Link previews:** pasted into a chat app or social site, a link shows the circuit's title, a description and a picture of the schematic. You can write the description in the Share dialog; otherwise it says what's in the circuit. The picture is made in your browser when you make the link.
 - Search engines are asked not to list links, unless you tick **Let search engines list this link**. Embeds are never listed.
 - Opening a short link puts the circuit on the board, and Undo brings back what was there.
-- The embed shows the circuit with **Run**, **Reset** and **Open in OpenCircuits**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
+- The embed shows the circuit with **Run**, **Reset** and **Open in MackDin**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
 - **Your links** in the Share dialog lists your links, and you can delete any of them. A deleted link stops working everywhere, including in pages that embed it. Deleting your account deletes your links.
 - Links made earlier with the long `#c=…` format still open.
 
@@ -190,7 +190,7 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 **AI** in the toolbar opens a chat sidebar. Describe a circuit ("an RC low-pass filter at 1 kHz", "a common-emitter amplifier with a gain of about 10") and the assistant builds it on the board, picks an analysis, runs the simulation and checks the result. It can also explain or change the circuit you have open.
 
 - **Bring your own key.** Choose a provider in the sidebar's settings: Anthropic (Claude), OpenAI, OpenRouter, Google Gemini, Ollama running on your computer, or any other OpenAI-compatible API. Usage is billed to your account with that provider.
-- **Your key stays in your browser.** It is kept in this tab only (sessionStorage) unless you tick *Remember on this device* (localStorage). Requests go straight from the page to the provider. The OpenCircuits server never receives the key or the chat, and the key isn't saved with circuits, autosave or share links.
+- **Your key stays in your browser.** It is kept in this tab only (sessionStorage) unless you tick *Remember on this device* (localStorage). Requests go straight from the page to the provider. The MackDin server never receives the key or the chat, and the key isn't saved with circuits, autosave or share links.
 - The assistant works through tools: add parts, wire pins together, set values, choose an analysis, run the simulation and tidy the layout. Every connection is checked, so a wire can't silently join the wrong nets. A new circuit is laid out automatically; your own circuits keep their layout unless you ask it to tidy them.
 - Everything the assistant does in one reply is a single undo step. **Stop** halts it at any time.
 - With Claude, the default model is `claude-opus-5-5`. Server-side fallback is turned on for the models that support it: if Claude declines a request, the API retries it on a fallback model.
@@ -311,4 +311,4 @@ npx wrangler deploy
 
 ## Licences
 
-OpenCircuits is released under the [MIT License](LICENSE). It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).
+MackDin is released under the [MIT License](LICENSE). It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).

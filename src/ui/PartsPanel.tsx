@@ -31,7 +31,7 @@ export function PartsPanel() {
         className={`part-item${tool.kind === "place" && tool.type === d.type ? " active" : ""}`}
         draggable
         onDragStart={(e) => {
-          e.dataTransfer.setData("application/x-opencircuit-part", d.type);
+          e.dataTransfer.setData("application/x-mackdin-part", d.type);
           e.dataTransfer.effectAllowed = "copy";
         }}
         onClick={() => place(d)}
@@ -60,7 +60,7 @@ export function PartsPanel() {
         className={`part-item${tool.kind === "place" && tool.type === d.type ? " active" : ""}`}
         draggable
         onDragStart={(e) => {
-          e.dataTransfer.setData("application/x-opencircuit-part", d.type);
+          e.dataTransfer.setData("application/x-mackdin-part", d.type);
           e.dataTransfer.effectAllowed = "copy";
         }}
         onClick={() => place(d)}

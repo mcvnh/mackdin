@@ -96,7 +96,7 @@ export function RequestsModal({ id }: { id?: string }) {
   if (!signedIn) {
     return (
       <Modal title="Feature requests" className="requests-modal">
-        <p>Sign in to suggest features for OpenCircuits, see what others asked for, and vote on what you'd like next.</p>
+        <p>Sign in to suggest features for MackDin, see what others asked for, and vote on what you'd like next.</p>
         <div className="row-end">
           <button className="btn primary" disabled={auth.status === "loading"} onClick={() => set({ modal: { kind: "account" } })}>
             Sign in
@@ -212,7 +212,7 @@ export function RequestsModal({ id }: { id?: string }) {
       {writing ? (
         <form className="req-form" onSubmit={submit}>
           <label className="share-row">
-            <span>What would you like OpenCircuits to do?</span>
+            <span>What would you like MackDin to do?</span>
             <input className="input" autoFocus required minLength={4} maxLength={LIMITS.requestTitle} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Export the netlist as KiCad" />
           </label>
           <label className="share-row">

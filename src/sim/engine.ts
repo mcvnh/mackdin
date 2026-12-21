@@ -79,7 +79,7 @@ const kindOf = (plot: string): ResultKind => {
 /** Run a netlist. The first line (SPICE title) is replaced with a unique tag to detect stale results. */
 export async function runNetlist(netlist: string): Promise<SimResult> {
   const s = await getSim();
-  const tag = `OpenCircuits run ${++runId}`;
+  const tag = `MackDin run ${++runId}`;
   const body = netlist.replace(/^\s*/, "");
   // the first line of a SPICE deck is always the title; keep the user's as a comment
   const firstNl = body.indexOf("\n");

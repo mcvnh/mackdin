@@ -72,7 +72,7 @@ function ResizeHandle() {
         const up = () => {
           window.removeEventListener("pointermove", move);
           window.removeEventListener("pointerup", up);
-          localStorage.setItem("opencircuit:bottomH", String(useStore.getState().bottomH));
+          localStorage.setItem("mackdin:bottomH", String(useStore.getState().bottomH));
         };
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);

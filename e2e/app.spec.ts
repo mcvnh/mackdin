@@ -262,7 +262,7 @@ test("current-flow dots animate on wires and reverse between electron and conven
 });
 
 test("New clears current-flow dots and voltage labels from the previous circuit", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "electron"));
+  await page.addInitScript(() => localStorage.setItem("mackdin:flow", "electron"));
   await page.reload();
   await page.getByRole("button", { name: "Examples" }).click();
   await chooseExample(page, "Lamps and a fuse");
@@ -324,7 +324,7 @@ test("every library part can be previewed and placed without crashing", async ({
 
 test("turning Live off removes the current-flow dots (relay and motor circuit)", async ({ page }) => {
   await acceptConfirms(page); // "open it? unsaved changes are kept in undo history"
-  await page.addInitScript(() => localStorage.setItem("opencircuit:flow", "conventional"));
+  await page.addInitScript(() => localStorage.setItem("mackdin:flow", "conventional"));
   await page.reload();
   await page.getByRole("button", { name: "Open" }).click();
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("dialog", { name: "My circuits" }).getByRole("button", { name: "Import…" }).click()]);
@@ -429,9 +429,9 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
 
   // export all
   const [dl] = await Promise.all([page.waitForEvent("download"), lib.getByRole("button", { name: "Export all" }).click()]);
-  expect(dl.suggestedFilename()).toMatch(/^opencircuits-library-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(dl.suggestedFilename()).toMatch(/^mackdin-library-\d{4}-\d{2}-\d{2}\.json$/);
   const exported = JSON.parse(await readFile((await dl.path())!, "utf8"));
-  expect(exported.format).toBe("opencircuit-library/1");
+  expect(exported.format).toBe("mackdin-library/1");
   expect(exported.circuits.map((c: { title: string }) => c.title).sort()).toEqual(["Inverting amp ×10", "My RC filter", "My RC filter (copy)"]);
 
   // delete everything, then import the export back
@@ -443,7 +443,7 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
   await expect(page.locator(".toast")).toContainText("Imported 3 circuits");
 
   // stored in this browser only: nothing was sent to a server
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("opencircuit:library")!).circuits.length);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("mackdin:library")!).circuits.length);
   expect(stored).toBe(3);
   expect(requests.filter((u) => !u.startsWith("http://localhost:5181/") && !u.startsWith("blob:") && !u.startsWith("data:"))).toEqual([]);
   expect(requests.filter((u) => /library|save|upload/i.test(u) && u.startsWith("http"))).toEqual([]);
@@ -535,7 +535,7 @@ test("copy and paste go through the system clipboard, between tabs", async ({ pa
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("ControlOrMeta+c");
   const text = await page.evaluate(() => navigator.clipboard.readText());
-  expect(text).toMatch(/^opencircuits-clipboard:/);
+  expect(text).toMatch(/^mackdin-clipboard:/);
   expect(JSON.parse(text.replace(/^[^:]+:/, "")).parts).toHaveLength(2);
 
   // paste in a second tab

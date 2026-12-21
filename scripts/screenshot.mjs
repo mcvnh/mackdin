@@ -11,8 +11,8 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "light" });
 await page.goto(url);
 await page.evaluate(() => {
-  localStorage.setItem("opencircuit:flow", "conventional");
-  localStorage.setItem("opencircuit:bottomH", "300");
+  localStorage.setItem("mackdin:flow", "conventional");
+  localStorage.setItem("mackdin:bottomH", "300");
 });
 await page.reload();
 

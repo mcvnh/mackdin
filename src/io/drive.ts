@@ -5,7 +5,7 @@
  * - Google Identity Services gives a short-lived access token with the `drive.file` permission, so
  *   the app sees only the files it made, never the rest of the user's Drive. The token is kept in
  *   memory only; it never reaches our server.
- * - Boards are JSON files in an "OpenCircuits" folder (`<title>.json`), marked with appProperties so
+ * - Boards are JSON files in an "MackDin" folder (`<title>.json`), marked with appProperties so
  *   the list finds them. My components are one file there, "My components.json".
  * - Deleting moves a file to Drive's trash, where it can be restored for 30 days.
  */
@@ -19,10 +19,11 @@ import { ConflictError, type CircuitStore } from "./circuitStore";
 const SCOPE = "https://www.googleapis.com/auth/drive.file";
 const API = "https://www.googleapis.com/drive/v3";
 const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
-const FOLDER = "OpenCircuits";
+const FOLDER = "MackDin";
+const LEGACY_FOLDER = "OpenCircuits";
 const COMPONENTS_FILE = "My components.json";
 /** remembers that this browser connected Drive, so the Drive tab is shown after a reload */
-export const DRIVE_KEY = "opencircuit:drive";
+export const DRIVE_KEY = "mackdin:drive";
 
 interface DriveState {
   /** a Google client ID is configured, so Drive can be offered */
@@ -183,13 +184,28 @@ interface DriveFile {
 const FIELDS = "id,name,createdTime,modifiedTime,appProperties";
 const q = (s: string) => s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
+const findFolder = async (name: string) =>
+  (
+    await drive<{ files: DriveFile[] }>(
+      `${API}/files?q=${encodeURIComponent(`name='${q(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`,
+    )
+  ).files[0]?.id ?? null;
+
 async function folder(): Promise<string> {
   if (folderId) return folderId;
-  const found = await drive<{ files: DriveFile[] }>(
-    `${API}/files?q=${encodeURIComponent(`name='${FOLDER}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)}&fields=files(id)&spaces=drive`,
-  );
+  let id = await findFolder(FOLDER);
+  // the folder made when the app was called OpenCircuits: renamed, so its boards stay where they are
+  const old = id ? null : await findFolder(LEGACY_FOLDER);
+  if (old)
+    id = (
+      await drive<DriveFile>(`${API}/files/${encodeURIComponent(old)}?fields=id`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: FOLDER }),
+      })
+    ).id;
   folderId =
-    found.files[0]?.id ??
+    id ??
     (
       await drive<DriveFile>(`${API}/files?fields=id`, {
         method: "POST",
@@ -226,7 +242,7 @@ const info = (f: DriveFile): SavedInfo => ({
   parts: Number(f.appProperties?.parts) || 0,
   wires: Number(f.appProperties?.wires) || 0,
 });
-const props = (c: Circuit) => ({ app: "opencircuits", kind: "circuit", title: c.title.slice(0, 100), parts: String(c.parts.length), wires: String(c.wires.length) });
+const props = (c: Circuit) => ({ app: "mackdin", kind: "circuit", title: c.title.slice(0, 100), parts: String(c.parts.length), wires: String(c.wires.length) });
 
 async function put(circuit: Circuit, id: string | null): Promise<SavedCircuit> {
   const c = withComponents(circuit);
@@ -255,7 +271,7 @@ export const driveStore: CircuitStore = {
       return { ...info(f), circuit: parseCircuit(JSON.parse(text)) };
     } catch (e) {
       if ((e as Error).message === "Not found in Google Drive.") return null;
-      if (e instanceof SyntaxError) throw new Error("That Drive file isn't a circuit any more (it was changed outside OpenCircuits).");
+      if (e instanceof SyntaxError) throw new Error("That Drive file isn't a circuit any more (it was changed outside MackDin).");
       throw e;
     }
   },
@@ -294,7 +310,7 @@ export const driveStore: CircuitStore = {
 // ---------- My components ----------
 
 interface ComponentsFile {
-  format: "opencircuit-components/1";
+  format: string;
   components: unknown[];
   /** ids deleted on some device: removed everywhere at the next sync */
   deleted?: string[];
@@ -319,7 +335,7 @@ export async function syncDriveComponents(): Promise<void> {
   const where = `'${q(await folder())}' in parents and trashed=false and appProperties has { key='kind' and value='components' }`;
   const found = await drive<{ files: DriveFile[] }>(`${API}/files?q=${encodeURIComponent(where)}&fields=files(${FIELDS})`);
   const file = found.files[0] ?? null;
-  let remote: ComponentsFile = { format: "opencircuit-components/1", components: [] };
+  let remote: ComponentsFile = { format: "mackdin-components/1", components: [] };
   if (file) {
     try {
       remote = { ...remote, ...(JSON.parse(await content(file.id)) as ComponentsFile) };
@@ -334,9 +350,9 @@ export async function syncDriveComponents(): Promise<void> {
   for (const r of theirs) if (!gone.has(r.id) && (merged.get(r.id)?.rev ?? 0) < r.rev) merged.set(r.id, r);
   const list = [...merged.values()];
   local.replace(list);
-  const next: ComponentsFile = { format: "opencircuit-components/1", components: list, deleted: [...gone].slice(-1000) };
+  const next: ComponentsFile = { format: "mackdin-components/1", components: list, deleted: [...gone].slice(-1000) };
   const text = JSON.stringify(next);
   const sameAsRemote =
     file && JSON.stringify(theirs.map((c) => [c.id, c.rev]).sort()) === JSON.stringify(list.map((c) => [c.id, c.rev]).sort()) && (remote.deleted ?? []).length === next.deleted!.length;
-  if (!sameAsRemote) await upload(file?.id ?? null, COMPONENTS_FILE, { app: "opencircuits", kind: "components" }, text);
+  if (!sameAsRemote) await upload(file?.id ?? null, COMPONENTS_FILE, { app: "mackdin", kind: "components" }, text);
 }

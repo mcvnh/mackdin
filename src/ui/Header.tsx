@@ -17,7 +17,7 @@ const REPO_URL = "https://github.com/mcvnh/open-circuits";
 // Sites without accounts: a new GitHub issue, prefilled as a feature request (the "enhancement" label exists in every new repo).
 const FEATURE_URL =
   `${REPO_URL}/issues/new?labels=enhancement&title=${encodeURIComponent("Feature request: ")}` +
-  `&body=${encodeURIComponent("**What would you like OpenCircuits to do?**\n\n\n**Why would it help?** (what you're building, what's missing today)\n\n")}`;
+  `&body=${encodeURIComponent("**What would you like MackDin to do?**\n\n\n**Why would it help?** (what you're building, what's missing today)\n\n")}`;
 
 export function Header() {
   const st = useStore();
@@ -36,12 +36,12 @@ export function Header() {
   return (
     <header className="header">
       <div className="brand">
-        <a className="brand-home" href="/" title="OpenCircuits home page">
+        <a className="brand-home" href="/" title="MackDin home page">
           <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden>
             <rect width="32" height="32" rx="7" fill="var(--accent)" />
             <path d="M4 16h6l2-6 4 12 4-12 2 6h6" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
           </svg>
-          <span>OpenCircuits</span>
+          <span>MackDin</span>
         </a>
         <a
           className="tbtn icon brand-gh"

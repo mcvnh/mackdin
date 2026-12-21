@@ -53,7 +53,7 @@ export function autoDescription(c: Circuit): string {
   const kinds = [...new Set(parts.map((p) => getDef(p.type).title.toLowerCase()))];
   const list = kinds.length > 4 ? `${kinds.slice(0, 4).join(", ")} and more` : kinds.join(", ");
   const n = parts.length;
-  return `${c.title}: a circuit with ${n} part${n === 1 ? "" : "s"}${list ? ` (${list})` : ""}. Open it, change it and run the simulation in your browser with OpenCircuits.`;
+  return `${c.title}: a circuit with ${n} part${n === 1 ? "" : "s"}${list ? ` (${list})` : ""}. Open it, change it and run the simulation in your browser with MackDin.`;
 }
 
 export const createShare = (c: Circuit, opts: { description?: string; listed?: boolean } = {}) =>
@@ -79,7 +79,7 @@ export const isShareId = (id: string) => /^[a-zA-Z0-9]{8}$/.test(id);
 
 export const shortUrl = (id: string, origin = location.origin) => `${origin}/s/${id}`;
 export const circuitUrl = (id: string, origin = location.origin) => `${origin}${circuitPath(id)}`;
-/** Where an embed's "Open in OpenCircuits" goes. */
+/** Where an embed's "Open in MackDin" goes. */
 export const openUrl = (id: string, origin = location.origin) => (isShareId(id) ? shortUrl(id, origin) : circuitUrl(id, origin));
 export const embedUrl = (id: string, origin = location.origin) => `${origin}/e/${id}`;
 

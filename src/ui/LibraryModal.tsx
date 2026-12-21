@@ -242,7 +242,7 @@ export function LibraryModal() {
           {!drive.connected && (
             <ul className="muted small">
               <li>No limits on boards, parts or components: they use your own Drive space.</li>
-              <li>They're saved in an “OpenCircuits” folder. OpenCircuits can only see the files it makes there, nothing else in your Drive.</li>
+              <li>They're saved in an “MackDin” folder. MackDin can only see the files it makes there, nothing else in your Drive.</li>
               <li>Your Google access stays in this browser tab; our server never sees it.</li>
             </ul>
           )}
@@ -277,7 +277,7 @@ export function LibraryModal() {
         <button
           className="btn"
           disabled={!n || busy}
-          onClick={() => guard(async () => download(`opencircuits-library-${new Date().toISOString().slice(0, 10)}.json`, await store.exportAll(), "application/json"))}
+          onClick={() => guard(async () => download(`mackdin-library-${new Date().toISOString().slice(0, 10)}.json`, await store.exportAll(), "application/json"))}
           title="Download every saved circuit as one file"
         >
           Export all
@@ -317,7 +317,7 @@ export function LibraryModal() {
         ) : where === "drive" ? (
           drive.connected ? (
             <>
-              {needsClick ? "" : `${n} circuit${n === 1 ? "" : "s"} · `}In the OpenCircuits folder of your Google Drive. My components are kept there too.{" "}
+              {needsClick ? "" : `${n} circuit${n === 1 ? "" : "s"} · `}In the MackDin folder of your Google Drive. My components are kept there too.{" "}
               <button
                 className="link-btn"
                 onClick={async () => {
@@ -331,7 +331,7 @@ export function LibraryModal() {
               </button>
             </>
           ) : (
-            <>Connecting asks Google for access to files OpenCircuits makes in your Drive.</>
+            <>Connecting asks Google for access to files MackDin makes in your Drive.</>
           )
         ) : (
           <>

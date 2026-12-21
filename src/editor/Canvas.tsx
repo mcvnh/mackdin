@@ -453,7 +453,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   };
 
   const onDrop = (e: React.DragEvent) => {
-    const type = e.dataTransfer.getData("application/x-opencircuit-part");
+    const type = e.dataTransfer.getData("application/x-mackdin-part");
     if (!type) return;
     e.preventDefault();
     const w = toWorldPt(e);

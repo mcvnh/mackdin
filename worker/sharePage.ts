@@ -9,7 +9,7 @@ import type { ShareMeta } from "./shares";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export const defaultDescription = (title: string) => `“${title}”: a circuit you can open, change and simulate in your browser with OpenCircuits.`;
+export const defaultDescription = (title: string) => `“${title}”: a circuit you can open, change and simulate in your browser with MackDin.`;
 
 /**
  * `share` null means the link doesn't exist (any more): the page still loads the app, which says so,
@@ -18,7 +18,7 @@ export const defaultDescription = (title: string) => `“${title}”: a circuit 
 export function sharePage(html: string, share: ShareMeta | null, origin: string, mode: "open" | "embed", kind: "share" | "circuit" = "share"): string {
   const circuit = kind === "circuit";
   // a circuit that isn't shared may still be its owner's own board: don't call it missing
-  const title = share ? `${share.title} · OpenCircuits` : circuit ? "OpenCircuits — circuit simulator in your browser" : "Link not found · OpenCircuits";
+  const title = share ? `${share.title} · MackDin` : circuit ? "MackDin — circuit simulator in your browser" : "Link not found · MackDin";
   const description = share
     ? share.description || defaultDescription(share.title)
     : circuit
@@ -34,7 +34,7 @@ export function sharePage(html: string, share: ShareMeta | null, origin: string,
       ? [
           `<link rel="canonical" href="${esc(url)}" />`,
           `<meta property="og:type" content="website" />`,
-          `<meta property="og:site_name" content="OpenCircuits" />`,
+          `<meta property="og:site_name" content="MackDin" />`,
           `<meta property="og:title" content="${esc(share.title)}" />`,
           `<meta property="og:description" content="${esc(description)}" />`,
           `<meta property="og:url" content="${esc(url)}" />`,

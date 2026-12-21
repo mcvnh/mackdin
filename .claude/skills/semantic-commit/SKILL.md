@@ -79,7 +79,7 @@ test(e2e): cover saving a circuit to My circuits
 build: bump vite to 6.1
 ci(deploy): configure Cloudflare Workers deployment
 docs: add MIT license section to README
-chore: rename app to OpenCircuits
+chore: rename app to MackDin
 ```
 
 ## Procedure

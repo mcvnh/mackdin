@@ -92,12 +92,12 @@ describe("Google Drive store", () => {
     useDrive.setState({ available: true, connected: true });
   });
 
-  it("saves boards into one OpenCircuits folder, lists them newest first and opens them", async () => {
+  it("saves boards into one MackDin folder, lists them newest first and opens them", async () => {
     const c0 = circuit(0);
     const a = await driveStore.save(c0, null);
     const b = await driveStore.save({ ...circuit(1), title: "Big one" }, null);
     const folders = [...d.files.values()].filter((f) => f.mimeType === "application/vnd.google-apps.folder");
-    expect(folders.map((f) => f.name)).toEqual(["OpenCircuits"]);
+    expect(folders.map((f) => f.name)).toEqual(["MackDin"]);
     expect(d.files.get(a.id)!.parents).toEqual([folders[0].id]);
     expect(d.files.get(b.id)!.name).toBe("Big one.json");
     const list = await driveStore.list();
@@ -106,6 +106,16 @@ describe("Google Drive store", () => {
     const opened = await driveStore.get(a.id);
     expect(opened?.circuit.parts).toEqual(c0.parts);
     expect(await driveStore.get("nope")).toBeNull();
+  });
+
+  it("renames the folder from when the app was called OpenCircuits, keeping its boards", async () => {
+    const a = await driveStore.save(circuit(0), null);
+    const old = [...d.files.values()].find((f) => f.mimeType === "application/vnd.google-apps.folder")!;
+    old.name = "OpenCircuits";
+    setDriveFetch(d.fetch);
+    expect((await driveStore.list()).map((x) => x.id)).toEqual([a.id]);
+    const folders = [...d.files.values()].filter((f) => f.mimeType === "application/vnd.google-apps.folder");
+    expect(folders.map((f) => [f.id, f.name])).toEqual([[old.id, "MackDin"]]);
   });
 
   it("has no part limit (a board far over the account's)", async () => {

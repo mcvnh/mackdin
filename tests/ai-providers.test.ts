@@ -157,19 +157,19 @@ describe("API keys", () => {
   beforeEach(() => {
     local = new Mem();
     session = new Mem();
-    Object.assign(globalThis, { localStorage: local, sessionStorage: session, location: new URL("https://opencircuits.example/") });
+    Object.assign(globalThis, { localStorage: local, sessionStorage: session, location: new URL("https://mackdin.example/") });
   });
 
   it("keeps keys for this tab only unless remembered, and never in the settings", async () => {
     const s = await import("../src/ai/settings");
     s.setKey("anthropic", " sk-ant-1 ", false);
-    expect(session.m.get("opencircuit:ai-key:anthropic")).toBe("sk-ant-1");
+    expect(session.m.get("mackdin:ai-key:anthropic")).toBe("sk-ant-1");
     expect(local.m.size).toBe(0);
     s.setKey("anthropic", "sk-ant-2", true);
     expect(session.m.size).toBe(0);
     expect(s.getKey("anthropic")).toBe("sk-ant-2");
     s.saveSettings({ preset: "anthropic", baseUrl: "https://api.anthropic.com", model: "claude-opus-5-5", effort: "high" });
-    expect(local.m.get("opencircuit:ai-settings")).not.toContain("sk-ant");
+    expect(local.m.get("mackdin:ai-settings")).not.toContain("sk-ant");
     s.clearKey("anthropic");
     expect(s.getKey("anthropic")).toBe("");
   });
@@ -177,13 +177,13 @@ describe("API keys", () => {
   it("refuses an API address on this website", async () => {
     const s = await import("../src/ai/settings");
     expect(s.isOwnOrigin("/api/chat")).toBe(true);
-    expect(s.isOwnOrigin("https://opencircuits.example/v1")).toBe(true);
+    expect(s.isOwnOrigin("https://mackdin.example/v1")).toBe(true);
     expect(s.isOwnOrigin("https://api.openai.com/v1")).toBe(false);
   });
 });
 
 describe("the app's own code", () => {
-  it("never sends AI keys or chat to the OpenCircuits API", async () => {
+  it("never sends AI keys or chat to the MackDin API", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const dir = new URL("../src/ai/", import.meta.url);
     for (const f of readdirSync(dir)) {

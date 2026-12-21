@@ -118,6 +118,9 @@ describe("groups", () => {
     expect(fromLink.groups![0].parts.map((id) => fromLink.parts.find((p) => p.id === id)!.name)).toEqual(["R1", "R2"]);
     st().copy();
     expect(clip.decodeClip(clip.encodeClip(st().clipboard!))!.groups).toEqual(c.groups);
+    // copied in a tab still running the app under its old name
+    const old = clip.encodeClip(st().clipboard!).replace(clip.CLIP_PREFIX, "opencircuits-clipboard:");
+    expect(clip.decodeClip(old)!.groups).toEqual(c.groups);
   });
 
   it("drops group members a file doesn't have", () => {

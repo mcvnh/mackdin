@@ -4,7 +4,7 @@
  * Keys live only in this browser: in sessionStorage (gone when the tab closes) unless the user ticks
  * "remember on this device", then in localStorage. They are sent only to the provider the user
  * picked, straight from the browser. They are never put in the circuit, the autosave, share links,
- * the app store, or any request to the OpenCircuits server.
+ * the app store, or any request to the MackDin server.
  */
 
 export type ProviderKind = "anthropic" | "openai";
@@ -39,8 +39,8 @@ export interface AiSettings {
   effort: Effort;
 }
 
-const SETTINGS_KEY = "opencircuit:ai-settings";
-const KEY_PREFIX = "opencircuit:ai-key:";
+const SETTINGS_KEY = "mackdin:ai-settings";
+const KEY_PREFIX = "mackdin:ai-key:";
 
 export function loadSettings(): AiSettings {
   try {
@@ -93,7 +93,7 @@ export function clearKey(preset: string) {
   }, undefined);
 }
 
-/** True when a URL is on the OpenCircuits site itself: keys must never be sent there. */
+/** True when a URL is on the MackDin site itself: keys must never be sent there. */
 export function isOwnOrigin(url: string): boolean {
   try {
     return new URL(url, location.href).origin === location.origin;

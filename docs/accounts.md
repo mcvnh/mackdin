@@ -1,6 +1,6 @@
 # Accounts: sign-in and circuits saved to an account
 
-OpenCircuits works without accounts. Once you set up accounts on a deployment, people can sign in with Google or GitHub and save circuits to their account, so the circuits open on any device. Circuits saved in the browser keep working as before.
+MackDin works without accounts. Once you set up accounts on a deployment, people can sign in with Google or GitHub and save circuits to their account, so the circuits open on any device. Circuits saved in the browser keep working as before.
 
 Until you finish this setup, the site behaves exactly as it does today, with no Sign in button. The app only shows accounts when `/api/config` reports at least one sign-in method.
 

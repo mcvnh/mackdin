@@ -12,8 +12,7 @@ import { signedIn } from "./auth";
 import { LimitError } from "./circuitStore";
 import { hasToken, setLocalComponents, syncDriveComponents, useDrive } from "./drive";
 
-// Same "opencircuit" spelling as the other storage keys (see persist.ts).
-export const COMPONENTS_KEY = "opencircuit:components";
+export const COMPONENTS_KEY = "mackdin:components";
 
 interface Store {
   getItem(k: string): string | null;
@@ -58,7 +57,7 @@ function write(store: Store, list: ComponentDef[], deleted = deletedIds(store), 
   try {
     store.setItem(
       COMPONENTS_KEY,
-      JSON.stringify({ format: "opencircuit-components/1", components: list, ...(deleted.length ? { deleted } : {}), ...(driveDeleted.length ? { driveDeleted } : {}) }),
+      JSON.stringify({ format: "mackdin-components/1", components: list, ...(deleted.length ? { deleted } : {}), ...(driveDeleted.length ? { driveDeleted } : {}) }),
     );
   } catch (e) {
     if ((e as Error)?.name === "QuotaExceededError") throw new StorageFullError();

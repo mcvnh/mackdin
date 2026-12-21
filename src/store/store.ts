@@ -17,7 +17,7 @@ import { askChoice, askConfirm } from "../ui/ConfirmDialog";
 import { applyTheme, loadPref, resolveTheme, type Theme, type ThemePref } from "../ui/theme";
 
 /** Whether the bottom panel is open, kept for this tab only (sessionStorage): a reload restores it. */
-export const BOTTOM_OPEN_KEY = "opencircuit:bottomOpen";
+export const BOTTOM_OPEN_KEY = "mackdin:bottomOpen";
 const readSession = (k: string) => {
   try {
     return sessionStorage.getItem(k);
@@ -27,7 +27,7 @@ const readSession = (k: string) => {
 };
 
 /** Which side panels the user hid on wide screens (localStorage): "parts", "side" or both, comma-separated. */
-export const HIDDEN_PANELS_KEY = "opencircuit:hiddenPanels";
+export const HIDDEN_PANELS_KEY = "mackdin:hiddenPanels";
 const readHidden = (panel: "parts" | "side") => {
   try {
     return (localStorage.getItem(HIDDEN_PANELS_KEY) ?? "").split(",").includes(panel);
@@ -83,7 +83,7 @@ export interface LiveOp {
 
 /** Current-flow animation on wires: electrons (−) or conventional current (+). */
 export type FlowMode = "off" | "electron" | "conventional";
-const FLOW_KEY = "opencircuit:flow";
+const FLOW_KEY = "mackdin:flow";
 const loadFlow = (): FlowMode => {
   const v = typeof localStorage === "undefined" ? null : localStorage.getItem(FLOW_KEY);
   return v === "off" || v === "conventional" ? v : "electron";
@@ -359,7 +359,7 @@ export const useStore = create<Store>()((set, get) => ({
   // Results, Netlist and Log stay out of the way until a run (runMain opens them) or the user opens
   // them; a reload keeps how this tab had it (App.tsx saves it)
   bottomOpen: readSession(BOTTOM_OPEN_KEY) === "1",
-  bottomH: Number(localStorage.getItem("opencircuit:bottomH")) || 320,
+  bottomH: Number(localStorage.getItem("mackdin:bottomH")) || 320,
   hideParts: readHidden("parts"),
   hideSide: readHidden("side"),
   drawer: null,
@@ -474,7 +474,7 @@ export const useStore = create<Store>()((set, get) => ({
           const pick = drive
             ? await askChoice({
                 title,
-                message: `${err.message} Save this one to your Google Drive instead, where there's no limit? OpenCircuits only sees the files it makes there.`,
+                message: `${err.message} Save this one to your Google Drive instead, where there's no limit? MackDin only sees the files it makes there.`,
                 ok: "Save to Google Drive",
                 alt: "Save in this browser",
               })
@@ -486,7 +486,7 @@ export const useStore = create<Store>()((set, get) => ({
           if (where === "drive" && !useDrive.getState().connected) await connectDrive();
           e = await storeFor(where).save(circuit, null);
           linked(e);
-          showToast(where === "drive" ? `Saved “${e.title}” to your Google Drive (OpenCircuits folder).` : `Saved “${e.title}” to My circuits (this browser).`);
+          showToast(where === "drive" ? `Saved “${e.title}” to your Google Drive (MackDin folder).` : `Saved “${e.title}” to My circuits (this browser).`);
           return true;
         }
         if (!(err instanceof ConflictError)) throw err;

@@ -26,7 +26,7 @@ describe("share pages: link previews", () => {
 
   it("puts the link's title, description and picture in the page, escaped", () => {
     const out = sharePage(html, meta, "https://oc.test", "open");
-    expect(out).toContain(`<title>RC &quot;filter&quot; &lt;b&gt; · OpenCircuits</title>`);
+    expect(out).toContain(`<title>RC &quot;filter&quot; &lt;b&gt; · MackDin</title>`);
     expect(out).toContain(`<meta property="og:title" content="RC &quot;filter&quot; &lt;b&gt;" />`);
     expect(out).toContain(`<meta property="og:image" content="https://oc.test/api/shares/ab3dEf9h/image" />`);
     expect(out).toContain(`<meta name="twitter:card" content="summary_large_image" />`);
