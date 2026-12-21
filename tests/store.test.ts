@@ -58,3 +58,89 @@ describe("naming a net from a wire", () => {
     expect(st().nameNet(mid, "  ")).toMatch(/Enter a name/);
   });
 });
+
+describe("wires follow moved parts", () => {
+  let reattachWires: typeof import("../src/store/store").reattachWires;
+  let pinPositions: typeof import("../src/store/store").pinPositions;
+  beforeAll(async () => {
+    ({ reattachWires, pinPositions } = await import("../src/store/store"));
+  });
+  type P = { x: number; y: number };
+  const shift = (d: P) => (q: P) => ({ x: q.x + d.x, y: q.y + d.y });
+  const connectedAt = (pts: P[], q: P) => pts.some((p, i) => i > 0 && (p.x === q.x || p.y === q.y) && ((p.x === pts[i - 1].x && p.x === q.x && q.y >= Math.min(p.y, pts[i - 1].y) && q.y <= Math.max(p.y, pts[i - 1].y)) || (p.y === pts[i - 1].y && p.y === q.y && q.x >= Math.min(p.x, pts[i - 1].x) && q.x <= Math.max(p.x, pts[i - 1].x))));
+
+  /** Move part `idx` by `delta` the way a drag does. */
+  function move(c: import("../src/model/types").Circuit, idx: number, delta: P) {
+    const d = structuredClone(c);
+    const p = d.parts[idx];
+    const before = new Map([[p.id, pinPositions(p)]]);
+    p.x += delta.x;
+    p.y += delta.y;
+    reattachWires(d, before, new Set(), delta);
+    return d;
+  }
+
+  /** R1 on the left, R2 far right; wires added by each test. */
+  function two() {
+    const b = new CircuitBuilder("two");
+    b.add("resistor", 100, 100);
+    b.add("resistor", 400, 300);
+    const c = b.c;
+    return { c, r1: pinPositions(c.parts[0]), r2: pinPositions(c.parts[1]) };
+  }
+
+  it("a wire with a free end keeps its shape and moves exactly", () => {
+    const { c, r1 } = two();
+    const pts = [r1[1], { x: r1[1].x + 40, y: r1[1].y }, { x: r1[1].x + 40, y: r1[1].y - 50 }];
+    c.wires.push({ id: "a", points: pts });
+    const delta = { x: 20, y: 30 };
+    expect(move(c, 0, delta).wires[0].points).toEqual(pts.map(shift(delta)));
+  });
+
+  it("a chain of wires joined end to end comes along, then a last stretch goes back to the fixed pin", () => {
+    const { c, r1, r2 } = two();
+    const corner = { x: r1[1].x + 60, y: r1[1].y };
+    const a = [r1[1], corner];
+    const bPts = [corner, { x: corner.x, y: r2[0].y }, r2[0]];
+    c.wires.push({ id: "a", points: a }, { id: "b", points: bPts });
+    const delta = { x: 0, y: -40 };
+    const out = move(c, 0, delta);
+    const [wa, wb] = out.wires;
+    expect(wa.points).toEqual(a.map(shift(delta)));
+    // b starts where a now ends, keeps its shape, and still ends on R2
+    expect(wb.points[0]).toEqual(shift(delta)(corner));
+    expect(wb.points.at(-1)).toEqual(r2[0]);
+  });
+
+  it("stops at a junction of several wires and stays connected to it", () => {
+    const { c, r1 } = two();
+    const j = { x: r1[1].x + 60, y: r1[1].y };
+    c.wires.push({ id: "a", points: [r1[1], j] }, { id: "b", points: [j, { x: j.x, y: j.y + 80 }] }, { id: "c", points: [j, { x: j.x + 50, y: j.y }] });
+    const out = move(c, 0, { x: 0, y: -40 });
+    expect(out.wires[0].points.at(-1)).toEqual(j);
+    expect(out.wires[1].points).toEqual(c.wires[1].points);
+    expect(out.wires[2].points).toEqual(c.wires[2].points);
+  });
+
+  it("a wire ending on the middle of a moved wire stays connected to it", () => {
+    const { c, r1 } = two();
+    const a = [r1[1], { x: r1[1].x + 80, y: r1[1].y }];
+    const tee = { x: r1[1].x + 40, y: r1[1].y };
+    const t = [{ x: tee.x, y: tee.y + 70 }, tee];
+    c.wires.push({ id: "a", points: a }, { id: "t", points: t });
+    const delta = { x: 0, y: -30 };
+    const out = move(c, 0, delta);
+    const wt = out.wires[1].points;
+    expect(wt[0]).toEqual(t[0]);
+    expect(connectedAt(out.wires[0].points, wt.at(-1)!)).toBe(true);
+  });
+
+  it("a wire between two parts starts at the moved pin and still ends on the other part", () => {
+    const { c, r1, r2 } = two();
+    c.wires.push({ id: "a", points: [r1[1], { x: r1[1].x + 100, y: r1[1].y }, { x: r1[1].x + 100, y: r2[0].y }, r2[0]] });
+    const delta = { x: 10, y: 20 };
+    const out = move(c, 0, delta).wires[0].points;
+    expect(out[0]).toEqual(shift(delta)(r1[1]));
+    expect(out.at(-1)).toEqual(r2[0]);
+  });
+});
