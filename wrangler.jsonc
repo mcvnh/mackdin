@@ -38,6 +38,6 @@
   ],
   "vars": {
     // set this to the site's public address (docs/accounts.md)
-    "BETTER_AUTH_URL": "https://circuits.macanh.com"
+    "BETTER_AUTH_URL": "https://mackdin.com"
   }
 }
