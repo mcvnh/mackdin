@@ -197,6 +197,10 @@ export function Canvas() {
       // the pointer is already gone (or synthetic): carry on without capture
     }
     setHoverPart(null);
+    // a field being edited in the panel saves now, before this click changes the selection or a
+    // drag takes its snapshot of the circuit (letting go without moving puts that snapshot back)
+    const active = document.activeElement as HTMLElement | null;
+    if (active?.closest?.("input, textarea, select, [contenteditable=true]")) active.blur();
     const st = useStore.getState();
     const w = toWorldPt(e);
     const touch = e.pointerType === "touch";

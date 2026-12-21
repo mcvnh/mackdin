@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { getDef } from "../parts/library";
 import type { ParamDef } from "../parts/types";
@@ -6,6 +6,7 @@ import { eng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { NOTE_MAX } from "../parts/note";
+import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
 import { overloadOf, partPower, partVoltage } from "../model/power";
@@ -28,17 +29,7 @@ function ReadOnlyLock({ children }: { children: ReactNode }) {
  * before the browser sends blur), so typed text is never lost.
  */
 function CommitTextarea({ value, onCommit, label }: { value: string; onCommit(v: string): void; label: string }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  const latest = useRef({ v, value, onCommit });
-  latest.current = { v, value, onCommit };
-  useEffect(
-    () => () => {
-      const l = latest.current;
-      if (l.v !== l.value) l.onCommit(l.v);
-    },
-    [],
-  );
+  const { v, setV, commit, reset } = useDraft(value, onCommit);
   return (
     <textarea
       className="input note-input"
@@ -48,11 +39,11 @@ function CommitTextarea({ value, onCommit, label }: { value: string; onCommit(v:
       maxLength={NOTE_MAX}
       value={v}
       onChange={(e) => setV(e.target.value)}
-      onBlur={() => v !== value && onCommit(v)}
+      onBlur={commit}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) (e.target as HTMLTextAreaElement).blur();
         if (e.key === "Escape") {
-          setV(value);
+          reset();
           // the new value lands after this event; blur then sees nothing changed
           setTimeout(() => (e.target as HTMLTextAreaElement).blur());
         }
@@ -61,7 +52,7 @@ function CommitTextarea({ value, onCommit, label }: { value: string; onCommit(v:
   );
 }
 
-/** Text field that commits on blur/Enter (one undo step per edit). */
+/** Text field that commits on blur/Enter (one undo step per edit), or when it goes away mid-edit (useDraft). */
 function CommitInput({
   value,
   onCommit,
@@ -77,8 +68,7 @@ function CommitInput({
   invalid?: (v: string) => boolean;
   placeholder?: string;
 }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
+  const { v, setV, commit, reset } = useDraft(value, onCommit);
   const bad = invalid?.(v);
   return (
     <div className={`field${bad ? " bad" : ""}`}>
@@ -88,10 +78,10 @@ function CommitInput({
         placeholder={placeholder}
         value={v}
         onChange={(e) => setV(e.target.value)}
-        onBlur={() => v !== value && onCommit(v)}
+        onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          if (e.key === "Escape") setV(value);
+          if (e.key === "Escape") reset();
         }}
         spellCheck={false}
       />
@@ -110,7 +100,8 @@ export function Inspector() {
 
   if (selParts.length === 1) {
     const part = circuit.parts.find((p) => p.id === selParts[0]);
-    if (part) return <PartInspector partId={part.id} />;
+    // keyed: switching parts mid-edit saves the edit to the part it was typed for (useDraft)
+    if (part) return <PartInspector key={part.id} partId={part.id} />;
   }
   if (selParts.length + selWires.length > 1) {
     const groups = new Set([...selParts, ...selWires].map((id) => groupOf(circuit, id)?.id).filter(Boolean));
@@ -120,7 +111,7 @@ export function Inspector() {
       <ReadOnlyLock>
         <section className="inspector">
           <h2 className="panel-title">{oneGroup ? `Group of ${selParts.length + selWires.length} items` : `${selParts.length + selWires.length} items selected`}</h2>
-          {oneGroup && <GroupNameField groupId={[...groups][0]!} />}
+          {oneGroup && <GroupNameField key={[...groups][0]!} groupId={[...groups][0]!} />}
           <div className="btn-row">
             {oneGroup ? (
               <button className="btn" onClick={st.ungroupSelection}>
@@ -162,7 +153,7 @@ export function Inspector() {
               </>
             )}
           </dl>
-          {net && net !== "0" && <NetNameField wireId={selWires[0]} net={net} />}
+          {net && net !== "0" && <NetNameField key={selWires[0]} wireId={selWires[0]} net={net} />}
           {net && net !== "0" && <PlotNetButton net={net} />}
           <button className="btn danger" onClick={st.deleteSelection}>
             Delete wire
@@ -299,7 +290,7 @@ function PartInspector({ partId }: { partId: string }) {
           ))}
         </select>
       );
-    if (q.kind === "multiline") return <CommitTextarea key={part.id} label={q.label} value={val} onCommit={(v) => st.setParam(part.id, q.key, v.slice(0, NOTE_MAX))} />;
+    if (q.kind === "multiline") return <CommitTextarea label={q.label} value={val} onCommit={(v) => st.setParam(part.id, q.key, v.slice(0, NOTE_MAX))} />;
     if (q.kind === "range")
       return (
         <div className="range-row">
