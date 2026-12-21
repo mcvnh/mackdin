@@ -1,8 +1,44 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "opencircuit", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev", "--port", "5179", "--strictPort"], "port": 5179 },
-    { "name": "opencircuit-accounts", "runtimeExecutable": "pnpm", "runtimeArgs": ["dev:accounts"], "port": 5179 },
-    { "name": "opencircuit-prod", "runtimeExecutable": "pnpm", "runtimeArgs": ["preview", "--port", "5180", "--strictPort"], "port": 5180 }
+    {
+      "name": "opencircuit",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev",
+        "--port",
+        "5179",
+        "--strictPort"
+      ],
+      "port": 5179
+    },
+    {
+      "name": "opencircuit-accounts",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "dev:accounts"
+      ],
+      "port": 5179
+    },
+    {
+      "name": "opencircuit-prod",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "preview",
+        "--port",
+        "5180",
+        "--strictPort"
+      ],
+      "port": 5180
+    },
+    {
+      "name": "opencircuit-api-alt",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "npx wrangler d1 migrations apply DB --local && npx wrangler dev --port 8788 --var BETTER_AUTH_URL:http://localhost:8788"
+      ],
+      "port": 8788
+    }
   ]
 }
