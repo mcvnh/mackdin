@@ -145,8 +145,8 @@ export function AnalysisPanel() {
 
 const FLOW_OPTS: { mode: FlowMode; label: string; title: string }[] = [
   { mode: "off", label: "Off", title: "Don't animate current" },
-  { mode: "electron", label: "Electrons", title: "Dots move the way electrons drift: from − to +, against conventional current" },
   { mode: "conventional", label: "Conventional", title: "Dots move the way conventional current flows: from + to −" },
+  { mode: "electron", label: "Electrons", title: "Dots move the way electrons drift: from − to +, against conventional current" },
 ];
 
 /** Choose how current flow is animated on the wires (live DC values). */

@@ -3272,6 +3272,15 @@ textarea.note-input {
   bottom: auto;
   top: 56px;
 }
+.lp-flow-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--flow-dot);
+  vertical-align: 1px;
+}
 .lp-demo-foot {
   text-align: center;
   font-size: 13px;

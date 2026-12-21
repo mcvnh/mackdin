@@ -81,12 +81,14 @@ export interface LiveOp {
   ok: boolean;
 }
 
-/** Current-flow animation on wires: electrons (−) or conventional current (+). */
+/** Current-flow animation on wires: conventional current (+ to −, the default) or electrons (− to +). */
 export type FlowMode = "off" | "electron" | "conventional";
+export const DEFAULT_FLOW: FlowMode = "conventional";
 const FLOW_KEY = "mackdin:flow";
+/** The saved choice; someone who never chose gets the default (an earlier choice of electrons is kept). */
 const loadFlow = (): FlowMode => {
   const v = typeof localStorage === "undefined" ? null : localStorage.getItem(FLOW_KEY);
-  return v === "off" || v === "conventional" ? v : "electron";
+  return v === "off" || v === "electron" || v === "conventional" ? v : DEFAULT_FLOW;
 };
 
 export type SimStatus = "idle" | "loading" | "running" | "done" | "error";

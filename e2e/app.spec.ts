@@ -228,15 +228,16 @@ test("theme button cycles system, light and dark and remembers the choice", asyn
   await expect(btn).toHaveAccessibleName(/^Dark theme/);
 });
 
-test("current-flow dots animate on wires and reverse between electron and conventional", async ({ page }) => {
+test("current-flow dots animate on wires and reverse between conventional and electron", async ({ page }) => {
   await page.getByRole("button", { name: "Examples" }).click();
   await chooseExample(page, "Lamps and a fuse");
   const picker = page.getByRole("radiogroup", { name: "Current flow animation" });
-  await expect(picker.getByRole("radio", { name: "Electrons" })).toHaveAttribute("aria-checked", "true");
+  // conventional current unless chosen otherwise
+  await expect(picker.getByRole("radio", { name: "Conventional" })).toHaveAttribute("aria-checked", "true");
   const flow = page.locator("canvas.flow-canvas");
   await expect(flow).not.toHaveAttribute("data-flow", "");
   const segs = async () => ((await flow.getAttribute("data-flow")) ?? "").split(";").filter(Boolean).sort();
-  const electron = await segs();
+  const conventional = await segs();
   // current values are written on the wires
   await expect(page.locator(".flow-label").first()).toHaveText(/mA$/);
 
@@ -250,9 +251,9 @@ test("current-flow dots animate on wires and reverse between electron and conven
     });
   await expect.poll(painted).toBeGreaterThan(100);
 
-  await picker.getByRole("radio", { name: "Conventional" }).click();
-  await expect.poll(segs).not.toEqual(electron);
-  const flipped = electron.map((s) => s.split(">").reverse().join(">")).sort();
+  await picker.getByRole("radio", { name: "Electrons" }).click();
+  await expect.poll(segs).not.toEqual(conventional);
+  const flipped = conventional.map((s) => s.split(">").reverse().join(">")).sort();
   expect(await segs()).toEqual(flipped);
 
   await picker.getByRole("radio", { name: "Off" }).click();

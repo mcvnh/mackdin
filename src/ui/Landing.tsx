@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "../editor/Canvas";
 import { CircuitPreview } from "../editor/CircuitPreview";
 import { BottomPanel } from "../results/Results";
-import { useStore } from "../store/store";
+import { DEFAULT_FLOW, useStore } from "../store/store";
 import { initSimulation, runMain } from "../sim/runner";
 import { EXAMPLES, type Example } from "../io/examples";
 import { EXAMPLE_GROUPS, EXAMPLE_INFO } from "../io/exampleInfo";
@@ -32,7 +32,7 @@ const isTran = (ex: Example) => ex.build().analysis.kind === "tran";
 
 const FEATURES: { icon: IconName; title: string; text: string }[] = [
   { icon: "run", title: "A real SPICE engine", text: "ngspice, compiled to WebAssembly, runs on your own machine. The results are the ones a desktop simulator gives, with nothing to install." },
-  { icon: "sparkle", title: "Live as you edit", text: "Voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you change the circuit." },
+  { icon: "sparkle", title: "Live as you edit", text: "Voltages, glowing LEDs and lamps, spinning motors and dots of current flowing from + to − update as you change the circuit. Prefer electron flow? One click." },
   { icon: "sliders", title: "Every analysis you need", text: "Operating point, DC sweep, AC (Bode) and transient runs, sweeps of any part's value, and a netlist editor for anything ngspice can do." },
   { icon: "parts", title: "Real parts", text: "About 70 parts: vendor models of transistors, op-amps and diodes, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own components." },
   { icon: "idea", title: "An AI assistant", text: "Describe a circuit and the assistant builds it, runs it and checks the result. Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
@@ -53,7 +53,8 @@ function bootLanding() {
   if (booted) return;
   booted = true;
   const st = useStore.getState();
-  useStore.setState({ theme: applyTheme(st.themePref), bottomOpen: false, bottomH: 220 });
+  // the demo shows the default current flow, whatever this browser chose in the editor (nothing is saved)
+  useStore.setState({ theme: applyTheme(st.themePref), bottomOpen: false, bottomH: 220, flow: DEFAULT_FLOW });
   onSystemThemeChange(() => {
     if (useStore.getState().themePref === "system") useStore.setState({ theme: applyTheme("system", true) });
   });
@@ -274,7 +275,8 @@ function Demo({ id, onPick }: { id: string; onPick: (id: string) => void }) {
         )}
       </div>
       <p className="lp-demo-foot muted">
-        This is the real editor, read-only. Drag to pan, Ctrl/⌘ + scroll to zoom, click a part to see its values.
+        <span className="lp-flow-key" aria-hidden /> Moving dots show conventional current, from + to −. This is the real editor, read-only: drag to pan, Ctrl/⌘ + scroll to zoom, click
+        a part to see its values.
       </p>
     </div>
   );
