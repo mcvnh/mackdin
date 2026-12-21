@@ -20,7 +20,7 @@ const cleanUrls: Plugin = {
 
 // The site's public address, for the home page's canonical link, link-preview tags, robots.txt and
 // sitemap.xml. Set SITE_URL when building for another address.
-const site = (process.env.SITE_URL ?? "https://circuits.macanh.com").replace(/\/+$/, "");
+const site = (process.env.SITE_URL ?? "https://mackdin.com").replace(/\/+$/, "");
 const SITE_PAGES = ["/", "/privacy", "/terms"];
 const siteFiles: Record<string, { type: string; body: string }> = {
   "robots.txt": {
