@@ -100,7 +100,8 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
   const parts = new Map<string, PartStats>();
   for (const p of c.parts) {
     const pins = nl.nets.pinNets.get(p.id);
-    if (!pins) continue;
+    // parts without pins (notes) have nothing to measure
+    if (!pins?.length) continue;
     const def = getDef(p.type);
     const iv = nl.currents.get(p.id);
     const iArr = iv ? byName.get(iv) : undefined;
