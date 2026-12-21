@@ -3,9 +3,48 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="MackDin: a free circuit simulator in your browser with a real SPICE engine." />
+    <meta name="description" content="Draw a circuit and simulate it in your browser with a real SPICE engine. Flip switches, watch LEDs glow and plot waveforms. Free, open source, no install." />
     <link rel="icon" href="/favicon.svg" />
-    <title>MackDin — circuit simulator in your browser</title>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0f766e" />
+    <title>MackDin — free online circuit simulator in your browser</title>
+    <!-- site-meta: the home page's search and link-preview tags. %SITE_URL% is the site's address (vite.config.ts).
+         Share and circuit pages (worker/sharePage.ts) put their own tags in place of this block. -->
+    <link rel="canonical" href="%SITE_URL%/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MackDin" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:title" content="MackDin — build a circuit, watch it come alive" />
+    <meta property="og:description" content="A free circuit simulator with a real SPICE engine, right in your browser. Flip switches, watch LEDs glow and plot waveforms. No install, no account." />
+    <meta property="og:url" content="%SITE_URL%/" />
+    <meta property="og:image" content="%SITE_URL%/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="MackDin: an LED circuit running live in the browser, its LED glowing, with voltages and currents on every wire" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MackDin — build a circuit, watch it come alive" />
+    <meta name="twitter:description" content="A free circuit simulator with a real SPICE engine, right in your browser. No install, no account." />
+    <meta name="twitter:image" content="%SITE_URL%/og-image.png" />
+    <meta name="twitter:image:alt" content="MackDin: an LED circuit running live in the browser, its LED glowing, with voltages and currents on every wire" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "MackDin",
+        "url": "%SITE_URL%/",
+        "image": "%SITE_URL%/og-image.png",
+        "description": "A free circuit simulator that runs in the browser: a schematic editor with a real SPICE engine (ngspice), live simulation, transient, AC and DC analyses, and an AI assistant.",
+        "applicationCategory": "EducationalApplication",
+        "applicationSubCategory": "Circuit simulator",
+        "operatingSystem": "Any (web browser)",
+        "browserRequirements": "Requires JavaScript and WebAssembly",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
+    <!-- /site-meta -->
     <script>
       // apply the saved theme before first paint to avoid a flash
       try {

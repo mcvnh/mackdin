@@ -37,6 +37,10 @@ describe("share pages: link previews", () => {
     // the app still loads
     expect(out).toContain(`<div id="root"></div>`);
     expect(out.match(/<title>/g)).toHaveLength(1);
+    // the home page's own preview tags are replaced, not repeated
+    for (const tag of ["og:title", "og:image\"", "twitter:card", "rel=\"canonical\""]) expect(out.split(tag), tag).toHaveLength(2);
+    expect(out).not.toContain("og-image.png");
+    expect(out).not.toContain("ld+json");
   });
 
   it("keeps links out of search results unless the owner chose to list them", () => {
@@ -46,6 +50,8 @@ describe("share pages: link previews", () => {
     const gone = sharePage(html, null, "https://oc.test", "open");
     expect(gone).toContain(`content="noindex"`);
     expect(gone).not.toContain("og:title");
+    // a board that isn't shared doesn't preview as the home page either
+    expect(sharePage(html, null, "https://oc.test", "open", "circuit")).not.toMatch(/og:|canonical/);
   });
 
   it("a shared circuit's page points at its own address and picture; one not shared isn't called missing", () => {
