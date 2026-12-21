@@ -14,6 +14,10 @@ type Clip = { parts: PartInstance[]; wires: Wire[] };
 let lastWritten = "";
 let keyCopyAt = -1e9;
 let pendingPaste: ReturnType<typeof setTimeout> | null = null;
+/** When Ctrl V's fallback pasted on its own: a paste event arriving after that is the same keypress. */
+let keyPastedAt = -1e9;
+/** How long Ctrl V waits for the browser's paste event, which can arrive well after the key. */
+const PASTE_WAIT_MS = 300;
 
 const editable = (t: EventTarget | null) => !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
 const hasSelection = () => {
@@ -51,12 +55,13 @@ export function keyClipboard(k: "c" | "x" | "v") {
   if (k === "c") st.copy();
   if (k === "x") st.cut();
   if (k !== "v") return void (keyCopyAt = performance.now());
-  // the paste event (if the browser sends one) comes right after and takes over
+  // the paste event (if the browser sends one) comes after and takes over; only one of them pastes
   if (pendingPaste) clearTimeout(pendingPaste);
   pendingPaste = setTimeout(() => {
     pendingPaste = null;
+    keyPastedAt = performance.now();
     useStore.getState().paste();
-  }, 0);
+  }, PASTE_WAIT_MS);
 }
 
 export function installClipboard() {
@@ -77,6 +82,11 @@ export function installClipboard() {
     if (editable(e.target)) return;
     if (pendingPaste) clearTimeout(pendingPaste);
     pendingPaste = null;
+    // a late event for a Ctrl V that already pasted: don't paste a second copy
+    if (performance.now() - keyPastedAt < 1000) {
+      keyPastedAt = -1e9;
+      return void e.preventDefault();
+    }
     const text = e.clipboardData?.getData("text/plain") ?? "";
     const st = useStore.getState();
     // our own last copy: keep the in-app clipboard so repeated pastes cascade
