@@ -24,8 +24,12 @@ export interface NetlistOptions {
   /** which analysis line(s) to emit */
   analysis: "main" | "op" | "none";
   saveCurrents?: boolean;
-  /** put a 0 V sense source in series with every pin, to measure each pin's current (for the current-flow view) */
-  pinCurrents?: boolean;
+  /**
+   * put a 0 V sense source in series with every pin, to measure each pin's current (for the
+   * current-flow view); a function picks the parts to measure (a transient run measures only the
+   * multi-pin parts whose power it needs)
+   */
+  pinCurrents?: boolean | ((p: PartInstance) => boolean);
 }
 
 const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
@@ -105,7 +109,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,
     };
     let emitNets = pinNets;
-    if (opts.pinCurrents) {
+    if (opts.pinCurrents === true || (typeof opts.pinCurrents === "function" && opts.pinCurrents(inst))) {
       // net --[V 0]--> private pin node --> part; i(V) is the current into the part at that pin
       const vecs: string[] = [];
       emitNets = pinNets.map((net) => {
@@ -165,6 +169,15 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
         `${p.name} has no capacitor on OUT: the real ${p.type === "ldo" ? "AMS1117 needs 10 µF or more" : "LM317 needs about 1 µF"} there to stay stable (the simulation can't show the oscillation).`,
       );
   }
+
+  // mains: a fuse or breaker belongs in the live lead of anything that plugs in
+  const mains = c.parts.filter((p) => p.type === "mains");
+  if (mains.length && !c.parts.some((p) => p.type === "fuse" || p.type === "breaker" || p.type === "rcd"))
+    warnings.push(`${mains[0].name} is mains with no fuse: put a fuse (or a breaker) in the live lead, sized a little above the normal current, so a fault blows it instead of the wiring burning.`);
+  // the operating point runs AC sources at their RMS value as DC, and a transformer passes no DC
+  const opRun = opts.analysis === "op" || (opts.analysis === "main" && c.analysis.kind === "op");
+  if (opRun && c.parts.some((p) => p.type === "transformer") && c.parts.some((p) => p.type === "mains" || p.type === "vsin"))
+    warnings.push("The operating point treats AC sources as DC, and a transformer passes no DC: values after the transformer read about 0. Run a Transient analysis and press Play on schematic to see the real supply.");
 
   let dcSource: string | null = null;
   if (c.analysis.kind === "dc") {

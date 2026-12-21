@@ -9,7 +9,7 @@ import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
 import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
-import { routeWire, partBox } from "./router";
+import { labelAnchors, routeWire, partBox } from "./router";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
@@ -17,6 +17,7 @@ import { usePlayback } from "../sim/playback";
 import { LED_COLORS } from "../parts/models";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { overloads } from "../model/power";
+import { useTranOverloads } from "../sim/useTranStats";
 import { useMeterReadings } from "./meters";
 import type { MeterReading } from "../model/measure";
 
@@ -546,8 +547,14 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       return [{ id: g.id, name: g.name, x: x1 - pad, y: y1 - pad - top, w: x2 - x1 + pad * 2, h: y2 - y1 + pad * 2 + top, selected, active: selected || hover }];
     });
   }, [circuit, selP, selW, hoverPart]);
-  // ratings are judged on steady values, not on one instant of a waveform
-  const over = useMemo(() => (liveOn && !play ? overloads(circuit, liveValues) : new Map()), [liveOn, play, circuit, liveValues]);
+  // ratings are judged on steady values, not on one instant of a waveform: the operating point, and
+  // the transient run's averages once settled (which hold during playback too)
+  const tranOver = useTranOverloads();
+  const over = useMemo(() => {
+    const m = liveOn && !play ? overloads(circuit, liveValues) : new Map();
+    for (const [id, o] of tranOver) m.set(id, o);
+    return m;
+  }, [liveOn, play, circuit, liveValues, tranOver]);
 
   return (
     <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -910,6 +917,8 @@ export const PartView = memo(function PartView({
       return w.y >= b.y2 - 0.5 && w.x > b.x1 + 0.5 && w.x < b.x2 - 0.5;
     });
   const nameY = readingAbove ? b.y1 - 4 - meterHeight(reading!) - 5 : b.y1 - 5;
+  // beside a lead that leaves the top or bottom (an op-amp's supplies), not on top of it
+  const anchors = labelAnchors(part);
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
   let labelEl = null;
@@ -949,11 +958,11 @@ export const PartView = memo(function PartView({
       {showName &&
         (horizontal ? (
           <>
-            <text x={(b.x1 + b.x2) / 2} y={nameY} textAnchor="middle" className="part-name">
+            <text x={readingAbove ? (b.x1 + b.x2) / 2 : anchors.nameX} y={nameY} textAnchor={readingAbove ? "middle" : anchors.nameAnchor} className="part-name">
               {part.name}
             </text>
             {summary && (
-              <text x={(b.x1 + b.x2) / 2} y={b.y2 + 10} textAnchor="middle" className="part-value">
+              <text x={anchors.valueX} y={b.y2 + 10} textAnchor={anchors.valueAnchor} className="part-value">
                 {summary}
               </text>
             )}

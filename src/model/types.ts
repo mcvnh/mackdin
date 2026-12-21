@@ -44,7 +44,11 @@ export interface AnalysisConfig {
   dc: { source: string; start: string; stop: string; step: string };
   extra: string;
   /** rerun the analysis for each of several values of one part parameter */
-  sweep?: { on: boolean; part: string; param: string; values: string };
+  /**
+   * Run once per value of a part parameter; `more` adds further parameters, and every combination
+   * runs (line voltage × load × temperature: a corner sweep).
+   */
+  sweep?: { on: boolean; part: string; param: string; values: string; more?: { part: string; param: string; values: string }[] };
 }
 
 /** Longest circuit notes kept, in characters. */

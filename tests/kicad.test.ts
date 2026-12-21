@@ -179,8 +179,34 @@ describe("footprints and BOM", () => {
     expect(res.table.find((t) => t.ref === "R1")!.footprint).toBe("Resistor_SMD:R_0603_1608Metric");
     expect(b.c.parts.find((x) => x.id === q)).toBeTruthy();
     const bom = bomCsv(kicadNetlist(b.c).table).trim().split("\n");
-    expect(bom[0]).toBe("Reference,Value,Footprint,Quantity,MPN");
-    expect(bom).toContain("R1,10k,R_0603_1608Metric,1,RC0603");
+    expect(bom[0]).toBe("Reference,Value,Footprint,Quantity,Tolerance,Voltage,Power,MPN");
+    expect(bom).toContain("R1,10k,R_0603_1608Metric,1,1%,,0.25 W,RC0603");
     expect(bom.some((l) => l.startsWith("R2,10k,R_Axial"))).toBe(true);
+  });
+
+  it("sizes parts from the simulation, packs dual op-amps and asks for heatsinks", () => {
+    const b = new CircuitBuilder("sized");
+    const r1 = b.add("resistor", 0, 0, { params: { R: "10" } });
+    const reg = b.add("reg78", 100, 0);
+    const c1 = b.add("electrolytic", 200, 0, { params: { C: "2200u", vrated: "35" } });
+    const u1 = b.add("opamp_ic", 0, 200, { params: { model: "TL072" } });
+    const u2 = b.add("opamp_ic", 200, 200, { params: { model: "TL072" } });
+    b.wire([u1, 3], [u2, 3]).wire([u1, 4], [u2, 4]);
+    const stress = new Map([
+      [r1, { pAvg: 0.7 }],
+      [reg, { pAvg: 4.5 }],
+      [c1, { vMax: 20 }],
+    ]);
+    const res = kicadNetlist(b.c, { stress });
+    const row = (ref: string) => res.table.find((t) => t.ref === ref)!;
+    expect(row("R1").footprint).toMatch(/DIN0617/);
+    expect(row("R1").power).toBe("2 W");
+    expect(row("C1").footprint).toMatch(/CP_Radial_D16\.0mm/);
+    expect(res.warnings.some((w) => /U1 dissipates 4\.5.*heatsink of \d+\.\d °C\/W/.test(w) || /dissipates 4\.5/.test(w))).toBe(true);
+    // both TL072s on the same supplies: one package, unit B on pads 5, 6, 7
+    const ops = res.table.filter((t) => t.value === "TL072");
+    expect(ops).toHaveLength(1);
+    expect(res.text).toMatch(/\(pin "7"\) \(pinfunction "out"\)/);
+    expect(res.warnings.some((w) => /share one dual TL072/.test(w))).toBe(true);
   });
 });

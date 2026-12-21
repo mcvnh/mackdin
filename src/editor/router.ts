@@ -47,13 +47,41 @@ export function partBox(part: Circuit["parts"][number]) {
 export function labelBoxes(part: Circuit["parts"][number]): { x1: number; y1: number; x2: number; y2: number }[] {
   if (["ground", "label", "port", "note"].includes(part.type)) return [];
   const b = partBox(part);
-  if (b.x2 - b.x1 >= b.y2 - b.y1)
+  if (b.x2 - b.x1 >= b.y2 - b.y1) {
+    const a = labelAnchors(part);
+    // where the text runs: centred, or to one side of a lead that leaves the top or bottom
+    const span = (x: number, anchor: string, w: number) => (anchor === "end" ? [x - w, x] : anchor === "start" ? [x, x + w] : [b.x1, b.x2]);
+    const [n1, n2] = span(a.nameX, a.nameAnchor, 40);
+    const [v1, v2] = span(a.valueX, a.valueAnchor, 50);
     return [
-      { x1: b.x1, y1: b.y1 - 14, x2: b.x2, y2: b.y1 - 1 },
-      { x1: b.x1, y1: b.y2 + 1, x2: b.x2, y2: b.y2 + 13 },
+      { x1: n1, y1: b.y1 - 14, x2: n2, y2: b.y1 - 1 },
+      { x1: v1, y1: b.y2 + 1, x2: v2, y2: b.y2 + 13 },
     ];
+  }
   const cy = (b.y1 + b.y2) / 2;
   return [{ x1: b.x2 + 1, y1: cy - 12, x2: b.x2 + 45, y2: cy + 11 }];
+}
+
+/**
+ * Where a wide part's name (above) and value (below) are anchored. Centred, unless a lead leaves
+ * that edge near the middle (an op-amp's V+ and V−, a regulator's GND): then the text sits beside
+ * the lead, not on it, so the supply wire doesn't run through "U1".
+ */
+export function labelAnchors(part: Circuit["parts"][number]): { nameX: number; nameAnchor: "middle" | "end" | "start"; valueX: number; valueAnchor: "middle" | "end" | "start" } {
+  const b = partBox(part);
+  const cx = (b.x1 + b.x2) / 2;
+  const leadOn = (y: number) =>
+    getDef(part.type)
+      .pins.map((pin) => toWorld(pin, part))
+      .find((w) => Math.abs(w.y - y) < 0.5 && Math.abs(w.x - cx) < (b.x2 - b.x1) / 3);
+  const top = leadOn(b.y1);
+  const bottom = leadOn(b.y2);
+  return {
+    nameX: top ? top.x - 5 : cx,
+    nameAnchor: top ? "end" : "middle",
+    valueX: bottom ? bottom.x + 5 : cx,
+    valueAnchor: bottom ? "start" : "middle",
+  };
 }
 
 class Heap {

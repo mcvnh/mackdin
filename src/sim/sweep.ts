@@ -70,16 +70,48 @@ export function sweepValues(text: string): string[] {
     .slice(0, MAX_SWEEP);
 }
 
-/** What the circuit's sweep settings point at, or null when the sweep is off or incomplete. */
-export function sweepTarget(c: Circuit): { part: PartInstance; param: ParamDef; values: string[] } | null {
-  const s = c.analysis.sweep;
-  if (!s?.on || c.analysis.kind === "op") return null;
+/** Most runs a sweep of several variables makes (every combination of their values). */
+export const MAX_RUNS = 36;
+
+export interface SweepDim {
+  part: PartInstance;
+  param: ParamDef;
+  values: string[];
+}
+
+function dimOf(c: Circuit, s: { part: string; param: string; values: string }): SweepDim | null {
   const part = c.parts.find((p) => p.id === s.part);
   const param = part && sweepableParams(part).find((q) => q.key === s.param);
   const values = sweepValues(s.values);
   if (!part || !param || values.length < 1) return null;
   return { part, param, values };
 }
+
+/**
+ * What the circuit's sweep settings point at, or null when the sweep is off or incomplete. The
+ * first variable is `part`/`param`/`values`; `dims` holds it and every further complete one.
+ */
+export function sweepTarget(c: Circuit): (SweepDim & { dims: SweepDim[] }) | null {
+  const s = c.analysis.sweep;
+  if (!s?.on || c.analysis.kind === "op") return null;
+  const first = dimOf(c, s);
+  if (!first) return null;
+  const more = (s.more ?? []).map((m) => dimOf(c, m)).filter((d): d is SweepDim => !!d && !(d.part.id === first.part.id && d.param.key === first.param.key));
+  return { ...first, dims: [first, ...more] };
+}
+
+/**
+ * Every combination of the variables' values, first variable slowest, at most MAX_RUNS: each is
+ * the value per variable, in the same order as dims.
+ */
+export function sweepCombos(dims: SweepDim[]): string[][] {
+  let out: string[][] = [[]];
+  for (const d of dims) out = out.flatMap((pre) => d.values.map((v) => [...pre, v]));
+  return out.slice(0, MAX_RUNS);
+}
+
+/** How many runs the sweep settings make (before the MAX_RUNS cap). */
+export const runCount = (dims: SweepDim[]) => dims.reduce((n, d) => n * d.values.length, 1);
 
 /** The circuit with the swept parameter set to one value. */
 export const withValue = (c: Circuit, partId: string, key: string, value: string) =>
@@ -123,5 +155,6 @@ export function mergeRuns(runs: { label: string; r: SimResult }[]): SimResult {
     vectors,
     warnings: [...new Set(runs.flatMap((q) => q.r.warnings))],
     ms: runs.reduce((t, q) => t + q.r.ms, 0),
+    convergence: runs.map((q) => q.r.convergence && `${q.label}: ${q.r.convergence}`).find(Boolean),
   };
 }

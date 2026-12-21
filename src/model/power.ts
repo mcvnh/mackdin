@@ -5,6 +5,7 @@
 import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
+import { transformerModel } from "../parts/library";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
 export function partPower(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined, i: number | undefined): number | undefined {
@@ -78,9 +79,100 @@ export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltag
   if (p.type === "optocoupler") return { kind: "current", max: parseSpice(p.params.ifmax ?? "50m") || 0.05 };
   if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
   if (p.type === "electrolytic") return { kind: "voltage", max: parseSpice(p.params.vrated ?? "25") || 25 };
+  // a transformer: the secondary's rated RMS current, VA / Vs (only when it's given by its rating)
+  if (p.type === "transformer") {
+    const m = transformerModel(p.params);
+    return m.isRated ? { kind: "current", max: m.iSecRated } : null;
+  }
   const pk = packageOf(p);
   if (pk) return { kind: "power", max: pk.max };
   return null;
+}
+
+/**
+ * A voltage a part must keep within: V(pins[0]) − V(pins[1]) at most max (a diode's reverse voltage,
+ * a regulator's input), or at least min (a regulator's headroom above its dropout).
+ */
+export interface Stress {
+  pins: [number, number];
+  max?: number;
+  min?: number;
+  /** what the voltage is, for messages: "reverse voltage" */
+  what: string;
+  /** what to do about it */
+  advice: string;
+}
+
+/** Repetitive peak reverse voltage (VRRM) of the built-in diode models. */
+export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N5819: 40 };
+
+const REG_DROPOUT: Record<string, number> = { reg78: 2, lm317: 1.5 };
+
+/** The voltages a part must stay within. */
+export function stressesOf(p: PartInstance): Stress[] {
+  const model = p.params.model ?? "";
+  const vrrm = VRRM[model];
+  if ((p.type === "diode" || p.type === "schottky") && vrrm)
+    return [{ pins: [1, 0], max: vrrm, what: "reverse voltage", advice: `a ${model.replace(/^D/, "")} is rated for ${vrrm} V: use a higher-voltage diode (a 1N4004 takes 400 V).` }];
+  if (p.type === "bridge" && vrrm)
+    return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
+  if (p.type === "reg78" || p.type === "ldo") {
+    const vinMax = p.type === "ldo" ? 15 : 35;
+    const drop = p.type === "ldo" ? parseSpice(p.params.dropout ?? "1.1") || 1.1 : REG_DROPOUT.reg78;
+    return [
+      { pins: [0, 2], max: vinMax, what: "on its input", advice: `the input is rated for ${vinMax} V at most.` },
+      { pins: [0, 1], min: drop, what: "of headroom from IN to OUT", advice: `it needs ${drop} V to regulate: use a bigger reservoir capacitor or a higher input voltage.` },
+    ];
+  }
+  if (p.type === "lm317")
+    return [
+      { pins: [0, 1], max: 40, what: "from IN to OUT", advice: "the LM317 takes 40 V across it at most." },
+      { pins: [0, 1], min: REG_DROPOUT.lm317, what: "of headroom from IN to OUT", advice: "it needs 1.5 V to regulate: use a bigger reservoir capacitor or a higher input voltage." },
+    ];
+  return [];
+}
+
+/** The first stress a part is outside of, from the highest and lowest value of each stress voltage. */
+export function stressOverload(p: PartInstance, range: { max: number; min: number }[]): Overload | null {
+  const ss = stressesOf(p);
+  for (let k = 0; k < ss.length; k++) {
+    const st = ss[k];
+    const r = range[k];
+    if (!r) continue;
+    if (st.max !== undefined && r.max > st.max)
+      return { actual: eng(r.max, "V"), limit: `${eng(st.max, "V")} rating`, message: `${p.name} has ${eng(r.max, "V", 3)} ${st.what}, over ${eng(st.max, "V")}: ${st.advice}` };
+    if (st.min !== undefined && r.min < st.min && r.max > -1e9)
+      return {
+        actual: eng(r.min, "V"),
+        limit: `${eng(st.min, "V")} minimum`,
+        message: `${p.name} drops out of regulation: only ${eng(r.min, "V", 3)} ${st.what} at its lowest, and ${st.advice}`,
+      };
+  }
+  return null;
+}
+
+/** Each stress voltage of a part at one moment (live operating point). */
+export function stressValues(p: PartInstance, pinNets: string[] | undefined, nodeV: Record<string, number> | undefined): { max: number; min: number }[] {
+  if (!pinNets || !nodeV) return [];
+  const v = (k: number) => (pinNets[k] === "0" ? 0 : nodeV[pinNets[k]?.toLowerCase()]);
+  return stressesOf(p).map((st) => {
+    const a = v(st.pins[0]);
+    const b = v(st.pins[1]);
+    const d = a === undefined || b === undefined ? NaN : a - b;
+    if (!Number.isFinite(d) || (st.min !== undefined && !powered(p, v))) return { max: -Infinity, min: Infinity };
+    return { max: d, min: d };
+  });
+}
+
+/**
+ * A regulator only "drops out" when its input is on: with IN within a volt of its ground (or ADJ)
+ * pin, there's nothing to regulate yet (a supply at t = 0, an unpowered board).
+ */
+export function powered(p: PartInstance, v: (k: number) => number | undefined): boolean {
+  if (p.type !== "reg78" && p.type !== "ldo" && p.type !== "lm317") return true;
+  const vin = v(0);
+  const ref = v(2);
+  return vin !== undefined && ref !== undefined && vin - ref > 1;
 }
 
 /** Voltage from a part's first pin to its second, from live node voltages. */
@@ -116,6 +208,12 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
     return { actual: eng(power, "W"), limit: rated, message: `${p.name} takes ${eng(power, "W")}, over its ${rated}: it would overheat${p.type === "lamp" ? " and burn out" : ""}.` };
   }
   if (i === undefined || !(Math.abs(i) > r.max)) return null;
+  if (p.type === "transformer")
+    return {
+      actual: eng(Math.abs(i), "A"),
+      limit: `${eng(r.max, "A")} rated secondary current`,
+      message: `${p.name}'s secondary carries ${eng(Math.abs(i), "A")} RMS, over the ${eng(r.max, "A")} its ${eng(transformerModel(p.params).va, "VA")} rating allows: it would overheat. Use a bigger transformer, or draw less current.`,
+    };
   return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} maximum`, message: `${p.name} carries ${eng(Math.abs(i), "A")}, over its ${eng(r.max, "A")} maximum: add or increase its series resistor.` };
 }
 
@@ -126,14 +224,23 @@ export function overloads(
 ): Map<string, Overload> {
   const out = new Map<string, Overload>();
   if (!live) return out;
-  const rated = c.parts.filter((p) => ratingOf(p));
+  const rated = c.parts.filter((p) => ratingOf(p) || stressesOf(p).length);
   if (!rated.length) return out;
   const nets = extractNets(c);
   for (const p of rated) {
     const i = live.partI[p.id];
     const pins = nets.pinNets.get(p.id);
     const o = overloadOf(p, dissipation(pins, live.nodeV, i, live.pinI?.[p.id]), i, partVoltage(pins, live.nodeV));
-    if (o) out.set(p.id, o);
+    // a regulator with no input yet isn't "dropping out": only judge headroom once IN is powered
+    const st = stressOverload(p, stressValues(p, pins, live.nodeV));
+    const merged = mergeOverloads(o, st);
+    if (merged) out.set(p.id, merged);
   }
   return out;
+}
+
+/** Two findings on one part, as one. */
+export function mergeOverloads(a: Overload | null, b: Overload | null): Overload | null {
+  if (!a || !b) return a ?? b;
+  return { actual: `${a.actual}, ${b.actual}`, limit: `${a.limit}; ${b.limit}`, message: `${a.message} ${b.message}` };
 }

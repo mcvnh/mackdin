@@ -117,6 +117,8 @@ interface State {
   /** transient playback: the time shown on the schematic (null: not playing back) */
   playT: number | null;
   playing: boolean;
+  /** plot cursors A and B (x values): their span is the window measurements and part stats use */
+  plotCursors: { a?: number; b?: number };
   netlistMode: "schematic" | "custom";
   customNetlist: string;
   traces: Record<string, TraceStyle>;
@@ -354,6 +356,7 @@ export const useStore = create<Store>()((set, get) => ({
   liveOp: null,
   playT: null,
   playing: false,
+  plotCursors: {},
   netlistMode: "schematic",
   customNetlist: "",
   traces: {},
@@ -432,6 +435,7 @@ export const useStore = create<Store>()((set, get) => ({
       liveOp: null,
       playT: null,
       playing: false,
+      plotCursors: {},
       netlistMode: "schematic",
       tool: { kind: "select" },
       doc: opts?.doc ? { ...opts.doc, saved: fingerprint(c) } : null,

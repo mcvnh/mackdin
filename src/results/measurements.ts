@@ -39,12 +39,29 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
     // a band-pass's quality factor: its centre over its bandwidth
     if (pk > 0 && pk < n - 1) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3)]);
   }
-  // roll-off over the last decade (or whatever is there), where the response is falling
-  const j = f.findIndex((v) => v >= f[n - 1] / 10);
-  if (j >= 0 && j < n - 1) {
-    const slope = (db[n - 1] - db[j]) / Math.log10(f[n - 1] / f[j]);
-    if (Math.abs(slope) > 3) out.push(["Slope", `${slope.toFixed(1)} dB/dec`]);
+  // roll-off just past the corner, 2× to 20× fc (or fc/2 to fc/20 for a high-pass): the filter's own
+  // slope, not the far end, where op-amp output impedance or feedthrough can make it rise again
+  const fc = corners.length ? (lo >= hi ? corners[corners.length - 1] : corners[0]) : undefined;
+  const slopeOver = (fa: number, fb: number) => {
+    const a = f.findIndex((v) => v >= fa);
+    let b = f.findIndex((v) => v >= fb);
+    if (b < 0) b = n - 1;
+    return a >= 0 && b > a ? (db[b] - db[a]) / Math.log10(f[b] / f[a]) : undefined;
+  };
+  if (fc !== undefined && corners.length === 1) {
+    const sl = lo >= hi ? slopeOver(2 * fc, 20 * fc) : slopeOver(fc / 20, fc / 2);
+    if (sl !== undefined && Math.abs(sl) > 3) out.push([lo >= hi ? "Roll-off 2–20× fc" : "Roll-off fc/20–fc/2", `${sl.toFixed(1)} dB/dec`]);
+  } else {
+    const j = f.findIndex((v) => v >= f[n - 1] / 10);
+    if (j >= 0 && j < n - 1) {
+      const slope = (db[n - 1] - db[j]) / Math.log10(f[n - 1] / f[j]);
+      if (Math.abs(slope) > 3) out.push(["Slope (last decade)", `${slope.toFixed(1)} dB/dec`]);
+    }
   }
+  // the deepest the response goes, and where: a filter's real stopband floor (feedthrough)
+  let dip = 0;
+  for (let i = 1; i < n; i++) if (db[i] < db[dip]) dip = i;
+  if (fc !== undefined && dip > 0 && dip < n - 1 && db[n - 1] > db[dip] + 6) out.push(["Floor", `${db[dip].toFixed(1)} dB @ ${eng(f[dip], "Hz", 3)}, rises after`]);
   return out;
 }
 

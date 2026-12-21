@@ -1,7 +1,8 @@
-import { getDef } from "../parts/library";
+import { getDef, transformerModel } from "../parts/library";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
 import type { Circuit, PartInstance } from "./types";
+import { eng, parseSpice } from "./units";
 
 /**
  * A KiCad netlist (the S-expression .net format, version "E") for laying the circuit out as a
@@ -25,7 +26,82 @@ export interface KicadResult {
   /** parts left out because they only measure (no warning: nothing is lost) */
   omitted: string[];
   /** every placed part with its footprint, for a check before download */
-  table: { ref: string; value: string; footprint: string; mpn: string }[];
+  table: BomRow[];
+}
+
+export interface BomRow {
+  ref: string;
+  value: string;
+  footprint: string;
+  mpn: string;
+  /** what to buy beyond the value: "1%", "25 V", "1 W" ("" when it doesn't matter) */
+  tolerance?: string;
+  voltage?: string;
+  power?: string;
+}
+
+/**
+ * What the simulation found a part has to take, for picking a big enough package: its average
+ * power and its highest voltage (from the transient run once settled, or the operating point).
+ */
+export interface PartStress {
+  pAvg?: number;
+  vMax?: number;
+}
+
+/** Axial resistors by power, with 2× margin (DIN 0207 is ¼ W, 0309 ½ W, 0411 1 W, 0617 2 W, 0918 3 W). */
+const R_AXIAL: [number, string, string][] = [
+  [0.25, "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "0.25 W"],
+  [0.5, "Resistor_THT:R_Axial_DIN0309_L9.0mm_D3.2mm_P12.70mm_Horizontal", "0.5 W"],
+  [1, "Resistor_THT:R_Axial_DIN0411_L9.9mm_D3.6mm_P12.70mm_Horizontal", "1 W"],
+  [2, "Resistor_THT:R_Axial_DIN0617_L17.0mm_D6.0mm_P20.32mm_Horizontal", "2 W"],
+  [3, "Resistor_THT:R_Axial_DIN0918_L18.0mm_D9.0mm_P22.86mm_Horizontal", "3 W"],
+  [Infinity, "Resistor_THT:R_Axial_Power_L20.0mm_W6.4mm_P25.40mm", "5 W"],
+];
+
+/** The resistor footprint and power rating for a dissipation: twice the power, so it runs cool. */
+export function resistorFor(pAvg: number | undefined): { fp: string; rating: string } {
+  const need = 2 * (pAvg ?? 0);
+  const [, fp, rating] = R_AXIAL.find(([w]) => need <= w)!;
+  return { fp, rating };
+}
+
+/**
+ * A radial electrolytic's can grows with C × V (its stored charge): roughly 5 mm up to 1000 µF·V,
+ * 10 mm around 1000 µF 25 V, 18 mm for 4700 µF 50 V.
+ */
+export function electrolyticFp(c: number, v: number): string {
+  const cv = c * 1e6 * v;
+  const sizes: [number, string][] = [
+    [1000, "D5.0mm_P2.00mm"],
+    [4000, "D6.3mm_P2.50mm"],
+    [12000, "D8.0mm_P3.50mm"],
+    [30000, "D10.0mm_P5.00mm"],
+    [60000, "D12.5mm_P5.00mm"],
+    [150000, "D16.0mm_P7.50mm"],
+    [Infinity, "D18.0mm_P7.50mm"],
+  ];
+  return `Capacitor_THT:CP_Radial_${sizes.find(([m]) => cv <= m)![1]}`;
+}
+
+/** A ceramic's voltage rating to buy: the next standard one above 1.5× what it sees, at least 50 V. */
+export function ceramicVoltage(vMax: number | undefined): number {
+  const need = 1.5 * Math.abs(vMax ?? 0);
+  return [50, 100, 250, 500, 1000, 2000].find((r) => r >= need) ?? 3000;
+}
+
+/**
+ * The heatsink a part needs to keep its junction at 125 °C in 40 °C air, from θ(j-a) = ΔT / P:
+ * without one a TO-220 runs at about 62 °C/W, so above ≈1.4 W it needs help. Returns the heatsink's
+ * θ (°C/W) after the package's own junction-to-case and the pad, or null when none is needed.
+ */
+export function heatsinkFor(pkg: string, p: number): { thetaSa: number } | null {
+  const T: Record<string, { ja: number; jc: number }> = { "TO-220": { ja: 62, jc: 5 }, "TO-92": { ja: 200, jc: 80 }, "SOT-223": { ja: 90, jc: 15 }, "DIP-8": { ja: 100, jc: 40 } };
+  const t = T[pkg];
+  if (!t || !(p > 0)) return null;
+  const budget = (125 - 40) / p;
+  if (budget >= t.ja) return null;
+  return { thetaSa: budget - t.jc - 0.5 };
 }
 
 /** Parameter keys a part carries for the board (not used by the simulation). */
@@ -44,8 +120,12 @@ const SOIC8 = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
 function smdOf(type: string, spec: Spec): Spec | null {
   const fp = spec.fp;
   switch (type) {
-    case "resistor":
-      return { ...spec, fp: "Resistor_SMD:R_0805_2012Metric" };
+    case "resistor": {
+      // chip resistors by power, with the same 2× margin: 0805 ⅛ W, 1206 ¼ W, 2010 ¾ W, 2512 1 W
+      const need = spec.pNeed ?? 0;
+      const chip = ([[0.125, "0805_2012Metric", "0.125 W"], [0.25, "1206_3216Metric", "0.25 W"], [0.75, "2010_5025Metric", "0.75 W"], [1, "2512_6332Metric", "1 W"]] as const).find(([w]) => need <= w);
+      return chip ? { ...spec, fp: `Resistor_SMD:R_${chip[1]}`, power: chip[2] } : null;
+    }
     case "capacitor":
       return { ...spec, fp: "Capacitor_SMD:C_0805_2012Metric" };
     case "electrolytic":
@@ -93,9 +173,9 @@ export const W_CUSTOM_FP = "Footprint chosen by hand: check its pad numbers matc
  * The footprint a part gets on the board: its own choice (the Inspector's PCB footprint), else the
  * board-wide THT/SMD default. Null for parts that aren't placed (meters, ideal blocks).
  */
-export function footprintOf(inst: PartInstance, mount: Mount = "tht"): Spec | null {
+export function footprintOf(inst: PartInstance, mount: Mount = "tht", st?: PartStress): Spec | null {
   const def = getDef(inst.type);
-  const rule = ruleFor(inst, def.pins.length);
+  const rule = ruleFor(inst, def.pins.length, st);
   if (typeof rule === "string") return null;
   return resolveSpec(inst, rule, mount);
 }
@@ -114,6 +194,12 @@ function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
 }
 
 interface Spec {
+  /** the power a resistor must be rated for (twice what it dissipates) */
+  pNeed?: number;
+  /** BOM columns: what to buy beyond the value */
+  tolerance?: string;
+  voltage?: string;
+  power?: string;
   fp: string;
   /** KiCad library symbol, for the libsource field */
   sym: string;
@@ -140,6 +226,7 @@ export const W_PINOUT = "Check the pinout against your part's datasheet (it diff
 export const W_GENERIC = "Generic simulation model: choose a real part and check its pinout";
 export const W_PICK = "No standard footprint: placed as a pin header, swap in the real footprint in KiCad";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
+export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
 
 const header = (n: number, value: string, warn?: string): Spec => ({ fp: HDR(n), sym: `Connector_Generic:Conn_01x${String(n).padStart(2, "0")}`, value, warn });
@@ -150,16 +237,20 @@ const strip = (model: string, prefix: string) => (model.toUpperCase().startsWith
 type Rule = Spec | "omit" | "short" | "ideal";
 
 /** How each built-in part goes onto a board. */
-function ruleFor(inst: PartInstance, pinCount: number): Rule {
+function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
   const p = inst.params;
   switch (inst.type) {
     // ---- on the board ----
-    case "resistor":
-      return { fp: "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", sym: "Device:R", value: p.R };
+    case "resistor": {
+      const r = resistorFor(st?.pAvg);
+      return { fp: r.fp, sym: "Device:R", value: p.R, power: r.rating, tolerance: "1%", pNeed: 2 * (st?.pAvg ?? 0) };
+    }
     case "capacitor":
-      return { fp: "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", sym: "Device:C", value: p.C };
-    case "electrolytic":
-      return { fp: "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm", sym: "Device:C_Polarized", value: `${p.C}${p.vrated ? ` ${p.vrated}V` : ""}` };
+      return { fp: "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", sym: "Device:C", value: p.C, voltage: `${ceramicVoltage(st?.vMax)} V` };
+    case "electrolytic": {
+      const vr = parseSpice(p.vrated ?? "25") || 25;
+      return { fp: electrolyticFp(parseSpice(p.C ?? "") || 0, vr), sym: "Device:C_Polarized", value: `${p.C}${p.vrated ? ` ${p.vrated}V` : ""}`, voltage: `${vr} V`, tolerance: "20%" };
+    }
     case "inductor":
       return { fp: "Inductor_THT:L_Axial_L5.3mm_D2.2mm_P10.16mm_Horizontal_Vishay_IM-1", sym: "Device:L", value: p.L };
     case "potentiometer":
@@ -252,8 +343,11 @@ function ruleFor(inst: PartInstance, pinCount: number): Rule {
     case "relay":
     case "relay_spst":
       return header(pinCount, "Relay", W_PICK);
-    case "bridge":
-      return header(pinCount, "Bridge rectifier", W_PICK);
+    case "bridge": {
+      // pins ~1, ~2, +, −; symbol D_Bridge_+AA- has pads 1 +, 2 ~, 3 ~, 4 −. A DB107 (DIP-4) takes 1 A, a KBL 4 A
+      const big = (st?.pAvg ?? 0) > 1;
+      return { fp: big ? "Diode_THT:Diode_Bridge_Vishay_KBL" : "Diode_THT:Diode_Bridge_DIP-4_W7.62mm_P5.08mm", sym: "Device:D_Bridge_+AA-", pads: ["2", "3", "1", "4"], value: big ? "KBL04" : "DB104", warn: W_PINOUT };
+    }
     case "rgbled":
       return header(pinCount, "RGB LED", W_PICK);
     case "seg7":
@@ -290,7 +384,11 @@ function ruleFor(inst: PartInstance, pinCount: number): Rule {
     case "rotary":
       return header(pinCount, "Switch");
     case "transformer":
-      return header(pinCount, "Transformer");
+      // no footprint fits every transformer: a header, with its rating as the value to buy by
+    {
+      const m = transformerModel(p);
+      return header(pinCount, m.isRated ? `Transformer ${eng(m.vp, "V")}:${eng(m.vs, "V")} ${eng(m.va, "VA")}` : `Transformer 1:${eng(m.n, "", 3)}`, W_TRANSFORMER);
+    }
     case "mains":
       return terminal(pinCount, "Mains");
     case "appliance":
@@ -353,6 +451,8 @@ interface Comp {
   type: string;
   id: string;
   pins: { pad: string; name: string; key: string }[];
+  /** the schematic parts packed into this one (U1, U2 as units A and B of one dual op-amp) */
+  units?: string[];
 }
 
 const q = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -379,7 +479,7 @@ const cleanRef = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_") || "X";
 /** Replace {param} in a component's inside with the instance's value (plain substitution, for labels). */
 const subst = (v: string, params: Record<string, string>) => v.replace(/\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}/g, (m, k) => params[k] ?? m);
 
-export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = {}): KicadResult {
+export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; stress?: Map<string, PartStress> } = {}): KicadResult {
   const mount = opts.mount ?? "tht";
   const dsu = new DSU();
   const comps: Comp[] = [];
@@ -426,7 +526,9 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = 
         continue;
       }
 
-      const rule0 = ruleFor(inst, def.pins.length);
+      // the simulation's stresses are known for top-level parts only
+      const st = scope === "" ? opts.stress?.get(inst.id) : undefined;
+      const rule0 = ruleFor(inst, def.pins.length, st);
       const rule = typeof rule0 === "string" ? rule0 : resolveSpec(inst, rule0, mount);
       if (rule === "omit") {
         if (!["ground", "label", "port", "note"].includes(inst.type)) omitted.push(label);
@@ -454,9 +556,39 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = 
         pins: def.pins.map((pin, i) => ({ pad: pads[i], name: pin.name, key: keys[i] })),
       });
       if (rule.warn) addWarn(rule.warn, ref);
+      const pkg = /TO-220/.test(rule.fp) ? "TO-220" : /TO-92/.test(rule.fp) ? "TO-92" : /SOT-223/.test(rule.fp) ? "SOT-223" : /DIP-8/.test(rule.fp) ? "DIP-8" : "";
+      const hs = st?.pAvg !== undefined ? heatsinkFor(pkg, st.pAvg) : null;
+      if (hs)
+        warn.set(
+          hs.thetaSa > 0
+            ? `${ref} dissipates ${eng(st!.pAvg!, "W", 3)} in its ${pkg}: fit a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better (junction 125 °C in 40 °C air)`
+            : `${ref} dissipates ${eng(st!.pAvg!, "W", 3)}, more than a ${pkg} can shed even on a big heatsink: spread the heat (a pre-regulator, a resistor in series) or use a switching design`,
+          [ref],
+        );
     }
   };
   walk(c, "", "", {}, 0);
+
+  // dual op-amps (LM358, TL072, …): two of the same model share one 8-pin package as units A and B
+  const B_PADS = ["6", "5", "7", "8", "4"];
+  const byModel = new Map<string, Comp[]>();
+  for (const comp of comps)
+    if (comp.type === "opamp_ic" && comp.spec.sym === "Amplifier_Operational:LM358" && comp.spec.fp === DIP8) byModel.set(comp.value, [...(byModel.get(comp.value) ?? []), comp]);
+  // two units can share a package only if they run from the same supply nets
+  const supplies = (cp: Comp) => [3, 4].map((k) => (cp.pins[k]?.key ? dsu.find(cp.pins[k].key) : "?")).join("|");
+  for (const group of byModel.values()) {
+    const left = [...group];
+    while (left.length > 1) {
+      const a = left.shift()!;
+      const j = left.findIndex((b) => supplies(b) === supplies(a));
+      if (j < 0) continue;
+      const [b] = left.splice(j, 1);
+      // unit B's −, +, out on pads 6, 5, 7; V+ (8) and V− (4) are already the same nets as unit A's
+      a.pins.push(...b.pins.map((pin, i) => ({ ...pin, pad: B_PADS[i] })).filter((pin) => pin.pad !== "8" && pin.pad !== "4"));
+      a.units = [a.ref, b.ref];
+      comps.splice(comps.indexOf(b), 1);
+    }
+  }
 
   // name each net: ground, else a name from the top level (a label before an automatic N001), else a scoped one
   const members = new Map<string, string[]>();
@@ -522,9 +654,19 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = 
   L.push(`  )`);
   L.push(`)`);
 
+  for (const comp of comps)
+    if (comp.units) warn.set(`${comp.units[0]} and ${comp.units[1]} share one dual ${comp.value} as units A and B, placed as ${comp.ref}`, [comp.ref]);
   const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
   if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
-  const table = comps.map((comp) => ({ ref: comp.ref, value: comp.value, footprint: comp.spec.fp, mpn: comp.mpn ?? "" }));
+  const table: BomRow[] = comps.map((comp) => ({
+    ref: comp.ref,
+    value: comp.value,
+    footprint: comp.spec.fp,
+    mpn: comp.mpn ?? "",
+    tolerance: comp.spec.tolerance ?? "",
+    voltage: comp.spec.voltage ?? "",
+    power: comp.spec.power ?? "",
+  }));
   return { text: L.join("\n") + "\n", parts: comps.length, nets: netNames.length, warnings, omitted, table };
 }
 
@@ -532,16 +674,21 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = 
  * A bill of materials, one line per distinct part (same value, footprint and MPN), with its
  * references and quantity: what goes to the assembler with the Gerbers.
  */
-export function bomCsv(table: KicadResult["table"]): string {
-  const groups = new Map<string, { refs: string[]; value: string; footprint: string; mpn: string }>();
+export function bomCsv(table: BomRow[]): string {
+  const groups = new Map<string, { refs: string[]; row: BomRow }>();
   for (const r of table) {
-    const k = `${r.value}\u0000${r.footprint}\u0000${r.mpn}`;
-    const g = groups.get(k) ?? { refs: [], value: r.value, footprint: r.footprint, mpn: r.mpn };
+    const k = [r.value, r.footprint, r.mpn, r.tolerance ?? "", r.voltage ?? "", r.power ?? ""].join("\u0000");
+    const g = groups.get(k) ?? { refs: [], row: r };
     g.refs.push(r.ref);
     groups.set(k, g);
   }
   const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const byRef = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const rows = [...groups.values()].sort((a, b) => byRef(a.refs.sort(byRef)[0], b.refs.sort(byRef)[0]));
-  return ["Reference,Value,Footprint,Quantity,MPN", ...rows.map((g) => [g.refs.join(" "), g.value, g.footprint.split(":").pop()!, String(g.refs.length), g.mpn].map(esc).join(","))].join("\n") + "\n";
+  return (
+    [
+      "Reference,Value,Footprint,Quantity,Tolerance,Voltage,Power,MPN",
+      ...rows.map((g) => [g.refs.join(" "), g.row.value, g.row.footprint.split(":").pop()!, String(g.refs.length), g.row.tolerance ?? "", g.row.voltage ?? "", g.row.power ?? "", g.row.mpn].map(esc).join(",")),
+    ].join("\n") + "\n"
+  );
 }

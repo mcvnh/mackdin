@@ -4,7 +4,7 @@ import { runMain, lastRunWasSlow } from "../sim/runner";
 import { SWEEPABLE } from "../model/netlist";
 import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
 import { parseSpice } from "../model/units";
-import { MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues } from "../sim/sweep";
+import { MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues } from "../sim/sweep";
 import type { PartInstance } from "../model/types";
 import { getDef } from "../parts/library";
 import { useDraft } from "./useDraft";
@@ -297,11 +297,98 @@ function SweepSection() {
           </label>
           <SweepValues value={sw?.values ?? suggestValues(part, param.key)} unit={param.unit} onCommit={(v) => set({ values: v })} />
           <p className="muted small">
-            {values.length ? `${values.length} run${values.length > 1 ? "s" : ""}: ${values.map((v) => `${part.name}=${v}`).join(", ")}.` : "Type values separated by spaces."} Up to {MAX_SWEEP}. Also: <code>log 1k..100k 5</code>, <code>lin 1..5 5</code>, <code>10k ±5%</code>, <code>10k ±5% mc 8</code> (random within tolerance).
+            {values.length ? `${values.length} value${values.length > 1 ? "s" : ""}: ${values.map((v) => `${part.name}=${v}`).join(", ")}.` : "Type values separated by spaces."} Up to {MAX_SWEEP}. Also: <code>log 1k..100k 5</code>, <code>lin 1..5 5</code>, <code>10k ±5%</code>, <code>10k ±5% mc 8</code> (random within tolerance).
           </p>
+          {(sw?.more ?? []).map((m, k) => (
+            <MoreDim
+              key={k}
+              dim={m}
+              candidates={candidates}
+              onChange={(patch) => set({ more: (sw?.more ?? []).map((x, j) => (j === k ? { ...x, ...patch } : x)) })}
+              onRemove={() => set({ more: (sw?.more ?? []).filter((_, j) => j !== k) })}
+            />
+          ))}
+          {(sw?.more?.length ?? 0) < 2 && (
+            <button
+              className="link span2"
+              onClick={() => {
+                // the next part along, so a corner sweep starts on two different things (line voltage × load)
+                const p = candidates.find((x) => x.id !== part.id && !(sw?.more ?? []).some((m) => m.part === x.id)) ?? part;
+                const k = sweepableParams(p)[0].key;
+                set({ on: true, part: part.id, param: param.key, more: [...(sw?.more ?? []), { part: p.id, param: k, values: suggestValues(p, k) }] });
+              }}
+            >
+              + Add a variable (every combination runs: a corner sweep)
+            </button>
+          )}
+          {sw?.on && sweepCount(sw) > 1 && (sw.more?.length ?? 0) > 0 && (
+            <p className={`muted small span2${sweepCount(sw) > MAX_RUNS ? " warn" : ""}`}>
+              {sweepCount(sw)} runs in all{sweepCount(sw) > MAX_RUNS ? `: only the first ${MAX_RUNS} run, so use fewer values` : ""}. The Plot tab's corner table shows each signal's worst case and the run it came from.
+            </p>
+          )}
         </div>
       )}
     </details>
+  );
+}
+
+/** Runs a sweep makes: the product of each variable's number of values. */
+function sweepCount(sw: NonNullable<AnalysisConfig["sweep"]>): number {
+  return [sw, ...(sw.more ?? [])].reduce((n, d) => n * Math.max(1, sweepValues(d.values).length), 1);
+}
+
+/** A further sweep variable: part, parameter and values, with a remove button. */
+function MoreDim({
+  dim,
+  candidates,
+  onChange,
+  onRemove,
+}: {
+  dim: { part: string; param: string; values: string };
+  candidates: PartInstance[];
+  onChange(patch: Partial<{ part: string; param: string; values: string }>): void;
+  onRemove(): void;
+}) {
+  const part = candidates.find((p) => p.id === dim.part) ?? candidates[0];
+  const params = part ? sweepableParams(part) : [];
+  const param = params.find((q) => q.key === dim.param) ?? params[0];
+  if (!part || !param) return null;
+  return (
+    <div className="sweep-more span2">
+      <label className="afield">
+        <span>And part</span>
+        <select
+          className="input"
+          aria-label="Another part to sweep"
+          value={part.id}
+          onChange={(e) => {
+            const p = candidates.find((x) => x.id === e.target.value)!;
+            const k = sweepableParams(p)[0].key;
+            onChange({ part: p.id, param: k, values: suggestValues(p, k) });
+          }}
+        >
+          {candidates.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="afield">
+        <span>Value</span>
+        <select className="input" aria-label="Its value to sweep" value={param.key} onChange={(e) => onChange({ param: e.target.value, values: suggestValues(part, e.target.value) })}>
+          {params.map((q) => (
+            <option key={q.key} value={q.key}>
+              {q.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <SweepValues value={dim.values} unit={param.unit} onCommit={(v) => onChange({ values: v })} />
+      <button className="link" onClick={onRemove} aria-label={`Stop sweeping ${part.name}`}>
+        Remove
+      </button>
+    </div>
   );
 }
 

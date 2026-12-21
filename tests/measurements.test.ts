@@ -7,7 +7,8 @@ describe("plot measurements", () => {
     const db = f.map((x) => -10 * Math.log10(1 + (x / 1000) ** 2));
     const m = Object.fromEntries(acMeasures(f, db));
     expect(m["−3 dB corner"]).toMatch(/^99[0-9.]* Hz|^1\.00 kHz|^1 kHz/);
-    expect(m.Slope).toMatch(/^-19\.|^-20\./);
+    // measured 2–20× past the corner, where a first-order filter is already close to its −20 dB/dec
+    expect(m["Roll-off 2–20× fc"]).toMatch(/^-1[89]\.|^-20\./);
   });
   it("measures a 1 kHz, 25 % square wave", () => {
     const t = Array.from({ length: 4001 }, (_, i) => i * 1e-6); // 4 ms

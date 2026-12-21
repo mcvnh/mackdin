@@ -12,9 +12,13 @@ const isMotorSpeed = (name: string) => /^v\(r[^()]*_w\)$/i.test(name);
 const isPower = (name: string) => /^v\(v[^()]*_pw\)$/i.test(name);
 
 export const unitOf = (v: Vector) =>
-  v.type === "current" ? "A" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
+  v.type === "current" ? "A" : v.type === "power" ? "W" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
 
-export const magDb = (v: Vector) => v.re.map((re, i) => 20 * Math.log10(Math.hypot(re, v.im?.[i] ?? 0) || 1e-300));
+/** Floor for magnitudes in dB: a net with no AC on it (a supply rail) would otherwise be −∞ dB and wreck the axis. */
+export const DB_FLOOR = -200;
+export const magDb = (v: Vector) => v.re.map((re, i) => Math.max(DB_FLOOR, 20 * Math.log10(Math.hypot(re, v.im?.[i] ?? 0) || 1e-300)));
+/** A frequency-response vector that is (almost) zero everywhere: a DC rail, ground through a source. */
+export const isAcZero = (v: Vector) => v.re.every((re, i) => Math.hypot(re, v.im?.[i] ?? 0) < 1e-9);
 
 export function phaseDeg(v: Vector): number[] {
   // unwrap to avoid ±180° jumps

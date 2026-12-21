@@ -291,6 +291,23 @@ a.tbtn {
 .header .tbtn.labeled {
   padding: 5px 7px;
 }
+/* with room to spare, the file buttons (New, Open, Save, Examples, PCB) show their names: their
+   icons look alike, and a hover tooltip is a slow way to find "PCB" */
+@media (min-width: 1280px) {
+  .header .tbtn.labeled .tlabel {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    margin-left: 4px;
+    font-size: 12px;
+  }
+  .header .tbtn.labeled {
+    display: inline-flex;
+    align-items: center;
+  }
+}
 .header [data-tip] {
   position: relative;
 }
@@ -822,6 +839,16 @@ a.tbtn {
   padding: 8px 10px;
   border-radius: 6px;
 }
+/* a heading row spanning both columns: which moment or window the values are for */
+.kv dt.kv-head {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.kv dt.kv-head + dd {
+  display: none;
+}
 .analysis-head {
   display: flex;
   justify-content: space-between;
@@ -967,6 +994,13 @@ a.tbtn {
 .pill-error {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger);
+}
+/* finished, but the results need a second look (convergence fallback, stopped early) */
+.pill-warn {
+  background: color-mix(in srgb, #e0a100 18%, transparent);
+  color: #e0a100;
+  border: 0;
+  cursor: pointer;
 }
 .notes-view {
   flex: 1;
@@ -3657,4 +3691,64 @@ textarea.note-input {
 }
 .view-badge .link {
   font-size: 11px;
+}
+
+/* expression traces: a computed signal, typed under the signal list */
+.expr-box {
+  margin: 4px 0 6px;
+}
+.expr-box .input.invalid {
+  border-color: #e5484d;
+}
+.expr-err {
+  color: #e5484d;
+  font-size: 11px;
+  margin: 2px 0 0;
+}
+
+/* a further sweep variable: part, value, values, remove */
+.sweep-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border, #333);
+}
+.sweep-more > .link {
+  justify-self: start;
+}
+.muted.warn {
+  color: #e0a100;
+}
+
+/* a sweep's worst case per signal, with the run it came from */
+.corner-wrap {
+  overflow-x: auto;
+  padding: 4px 8px;
+}
+.corner-table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.corner-table th,
+.corner-table td {
+  text-align: left;
+  padding: 2px 10px 2px 0;
+  white-space: nowrap;
+}
+.corner-table th {
+  font-weight: 500;
+  opacity: 0.7;
+}
+
+/* multi-select: a value set for every selected part */
+.shared-params {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 10px;
+}
+
+/* a readout outside what the part needs (a regulator dropping out) */
+.kv dd.bad {
+  color: #e5484d;
 }

@@ -15,6 +15,25 @@ const SRC_LEADS = "M0 -30V-14 M0 14V30";
 const PLUS = "M-4 -7H4 M0 -11V-3";
 const MINUS = "M-4 8H4";
 
+/**
+ * Smooth versions of max(0,u) and min(a,b) for behavioural sources. Hard corners (max, min, ?:) give
+ * Newton a slope that jumps, and the operating point then needs gmin/source stepping or fails; these
+ * are exact a few eps away from the corner and rounded within it.
+ */
+export const softRamp = (u: string, eps: number) => `(0.5*((${u})+sqrt((${u})*(${u})+${eps * eps})))`;
+export const softMin = (a: string, b: string, eps: number) => `(0.5*((${a})+(${b})-sqrt(((${a})-(${b}))*((${a})-(${b}))+${eps * eps})))`;
+/** min(hi, max(0, u)), smooth */
+const softClamp0 = (u: string, hi: number, eps: number) => `(${hi}-${softRamp(`${hi}-${softRamp(u, eps)}`, eps)})`;
+
+/**
+ * A linear regulator's pass element: current from IN to OUT that holds OUT at vset above REF while
+ * IN is more than drop above OUT, up to ilim. Smooth, so a rectifier feeding it converges.
+ */
+const regPass = (vin: string, vout: string, ref: string, vset: number, drop: number, ilim: number) =>
+  `I=${softClamp0(`50*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`, ilim, 1e-3)}`;
+/** a regulator's own supply current: iq once IN is a few volts above GND, smooth */
+const regQ = (vin: string, g: string, iq: number, vfull: number) => `I=${iq}*${softClamp0(`(V(${vin})-V(${g}))/${vfull}`, 1, 0.01)}`;
+
 const p = (key: string, label: string, def: string, unit?: string, extra: Partial<ParamDef> = {}): ParamDef => ({
   key,
   label,
@@ -125,13 +144,40 @@ const potentiometer: PartDef = {
   },
 };
 
+/**
+ * A transformer as it's bought: primary and secondary RMS voltage and a VA rating. From those, a
+ * small mains transformer's magnetising inductance (magnetising current about 15 % of the rated
+ * primary current at 50 Hz) and winding resistance (about 10 % voltage drop at full load, half in
+ * each winding). Lp and the turns ratio n can still be set directly, and win when they are.
+ */
+export function transformerModel(params: Record<string, string>) {
+  const vp = parseSpice(params.Vp ?? "") || 230;
+  const vs = parseSpice(params.Vs ?? "") || 12;
+  const va = parseSpice(params.VA ?? "") || 10;
+  const nSet = parseSpice(params.n ?? "");
+  const n = Number.isFinite(nSet) && nSet > 0 ? nSet : vs / vp;
+  const ip = va / vp;
+  const lpSet = parseSpice(params.Lp ?? "");
+  const lp = Number.isFinite(lpSet) && lpSet > 0 ? lpSet : vp / (2 * Math.PI * 50 * 0.15 * ip);
+  const isRated = !(Number.isFinite(nSet) && nSet > 0);
+  const rpSet = parseSpice(params.Rw ?? "");
+  // winding resistance also keeps a source wired straight across the primary from being a DC short;
+  // a transformer given by turns ratio gets copper for a Q of about 100 at 50 Hz (10 H → 3 Ω, an
+  // ignition coil's 5 mH → 16 mΩ). Near-zero windings make a rectifier's diode switching stiff
+  // enough for the transient to stall ("timestep too small")
+  const rp = Number.isFinite(rpSet) && rpSet >= 0 ? Math.max(rpSet, 1e-3) : isRated ? Math.max(1e-3, (0.05 * vp * vp) / va) : Math.max(1e-3, (2 * Math.PI * 50 * lp) / 100);
+  const rs = Math.max(1e-3, rp * n * n);
+  return { vp, vs: vp * n, va, n, lp, rp, rs, isRated, iSecRated: va / (vp * n) };
+}
+
 const transformer: PartDef = {
   type: "transformer",
   title: "Transformer",
   category: "Passive",
   prefix: "L",
-  keywords: ["coupled inductor", "xfmr", "mutual"],
-  description: "Two magnetically coupled inductors. Secondary inductance is Lp × n², where n is the turns ratio Ns/Np. Dots mark the in-phase ends.",
+  keywords: ["coupled inductor", "xfmr", "mutual", "mains transformer", "step-down"],
+  description:
+    "A transformer specified the way it's bought: primary and secondary RMS voltage and a VA rating (230 V → 12 V, 10 VA by default). Its magnetising inductance and winding resistance follow from those, so the secondary sags under load like a real one. Set the turns ratio Ns/Np or the primary inductance only to override them. Dots mark the in-phase ends.",
   pins: [
     { name: "P1", x: -30, y: -20 },
     { name: "P2", x: -30, y: 20 },
@@ -150,18 +196,32 @@ const transformer: PartDef = {
       { cx: 18, cy: -14, r: 1.8, fill: true },
     ],
   },
-  params: [p("Lp", "Primary inductance", "10m", "H"), p("n", "Turns ratio Ns/Np", "1"), p("k", "Coupling", "0.999")],
-  summary: (v) => `1:${v.n}`,
+  params: [
+    p("Vp", "Primary voltage (RMS)", "230", "V"),
+    p("Vs", "Secondary voltage (RMS)", "12", "V"),
+    p("VA", "Rating", "10", "VA", { help: "warns when the secondary current is over it" }),
+    p("n", "Turns ratio Ns/Np", "", "", { help: "empty: Vs/Vp. Accepts 12/230" }),
+    p("Lp", "Primary inductance", "", "H", { help: "empty: from the rating" }),
+    p("Rw", "Primary winding resistance", "", "Ω", { help: "empty: about 10 % drop at full load" }),
+    p("k", "Coupling", "0.999"),
+  ],
+  summary: (v) => {
+    const m = transformerModel(v);
+    return m.isRated ? `${eng(m.vp, "V", 3)}:${eng(m.vs, "V", 3)} ${eng(m.va, "VA", 2)}` : `1:${v.n}`;
+  },
   spice: (i, n, c) => {
-    const lp = parseSpice(i.params.Lp) || 10e-3;
-    const ratio = parseSpice(i.params.n) || 1;
+    const m = transformerModel(i.params);
     const b = c.name("L");
     return [
-      `${b}_p ${n[0]} ${n[1]} ${lp}`,
-      `${b}_s ${n[2]} ${n[3]} ${lp * ratio * ratio}`,
+      `${b}_p ${n[0]} ${b}_pm ${m.lp}`,
+      `R${b}_p ${b}_pm ${n[1]} ${m.rp}`,
+      `${b}_s ${n[2]} ${b}_sm ${m.lp * m.n * m.n}`,
+      `R${b}_s ${b}_sm ${n[3]} ${m.rs}`,
       `K${b} ${b}_p ${b}_s ${sv(i.params.k)}`,
     ];
   },
+  // the secondary's current: checked against the VA rating
+  current: (s) => ({ vector: `i(${s.toLowerCase()}_s)` }),
 };
 
 const lamp: PartDef = {
@@ -2094,7 +2154,7 @@ const optocoupler: PartDef = {
       `D${x} ${x}_a ${k} OC_OPTO_LED`,
       // the LED's light gives the phototransistor a base current of CTR × If / β
       `Q${x} ${col} ${x}_b ${e} OC_OPTO_Q`,
-      `B${x}_ph ${e} ${x}_b I=max(0,${ctr / 200}*I(V${x}_s))`,
+      `B${x}_ph ${e} ${x}_b I=${softRamp(`${ctr / 200}*I(V${x}_s)`, 1e-9)}`,
     ];
   },
   current: (s) => ({ vector: `i(v${s.toLowerCase()}_s)` }),
@@ -2363,8 +2423,8 @@ Rd q qd 1k
 Cd qd 0 10p
 * output stage: sources from VCC, sinks into GND, ~10 ohm (so supply current really flows through VCC)
 Bt t 0 V=V(gx)+V(qd)*max(V(vcc)-V(gx)-1.7,0)
-Bsrc vcc out I=max(0,V(t)-V(out))/10
-Bsnk out gx I=max(0,V(out)-V(t))/10
+Bsrc vcc out I=${softRamp("V(t)-V(out)", 1e-3)}/10
+Bsnk out gx I=${softRamp("V(out)-V(t)", 1e-3)}/10
 Bdis dis gx I=(1-V(qd))*(V(dis)-V(gx))/10
 Rdl dis gx 1G
 Rq vcc gx 3k
@@ -2463,8 +2523,8 @@ const reg78: PartDef = {
     const b = c.name("B");
     const [vin, vout, g] = n;
     return [
-      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(${vset}-(V(${vout})-V(${g})),V(${vin})-V(${vout})-2)))`,
-      `${b}_q ${vin} ${g} I=0.005*min(1,max(0,V(${vin})-V(${g}))/3)`,
+      `${b}_p ${vin} ${vout} ${regPass(vin, vout, g, vset, 2, ilim)}`,
+      `${b}_q ${vin} ${g} ${regQ(vin, g, 0.005, 3)}`,
       `R${b}_l ${vout} ${g} 1Meg`,
     ];
   },
@@ -2502,8 +2562,8 @@ const ldo: PartDef = {
     const b = c.name("B");
     const [vin, vout, g] = n;
     return [
-      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(${vset}-(V(${vout})-V(${g})),V(${vin})-V(${vout})-${drop})))`,
-      `${b}_q ${vin} ${g} I=0.005*min(1,max(0,V(${vin})-V(${g}))/2)`,
+      `${b}_p ${vin} ${vout} ${regPass(vin, vout, g, vset, drop, ilim)}`,
+      `${b}_q ${vin} ${g} ${regQ(vin, g, 0.005, 2)}`,
       `R${b}_l ${vout} ${g} 1Meg`,
     ];
   },
@@ -2563,7 +2623,7 @@ const lm317: PartDef = {
     const b = c.name("B");
     const [vin, vout, adj] = n;
     return [
-      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(1.25-(V(${vout})-V(${adj})),V(${vin})-V(${vout})-1.5)))`,
+      `${b}_p ${vin} ${vout} ${regPass(vin, vout, adj, 1.25, 1.5, ilim)}`,
       `I${b}_a ${vin} ${adj} 50u`,
       `R${b}_l ${vout} ${adj} 1Meg`,
     ];
@@ -2607,14 +2667,16 @@ function opampSubckt(name: string, m: OpampModel): string {
 Rin inp inn 10Meg
 Ibp inp vn ${m.ib}
 Ibn inn vn ${m.ib}
-Bg 0 x I=max(-${isr},min(${isr},${gm}*(V(inp)-V(inn)+${m.vos})))
+* input stage: transconductance gm, slew-limited at ±isr by a smooth tanh (no corners for Newton)
+Bg 0 x I=${isr}*tanh(${gm / isr}*(V(inp)-V(inn)+${m.vos}))
 Cc x 0 ${cc}
 Rx x 0 ${m.a / gm}
+* x is clamped to the rails (continuous; a rounded clamp here lets Newton settle on a false solution)
 Bcl x 0 I=(V(x) > V(vp)) ? (V(x)-V(vp)) : ((V(x) < V(vn)) ? (V(x)-V(vn)) : 0)
-* output stage: sources from V+, sinks into V−, with output resistance ROUT
-Bt t 0 V=max(min(V(x),V(vp)-${m.voh}),V(vn)+${m.vol})
-Bsrc vp out I=max(0,V(t)-V(out))/${m.rout}
-Bsnk out vn I=max(0,V(out)-V(t))/${m.rout}
+* output stage: sources from V+, sinks into V−, with output resistance ROUT; t follows x within the swing
+Bt t 0 V=V(vn)+${m.vol}+${softRamp(`V(x)-V(vn)-${m.vol}`, 0.01)}-${softRamp(`V(x)-V(vp)+${m.voh}`, 0.01)}
+Bsrc vp out I=${softRamp("V(t)-V(out)", 1e-3)}/${m.rout}
+Bsnk out vn I=${softRamp("V(out)-V(t)", 1e-3)}/${m.rout}
 Iq vp vn ${m.iq}
 .ends OC_OP_${name}`;
 }
@@ -2668,7 +2730,7 @@ const comparator: PartDef = {
     if (i.params.output === "pp") {
       // push-pull: sources from V+ and sinks into V− (50 Ω)
       const t = `(V(${vn})+${s}*(V(${vp})-V(${vn})))`;
-      lines.push(`${b}_u ${vp} ${out} I=max(0,${t}-V(${out}))/50`, `${b}_d ${out} ${vn} I=max(0,V(${out})-${t})/50`);
+      lines.push(`${b}_u ${vp} ${out} I=${softRamp(`${t}-V(${out})`, 1e-3)}/50`, `${b}_d ${out} ${vn} I=${softRamp(`V(${out})-${t}`, 1e-3)}/50`);
     }
     else lines.push(`${b}_o ${out} ${vn} I=(1-${s})*(V(${out})-V(${vn}))/15`, `R${b}_l ${out} ${vn} 1G`);
     return lines;

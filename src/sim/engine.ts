@@ -27,6 +27,24 @@ export interface SimResult {
   ms: number;
   /** set when a transient run ended before its stop time (ngspice gave up): the time it reached */
   stoppedAt?: number;
+  /**
+   * set when the operating point only converged through a fallback (gmin and source stepping both
+   * failed, then a pseudo-transient settled it): the values can be wrong, so the run is "done with
+   * warnings", not plainly done
+   */
+  convergence?: string;
+  /** set when the app re-ran a transient that stopped early, with a smaller step: what it changed */
+  retried?: string;
+}
+
+/**
+ * The operating point only settled through ngspice's last resort, a pseudo-transient run (after gmin
+ * and source stepping both failed). Unlike a stepping homotopy, which ends on a true DC solution,
+ * its result can leave current flowing through capacitors and KCL not closing: say so plainly.
+ */
+export function convergenceMessage(msgs: string[]): string | undefined {
+  if (!msgs.some((m) => /transient op started/i.test(m))) return undefined;
+  return "The operating point did not converge normally: gmin and source stepping both failed, so the simulator settled it with a pseudo-transient run. Its values can be wrong (look for current through capacitors, or KCL that doesn't add up). Check for floating nodes or parts with hard switching models.";
 }
 
 /** The stop time of the deck's .tran line, if it has one. */
@@ -109,13 +127,14 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
     return { name: d.name, type: d.type, re: (d.values as number[]).slice() };
   });
   const kind = kindOf(plotName);
+  const convergence = convergenceMessage(msgs);
   let x: Vector | undefined;
   if (kind === "tran" || kind === "ac" || kind === "dc" || kind === "noise") x = vectors.shift();
   // ngspice can abort a transient midway ("timestep too small") and still return what it had: say so
   const stop = kind === "tran" ? tranStop(deck) : null;
   const reached = x?.re.at(-1);
   if (stop !== null && reached !== undefined && reached < stop * (1 - 1e-6)) {
-    return { ok, kind, plotName, x, vectors, complex, points: r.numPoints, errors: [], warnings: [stoppedEarlyMessage(reached, stop), ...errors, ...warnings], ms, stoppedAt: reached };
+    return { ok, kind, plotName, x, vectors, complex, points: r.numPoints, errors: [], warnings: [stoppedEarlyMessage(reached, stop), ...errors, ...warnings], ms, stoppedAt: reached, convergence };
   }
-  return { ok, kind, plotName, x, vectors, complex, points: r.numPoints, errors, warnings, ms };
+  return { ok, kind, plotName, x, vectors, complex, points: r.numPoints, errors, warnings, ms, ...(convergence ? { convergence } : {}) };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { useStore } from "../store/store";
+import { evalExpr, ExprError } from "./expr";
+import { PALETTE, useStore } from "../store/store";
 import { isInternal, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
@@ -11,6 +12,7 @@ import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
 import { acMeasures, tranMeasures } from "./measurements";
+import { useTranOverloads } from "../sim/useTranStats";
 
 /** Phase folded into ±180°. */
 const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
@@ -98,6 +100,15 @@ function ResizeHandle() {
 }
 
 function StatusPill({ status }: { status: string }) {
+  // a run that only converged through a fallback, or stopped early, is not plainly "Done"
+  const caveat = useStore((s) => (s.result?.convergence ? "convergence" : s.result?.stoppedAt !== undefined ? "stopped" : null));
+  const set = useStore((s) => s.set);
+  if (status === "done" && caveat)
+    return (
+      <button className="pill pill-warn" title="Open the Log for the details" onClick={() => set({ bottomTab: "log", bottomOpen: true })}>
+        {caveat === "convergence" ? "Done · check convergence" : "Stopped early"}
+      </button>
+    );
   const label = { idle: "Ready", loading: "Loading engine…", running: "Simulating…", done: "Done", error: "Error" }[status] ?? status;
   return <span className={`pill pill-${status}`}>{label}</span>;
 }
@@ -118,6 +129,12 @@ function LogView() {
         <div className="log-block warn">
           <h4>Schematic warnings</h4>
           <pre>{nl.warnings.join("\n")}</pre>
+        </div>
+      )}
+      {result?.convergence && (
+        <div className="log-block warn">
+          <h4>Convergence</h4>
+          <pre>{result.convergence}</pre>
         </div>
       )}
       {!!result?.warnings.length && (
@@ -152,9 +169,18 @@ function WarningStrip() {
   const circuit = useStore((s) => s.circuit);
   const set = useStore((s) => s.set);
   // parts over their rating come first: they mean the real circuit would be damaged
-  const over = useMemo(() => (live ? [...overloads(circuit, liveOp).values()].map((o) => o.message) : []), [live, circuit, liveOp]);
+  // the transient run's overloads (average power once settled) first: the operating point at t = 0
+  // misses a supply's load or a switch's on-state
+  const tranOver = useTranOverloads();
+  const over = useMemo(() => {
+    const op = live ? overloads(circuit, liveOp) : new Map();
+    for (const id of tranOver.keys()) op.delete(id);
+    return [...tranOver.values(), ...op.values()].map((o) => o.message);
+  }, [live, circuit, liveOp, tranOver]);
   const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
-  const warnings = [...(stopped ? [stopped] : []), ...over, ...(schematic ?? [])];
+  const conv = useStore((s) => s.result?.convergence ?? null);
+  const retried = useStore((s) => s.result?.retried ?? null);
+  const warnings = [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...over, ...(retried ? [retried] : []), ...(schematic ?? [])];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">
@@ -272,13 +298,57 @@ function OpTable({ r }: { r: SimResult }) {
   );
 }
 
+/**
+ * Add a computed trace: V(out)/V(in), V(a)-V(b), V(out)*I(R1). It joins the result as a vector, so
+ * cursors, measurements and CSV export treat it like any other signal; a sweep gets one per run.
+ */
+function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }) {
+  const set = useStore((s) => s.set);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const add = () => {
+    const src = text.trim();
+    if (!src) return;
+    try {
+      const runs = [...new Set(r.vectors.map((v) => splitSwept(v.name).run).filter((x): x is string => !!x))];
+      const vecs = evalExpr(src, r, labels, runs);
+      const st = useStore.getState();
+      const cur = st.result;
+      if (!cur) return;
+      const names = new Set(vecs.map((v) => v.name));
+      const used = new Set(Object.values(st.traces).map((t) => t.color));
+      const traces = { ...st.traces };
+      vecs.forEach((v, k) => (traces[v.name] = { visible: true, color: PALETTE.find((c) => !used.has(c) && k === 0) ?? PALETTE[(Object.keys(traces).length + k) % PALETTE.length] }));
+      set({ result: { ...cur, vectors: [...cur.vectors.filter((v) => !names.has(v.name)), ...vecs] }, traces });
+      setText("");
+      setErr(null);
+    } catch (e) {
+      setErr(e instanceof ExprError ? e.message : String(e));
+    }
+  };
+  return (
+    <div className="expr-box">
+      <input
+        className={`input small${err ? " invalid" : ""}`}
+        placeholder="Add expression: V(out)/V(in)"
+        title="A trace computed from others: V(out)/V(in) for gain, V(a)-V(b) for a differential voltage, V(out)*I(R1) for power. Functions: abs, sqrt, db."
+        value={text}
+        onChange={(e) => (setText(e.target.value), setErr(null))}
+        onKeyDown={(e) => e.key === "Enter" && add()}
+      />
+      {err && <p className="expr-err">{err}</p>}
+    </div>
+  );
+}
+
 function Charts({ r }: { r: SimResult }) {
   const traces = useStore((s) => s.traces);
   const set = useStore((s) => s.set);
   const plotMode = useStore((s) => s.plotMode);
   const nl = useStore((s) => s.resultNetlist);
   const circuit = useStore((s) => s.circuit);
-  const [cursors, setCursors] = useState<Cursors>({});
+  const cursors: Cursors = useStore((s) => s.plotCursors);
+  const setCursors = (c: Cursors | ((c: Cursors) => Cursors)) => set({ plotCursors: typeof c === "function" ? c(useStore.getState().plotCursors) : c });
   const [filter, setFilter] = useState("");
   const playT = useStore((s) => (r.kind === "tran" ? s.playT : null));
   const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
@@ -400,6 +470,7 @@ function Charts({ r }: { r: SimResult }) {
             None
           </button>
         </div>
+        <ExprBox r={r} labels={allLabels} />
         <ul>
           {filtered.map((v) => (
             <li key={v.name} className="trace">
@@ -468,8 +539,9 @@ function Charts({ r }: { r: SimResult }) {
         {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
         <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
         {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
-          <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} />
+          <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />
         )}
+        {mode !== "spectrum" && visible.some((v) => splitSwept(v.name).run) && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
         {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
           <div className="cursor-wrap">
             <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} magUnit={magUnit} />
@@ -481,30 +553,139 @@ function Charts({ r }: { r: SimResult }) {
 }
 
 /** Measurements for up to four plotted signals: corner frequencies, swing, RMS, rise time… */
+/**
+ * The worst case of each plotted signal across a sweep's runs (a corner sweep's answer): its lowest
+ * and highest value, and the swing, each with the run it came from. Between the cursors when both
+ * are placed. A frequency response gives its peak gain instead.
+ */
+function cornerRows(
+  r: SimResult,
+  names: string[],
+  window: [number, number] | null,
+  db?: (n: string) => number[] | undefined,
+): { base: string; runs: number; cols: { what: string; value: number; run: string }[] }[] {
+  const x = r.x?.re ?? [];
+  let i0 = 0;
+  let i1 = x.length;
+  if (window) {
+    i0 = Math.max(0, x.findIndex((t) => t >= window[0]));
+    const k = x.findIndex((t) => t > window[1]);
+    i1 = k < 0 ? x.length : Math.max(i0 + 2, k);
+  }
+  const groups = new Map<string, { run: string; ys: number[] }[]>();
+  for (const n of names) {
+    const { base, run } = splitSwept(n);
+    if (!run) continue;
+    const v = r.vectors.find((q) => q.name === n);
+    if (!v) continue;
+    const ys = (r.complex ? (db?.(n) ?? []) : v.re).slice(i0, i1);
+    groups.set(base, [...(groups.get(base) ?? []), { run, ys }]);
+  }
+  return [...groups].map(([base, rs]) => {
+    const pick = (f: (ys: number[]) => number, better: (a: number, b: number) => boolean, what: string) => {
+      let best = { what, value: NaN, run: "" };
+      for (const { run, ys } of rs) {
+        const val = f(ys);
+        if (Number.isFinite(val) && (!Number.isFinite(best.value) || better(val, best.value))) best = { what, value: val, run };
+      }
+      return best;
+    };
+    const lo = (ys: number[]) => ys.reduce((a, b) => Math.min(a, b), Infinity);
+    const hi = (ys: number[]) => ys.reduce((a, b) => Math.max(a, b), -Infinity);
+    const cols = r.complex
+      ? [pick(hi, (a, b) => a < b, "Lowest peak gain"), pick(hi, (a, b) => a > b, "Highest peak gain")]
+      : [pick(lo, (a, b) => a < b, "Lowest"), pick(hi, (a, b) => a > b, "Highest"), pick((ys) => hi(ys) - lo(ys), (a, b) => a > b, "Widest swing")];
+    return { base, runs: rs.length, cols };
+  });
+}
+
+function CornerTable({
+  r,
+  names,
+  label,
+  derived,
+  cursors,
+}: {
+  r: SimResult;
+  names: string[];
+  label(n: string): string;
+  derived: Map<string, { db?: number[] }>;
+  cursors: Cursors;
+}) {
+  const gate = cursors.a != null && cursors.b != null && cursors.a !== cursors.b ? ([Math.min(cursors.a, cursors.b), Math.max(cursors.a, cursors.b)] as [number, number]) : null;
+  const rows = useMemo(() => cornerRows(r, names, gate, (n) => derived.get(n)?.db), [r, names.join("\n"), gate?.[0], gate?.[1], derived]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows.length) return null;
+  const unitFor = (base: string) => (r.complex ? "dB" : unitOf(r.vectors.find((v) => splitSwept(v.name).base === base) ?? { name: base, type: "voltage", re: [] }));
+  return (
+    <div className="corner-wrap">
+      <table className="corner-table" aria-label="Worst case across the sweep">
+        <thead>
+          <tr>
+            <th>Worst case{gate ? " (between cursors)" : ""}</th>
+            {rows[0].cols.map((c) => (
+              <th key={c.what}>{c.what}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.base}>
+              <td>
+                {label(row.base)} <span className="muted">· {row.runs} runs</span>
+              </td>
+              {row.cols.map((c) => (
+                <td key={c.what}>
+                  <b>{unitFor(row.base) === "dB" ? `${c.value.toFixed(2)} dB` : eng(c.value, unitFor(row.base), 4)}</b>
+                  <span className="muted small"> at {c.run}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function MeasureStrip({
   r,
   names,
   label,
   color,
   derived,
+  cursors,
 }: {
   r: SimResult;
   names: string[];
   label(n: string): string;
   color(n: string): string;
   derived: Map<string, { db?: number[] }>;
+  cursors: Cursors;
 }) {
   const x = r.x?.re ?? [];
-  const rows = useMemo(
-    () =>
-      names.slice(0, 4).map((n) => {
-        const v = r.vectors.find((q) => q.name === n)!;
-        return { n, m: r.complex ? acMeasures(x, derived.get(n)?.db ?? []) : tranMeasures(x, v.re, unitOf(v)) };
-      }),
-    [r, x, names, derived],
-  );
+  // like a scope's gated measurements: with both cursors placed, measure only between them
+  const gate = cursors.a != null && cursors.b != null && cursors.a !== cursors.b ? [Math.min(cursors.a, cursors.b), Math.max(cursors.a, cursors.b)] : null;
+  const rows = useMemo(() => {
+    let i0 = 0;
+    let i1 = x.length;
+    if (gate) {
+      i0 = Math.max(0, x.findIndex((t) => t >= gate[0]));
+      const k = x.findIndex((t) => t > gate[1]);
+      i1 = k < 0 ? x.length : Math.max(i0 + 2, k);
+    }
+    const xs = x.slice(i0, i1);
+    return names.slice(0, 4).map((n) => {
+      const v = r.vectors.find((q) => q.name === n)!;
+      return { n, m: r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
+    });
+  }, [r, x, names, derived, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="measure-strip" aria-label="Measurements">
+      {gate && (
+        <span className="muted small">
+          Measured between the cursors, {eng(gate[0], r.complex ? "Hz" : "s", 3)} to {eng(gate[1], r.complex ? "Hz" : "s", 3)}. Clear the cursors to measure the whole run.
+        </span>
+      )}
       {rows.map(({ n, m }) => (
         <div key={n} className="measure-row">
           <span className="measure-name">

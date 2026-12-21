@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
-import { bomCsv, kicadNetlist, type Mount } from "../model/kicad";
+import { bomCsv, kicadNetlist, type Mount, type PartStress } from "../model/kicad";
+import { useTranStats } from "../sim/useTranStats";
+import { dissipation, partVoltage } from "../model/power";
+import { extractNets } from "../model/nets";
 import { download } from "../results/data";
 import { Modal } from "./Modals";
 import { Icon } from "./Icon";
@@ -16,7 +19,25 @@ export function KicadModal() {
     localStorage.setItem("mackdin:pcbMount", m);
     setMountState(m);
   };
-  const res = useMemo(() => kicadNetlist(circuit, { mount }), [circuit, mount]);
+  // what each part has to take, to size it: the transient run once settled, else the operating point
+  const tran = useTranStats();
+  const liveOp = useStore((s) => (s.live ? s.liveOp : null));
+  const stress = useMemo(() => {
+    const m = new Map<string, PartStress>();
+    if (tran) {
+      for (const [id, st] of tran.parts) m.set(id, { pAvg: st.pAvg, vMax: Math.max(Math.abs(st.vMax ?? 0), Math.abs(st.vMin ?? 0)) });
+    } else if (liveOp) {
+      const nets = extractNets(circuit);
+      for (const p of circuit.parts) {
+        const pins = nets.pinNets.get(p.id);
+        const v = partVoltage(pins, liveOp.nodeV);
+        m.set(p.id, { pAvg: dissipation(pins, liveOp.nodeV, liveOp.partI[p.id], liveOp.pinI?.[p.id]), vMax: v === undefined ? undefined : Math.abs(v) });
+      }
+    }
+    return m;
+  }, [tran, liveOp, circuit]);
+  const res = useMemo(() => kicadNetlist(circuit, { mount, stress }), [circuit, mount, stress]);
+  const sizedFrom = tran ? "the transient run" : liveOp ? "the live operating point" : null;
 
   return (
     <Modal title="Export for PCB (KiCad)" className="share-modal kicad-modal">
@@ -29,7 +50,8 @@ export function KicadModal() {
       </p>
       <p className="muted small">
         {res.parts} part{res.parts === 1 ? "" : "s"} on {res.nets} net{res.nets === 1 ? "" : "s"}.
-        {res.omitted.length ? ` Meters and probes are left out (${res.omitted.join(", ")}).` : ""} Supplies, switches and other parts that sit off the board become connectors.
+        {res.omitted.length ? ` Meters and probes are left out (${res.omitted.join(", ")}).` : ""} Supplies, switches and other parts that sit off the board become connectors.{" "}
+        {sizedFrom ? `Resistor, capacitor and heatsink sizes come from ${sizedFrom}.` : "Run a simulation first to size resistors, capacitors and heatsinks from the real power and voltage."}
       </p>
       <div className="kicad-mount">
         <span className="lbl">Default footprints</span>
@@ -51,6 +73,7 @@ export function KicadModal() {
                 <th>Ref</th>
                 <th>Value</th>
                 <th>Footprint</th>
+                <th>Rating</th>
               </tr>
             </thead>
             <tbody>
@@ -61,6 +84,7 @@ export function KicadModal() {
                   <td className="mono" title={r.footprint}>
                     {r.footprint.split(":").pop()}
                   </td>
+                  <td>{[r.tolerance, r.voltage, r.power].filter(Boolean).join(", ")}</td>
                 </tr>
               ))}
             </tbody>
@@ -86,7 +110,7 @@ export function KicadModal() {
         <button className="btn" onClick={() => set({ modal: null })}>
           Cancel
         </button>
-        <button className="btn" disabled={!res.parts} onClick={() => download(fileName(circuit.title).replace(/\.net$/, "-bom.csv"), bomCsv(res.table), "text/csv")} title="Bill of materials: reference, value, footprint, quantity, MPN">
+        <button className="btn" disabled={!res.parts} onClick={() => download(fileName(circuit.title).replace(/\.net$/, "-bom.csv"), bomCsv(res.table), "text/csv")} title="Bill of materials: reference, value, footprint, quantity, tolerance, voltage, power, MPN">
           <Icon name="download" size={14} />
           BOM (.csv)
         </button>

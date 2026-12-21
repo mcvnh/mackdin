@@ -12,8 +12,17 @@ const SUFFIX: [RegExp, number][] = [
   [/^f/i, 1e-15],
 ];
 
-/** Parse a SPICE-style number like "4.7k", "1Meg", "10uF", "2.2e-3". Returns NaN if invalid. */
+/**
+ * Parse a SPICE-style number like "4.7k", "1Meg", "10uF", "2.2e-3", or a simple ratio of two of
+ * them ("12/230" for a turns ratio). Returns NaN if invalid.
+ */
 export function parseSpice(input: string): number {
+  const ratio = /^([^/]+)\/([^/]+)$/.exec(input.trim());
+  if (ratio) {
+    const a = parseSpice(ratio[1]);
+    const b = parseSpice(ratio[2]);
+    return b ? a / b : NaN;
+  }
   const s = input.trim().replace(/Ω|ohms?$/i, "");
   const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(.*)$/i.exec(s);
   if (!m) return NaN;
@@ -40,6 +49,8 @@ export function spiceValue(input: string, unit?: string): string {
       if (!Number.isNaN(parseSpice(t))) s = t;
     }
   }
+  // a ratio ("12/230") goes to SPICE as its value
+  if (s.includes("/") && !s.startsWith("{") && !Number.isNaN(parseSpice(s))) return String(parseSpice(s));
   if (/^[+-]?(\d|\.\d)/.test(s) && !Number.isNaN(parseSpice(s))) {
     // SPICE reads "M" as milli; users almost always mean mega
     return s.replace(/^([^a-zA-Z]*)M(?![a-zA-Z])/, "$1Meg").replace(/MEG/i, "Meg");

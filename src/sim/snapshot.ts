@@ -65,13 +65,12 @@ export function snapshotAt(r: SimResult, nl: NetlistResult, circuit: Circuit, t:
     return v ? v[i] + (v[j] - v[i]) * f : undefined;
   };
   const op = opFromValues(nl, circuit, [...byName.keys()], val);
-  if (!op.pinI) {
-    const pinI: Record<string, number[]> = {};
-    for (const p of circuit.parts) {
-      const cur = op.partI[p.id];
-      if (cur !== undefined && getDef(p.type).pins.length === 2) pinI[p.id] = [cur, -cur];
-    }
-    op.pinI = pinI;
+  // a run may measure only some parts' pins (a transient measures the heat-limited ones)
+  const pinI: Record<string, number[]> = op.pinI ?? {};
+  for (const p of circuit.parts) {
+    const cur = op.partI[p.id];
+    if (!pinI[p.id] && cur !== undefined && getDef(p.type).pins.length === 2) pinI[p.id] = [cur, -cur];
   }
+  op.pinI = pinI;
   return op;
 }

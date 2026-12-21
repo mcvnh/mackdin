@@ -6,8 +6,50 @@ import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
-import { mergeRuns, splitSwept, sweepLabel, sweepTarget, withValue } from "./sweep";
+import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
+import { isAcZero } from "../results/data";
+import { packageOf } from "../model/power";
+import type { NetlistOptions } from "../model/netlist";
+
+/**
+ * Options for the main run. A transient run measures each pin of the heat-limited multi-pin parts
+ * (transistors, regulators, ICs), so their power over the run can be checked against the package.
+ */
+export function mainOptions(c: Circuit): NetlistOptions {
+  return c.analysis.kind === "tran"
+    ? { analysis: "main", saveCurrents: true, pinCurrents: (p) => getDef(p.type).pins.length > 2 && !!packageOf(p) }
+    : { analysis: "main", saveCurrents: true };
+}
+
+/**
+ * A transient that stops early ("timestep too small": a rectifier charging a big capacitor, a fast
+ * switch) usually gets through with looser tolerances: retry once with them (same step, so it costs
+ * no more than the first run) and say what changed. The user's own settings stay as they were.
+ */
+export const RETRY_OPTIONS = ".options reltol=0.003 abstol=1e-10 vntol=1e-5 chgtol=1e-12 itl4=100";
+
+export function retryDeck(text: string): string | null {
+  const m = /^(\s*\.tran\s.*)$/im.exec(text);
+  return m ? text.replace(m[0], `${RETRY_OPTIONS}\n${m[1]}`) : null;
+}
+
+async function simulateWithRetry(text: string): Promise<SimResult> {
+  const r = await simulate(text);
+  if (!r.ok || r.stoppedAt === undefined) return r;
+  const retry = retryDeck(text);
+  if (!retry) return r;
+  let r2: SimResult;
+  try {
+    r2 = await simulate(retry);
+  } catch {
+    // a retry that times out or fails leaves the first run's partial result, which is still useful
+    return r;
+  }
+  if (!r2.ok || (r2.stoppedAt !== undefined && r2.stoppedAt <= r.stoppedAt)) return r;
+  const note = `The first run stopped early at ${eng(r.stoppedAt, "s")}, so MackDin ran it again with looser tolerances (reltol 0.3%, more iterations per step)${r2.stoppedAt === undefined ? ", and it finished" : ""}. Values are slightly less precise.`;
+  return { ...r2, warnings: [...(r2.stoppedAt !== undefined ? r2.warnings.slice(0, 1) : []), ...(r2.stoppedAt !== undefined ? r2.warnings.slice(1) : r2.warnings)], ms: r.ms + r2.ms, retried: note };
+}
 
 let seq = 0;
 let liveSeq = 0;
@@ -41,6 +83,11 @@ export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getSta
 
 /** Parts whose pins name a net best: the active part a designer reasons about, then passives, sources last. */
 const NAME_RANK: Record<string, number> = { Semiconductors: 0, ICs: 0, Amplifiers: 0, Logic: 1, Passive: 2, Sources: 4 };
+/**
+ * Pins that name what a net *is*: an output, a collector or drain, a regulator's OUT. An op-amp
+ * follower's output net touches both "out" and "−", and is its output, not its input.
+ */
+const OUTPUT_PIN = /^(out|q|q̄|c|d|vout|y)$/i;
 
 /**
  * An automatic net name (N001) means nothing to the reader: name it after a pin it touches,
@@ -48,15 +95,18 @@ const NAME_RANK: Record<string, number> = { Semiconductors: 0, ICs: 0, Amplifier
  */
 export function pinNetName(net: string, nl: NetlistResult, circuit: Circuit): string | null {
   if (!/^n\d+$/i.test(net)) return null;
-  let best: { rank: number; name: string } | null = null;
+  let best = null as { rank: number; name: string } | null;
   for (const p of circuit.parts) {
     const nets = nl.nets.pinNets.get(p.id);
-    const k = nets?.indexOf(net) ?? -1;
-    if (k < 0) continue;
+    if (!nets) continue;
     const def = getDef(p.type);
-    if (!def.pins[k] || def.category === "Probes & wiring" || p.type === "ground" || p.type === "label") continue;
-    const rank = NAME_RANK[def.category] ?? 3;
-    if (!best || rank < best.rank) best = { rank, name: `${p.name}.${def.pins.length > 2 || !/^\d+$/.test(def.pins[k].name) ? def.pins[k].name : k + 1}` };
+    if (def.category === "Probes & wiring" || p.type === "ground" || p.type === "label") continue;
+    for (let k = 0; k < nets.length; k++) {
+      if (nets[k] !== net || !def.pins[k]) continue;
+      // on a multi-pin part, an output pin names the net better than an input on the same net
+      const rank = (NAME_RANK[def.category] ?? 3) - (def.pins.length > 2 && OUTPUT_PIN.test(def.pins[k].name) ? 0.5 : 0);
+      if (!best || rank < best.rank) best = { rank, name: `${p.name}.${def.pins.length > 2 || !/^\d+$/.test(def.pins[k].name) ? def.pins[k].name : k + 1}` };
+    }
   }
   return best?.name ?? null;
 }
@@ -71,7 +121,7 @@ export function shade(hex: string, k: number, n: number): string {
 }
 
 /** Helper nodes the user didn't draw: sense sources, hidden nodes, sweep runs, and nodes inside components ("xu1.n001"). */
-export const isInternal = (name: string) => /_|#|sweep|\./.test(name);
+export const isInternal = (name: string) => /_|#|sweep|\.|^v\(ocp\d+\)$|^i\(vocp\d+\)$/.test(name);
 
 function updateTraces(r: SimResult, nl: NetlistResult | null) {
   const { traces } = useStore.getState();
@@ -122,7 +172,8 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
   for (const v of r.vectors) {
     const wasKnown = !!next[v.name];
     const { base, run } = splitSwept(v.name);
-    const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base);
+    // in a frequency response, a net with no AC on it (a supply rail) is a flat line at −200 dB: off by default
+    const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base) && !(r.complex && isAcZero(v));
     if (run) {
       const all = runs.get(base)!;
       next[v.name] = { color: shade(hue.get(base)!, all.indexOf(v.name), all.length), visible: next[v.name]?.visible ?? picked.get(base) ?? probeDefault };
@@ -189,7 +240,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   if (st.netlistMode === "custom") {
     text = st.customNetlist;
   } else {
-    nl = generateNetlist(st.circuit);
+    nl = generateNetlist(st.circuit, mainOptions(st.circuit));
     if (nl.errors.length) {
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
       useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null });
@@ -200,7 +251,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
-    const r = sweep ? await runSweep(st.circuit, sweep) : await simulate(text);
+    const r = sweep ? await runSweep(st.circuit, sweep) : await simulateWithRetry(text);
     lastMainMs = performance.now() - t0;
     if (my !== seq || replaced(st.circuit)) return;
     if (r.ok) updateTraces(r, nl);
@@ -226,11 +277,13 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
 /** Run the analysis once per swept value and merge the runs (the first failure stops it). */
 async function runSweep(c: Circuit, s: NonNullable<ReturnType<typeof sweepTarget>>): Promise<SimResult> {
   const runs: { label: string; r: SimResult }[] = [];
-  for (const value of s.values) {
-    const nl = generateNetlist(withValue(c, s.part.id, s.param.key, value));
-    const label = sweepLabel(s.part, s.param, value);
+  for (const combo of sweepCombos(s.dims)) {
+    // one run per combination of the variables' values: "V1=198V, R2=10Ω"
+    const cv = s.dims.reduce((cc, d, k) => withValue(cc, d.part.id, d.param.key, combo[k]), c);
+    const nl = generateNetlist(cv, mainOptions(cv));
+    const label = s.dims.map((d, k) => sweepLabel(d.part, d.param, combo[k])).join(", ");
     if (nl.errors.length) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: nl.errors.map((e) => `${label}: ${e}`), warnings: [], ms: 0 };
-    const r = await simulate(nl.text);
+    const r = await simulateWithRetry(nl.text);
     if (!r.ok) return { ...r, errors: r.errors.map((e) => `${label}: ${e}`) };
     runs.push({ label, r });
   }

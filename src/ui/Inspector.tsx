@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
-import { getDef } from "../parts/library";
+import { getDef, transformerModel } from "../parts/library";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
@@ -9,12 +9,15 @@ import { NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { dissipation, overloadOf, packageOf, partVoltage } from "../model/power";
+import { dissipation, mergeOverloads, overloadOf, packageOf, partVoltage, stressesOf, stressOverload, stressValues } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
 import { FOOTPRINT_PRESETS, PCB_FP, PCB_MPN, footprintOf } from "../model/kicad";
 import type { PartInstance } from "../model/types";
+import { usePlayback } from "../sim/playback";
+import { useTranStats } from "../sim/useTranStats";
+import { tranOverloads, windowText } from "../sim/tranStats";
 
 /** On a read-only share link the fields can be read, not changed. */
 function ReadOnlyLock({ children }: { children: ReactNode }) {
@@ -213,7 +216,9 @@ const expandFp = (v: string, presets: string[]) => (v && !v.includes(":") ? (pre
 
 /** A transistor's currents, junction voltages and region at the live operating point. */
 function TransistorReadout({ part, pinNets }: { part: PartInstance; pinNets: string[] | undefined }) {
-  const liveOp = useStore((s) => s.liveOp);
+  const liveValues = useStore((s) => s.liveOp);
+  const play = usePlayback();
+  const liveOp = play?.op ?? liveValues;
   const pinI = liveOp?.pinI?.[part.id];
   if (!liveOp || !pinNets || !pinI) return null;
   const v = pinNets.map((n) => (n === "0" ? 0 : (liveOp.nodeV[n.toLowerCase()] ?? NaN)));
@@ -232,6 +237,83 @@ function TransistorReadout({ part, pinNets }: { part: PartInstance; pinNets: str
         </Fragment>
       ))}
     </dl>
+  );
+}
+
+/**
+ * Edit a value all the selected parts have at once: select every 10 kΩ resistor and make them 1%
+ * 4.7 kΩ in one go. Offers the parameters every selected part shares (same key and unit); a value
+ * that differs between them shows as "mixed" until typed.
+ */
+function SharedParams({ partIds }: { partIds: string[] }) {
+  const parts = useStore((s) => s.circuit.parts);
+  const commit = useStore((s) => s.commit);
+  const sel = parts.filter((p) => partIds.includes(p.id) && getDef(p.type).params.length);
+  if (sel.length < 2) return null;
+  const defs = sel.map((p) => getDef(p.type).params);
+  const shared = defs[0].filter((q) => q.kind !== "range" && defs.every((ps) => ps.some((o) => o.key === q.key && (o.unit ?? "") === (q.unit ?? "") && o.kind === q.kind)));
+  if (!shared.length) return null;
+  const types = new Set(sel.map((p) => p.type));
+  return (
+    <div className="shared-params">
+      <p className="muted small">
+        Set for all {sel.length} {types.size === 1 ? getDef(sel[0].type).title.toLowerCase() + "s" : "parts"}:
+      </p>
+      {shared.map((q) => {
+        const vals = new Set(sel.map((p) => p.params[q.key] ?? q.default));
+        const same = vals.size === 1 ? [...vals][0] : null;
+        return (
+          <SharedField
+            key={`${q.key}:${[...vals].join("|")}`}
+            label={q.label}
+            unit={q.unit}
+            options={q.kind === "select" ? q.options : undefined}
+            value={same}
+            onCommit={(v) =>
+              commit((d) => {
+                for (const p of d.parts) if (partIds.includes(p.id) && getDef(p.type).params.some((o) => o.key === q.key)) p.params[q.key] = v;
+              })
+            }
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function SharedField({ label, unit, options, value, onCommit }: { label: string; unit?: string; options?: { value: string; label: string }[]; value: string | null; onCommit(v: string): void }) {
+  const [v, setV] = useState(value ?? "");
+  const bad = !options && !!unit && v.trim() !== "" && !Number.isFinite(parseSpice(v));
+  const done = () => {
+    if (v.trim() !== "" && v !== value && !bad) onCommit(v.trim());
+  };
+  return (
+    <label className="afield">
+      <span>
+        {label}
+        {unit ? ` (${unit})` : ""}
+      </span>
+      {options ? (
+        <select className="input" value={value ?? ""} onChange={(e) => onCommit(e.target.value)}>
+          {value === null && <option value="">mixed</option>}
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          className={`input${bad ? " invalid" : ""}`}
+          value={v}
+          placeholder={value === null ? "mixed" : ""}
+          onChange={(e) => setV(e.target.value)}
+          onBlur={done}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          spellCheck={false}
+        />
+      )}
+    </label>
   );
 }
 
@@ -255,6 +337,7 @@ export function Inspector() {
         <section className="inspector">
           <h2 className="panel-title">{oneGroup ? `Group of ${selParts.length + selWires.length} items` : `${selParts.length + selWires.length} items selected`}</h2>
           {oneGroup && <GroupNameField key={[...groups][0]!} groupId={[...groups][0]!} />}
+          <SharedParams partIds={selParts} />
           <div className="btn-row">
             {oneGroup ? (
               <button className="btn" onClick={st.ungroupSelection}>
@@ -412,15 +495,55 @@ function CircuitInfo() {
   );
 }
 
+/**
+ * A linear regulator on a rectified supply: how much the input ripples, and how close it comes to
+ * dropping out (the lowest IN − OUT against what the part needs).
+ */
+function RegulatorReadout({ part, stress }: { part: PartInstance; stress: { max: number; min: number }[] }) {
+  const ss = stressesOf(part);
+  const head = ss.findIndex((x) => x.min !== undefined);
+  const vin = part.type === "lm317" ? -1 : ss.findIndex((x) => x.max !== undefined && x.pins[1] === 2);
+  const h = head >= 0 ? stress[head] : undefined;
+  const i = vin >= 0 ? stress[vin] : undefined;
+  return (
+    <>
+      {i && Number.isFinite(i.max) && (
+        <>
+          <dt>Input</dt>
+          <dd>
+            {liveEng(i.min, "V", 3)} – {liveEng(i.max, "V", 3)} <span className="muted">({liveEng(i.max - i.min, "V", 3)} ripple)</span>
+          </dd>
+        </>
+      )}
+      {h && Number.isFinite(h.min) && (
+        <>
+          <dt>Headroom</dt>
+          <dd className={h.min < ss[head].min! ? "bad" : undefined}>
+            {liveEng(h.min, "V", 3)} at its lowest <span className="muted">(needs {eng(ss[head].min!, "V")})</span>
+          </dd>
+        </>
+      )}
+    </>
+  );
+}
+
 function PartInspector({ partId }: { partId: string }) {
   const part = useStore((s) => s.circuit.parts.find((p) => p.id === partId))!;
   const st = useStore();
   const def = getDef(part.type);
-  const i = st.liveOp?.partI[part.id];
+  // during playback the values are the run's at the moment shown, as on the schematic
+  const play = usePlayback();
+  const op = play?.op ?? st.liveOp;
+  const shown = st.live || !!play;
+  const i = op?.partI[part.id];
   const pinNets = extractNets(st.circuit).pinNets.get(part.id);
-  const power = st.live ? dissipation(pinNets, st.liveOp?.nodeV, i, st.liveOp?.pinI?.[part.id]) : undefined;
+  const power = shown ? dissipation(pinNets, op?.nodeV, i, op?.pinI?.[part.id]) : undefined;
   const pkg = packageOf(part);
-  const over = st.live ? overloadOf(part, power, i, partVoltage(pinNets, st.liveOp?.nodeV)) : null;
+  const stats = useTranStats();
+  const ps = stats?.parts.get(part.id);
+  // the run's verdict (average power once settled) outranks one instant or the t = 0 operating point
+  const tranOver = stats ? (tranOverloads(st.circuit, stats).get(part.id) ?? null) : null;
+  const over = tranOver ?? (st.live && !play ? mergeOverloads(overloadOf(part, power, i, partVoltage(pinNets, op?.nodeV)), stressOverload(part, stressValues(part, pinNets, op?.nodeV))) : null);
 
   const field = (q: ParamDef) => {
     const val = part.params[q.key] ?? q.default;
@@ -514,9 +637,11 @@ function PartInspector({ partId }: { partId: string }) {
           Toggle switch
         </button>
       )}
-      {st.live && hasTransistorState(part.type) && <TransistorReadout part={part} pinNets={pinNets} />}
-      {st.live && (i !== undefined || power !== undefined) && (
+      {shown && hasTransistorState(part.type) && <TransistorReadout part={part} pinNets={pinNets} />}
+      {shown && (i !== undefined || power !== undefined) && (
         <dl className="kv live-vals">
+          <dt className="kv-head">{play ? `At t = ${eng(play.t, "s", 4)}` : "Operating point"}</dt>
+          <dd />
           {/* a transistor's one "current" is ambiguous: its readout above names Ic/Ib/Id */}
           {i !== undefined && !hasTransistorState(part.type) && (
             <>
@@ -530,6 +655,53 @@ function PartInspector({ partId }: { partId: string }) {
               <dd title={pkg ? `A ${pkg.pkg} sheds about ${eng(pkg.max, "W")} in free air (25 °C, no heatsink)` : undefined}>
                 {liveEng(power, "W", 3)}
                 {pkg && <span className="muted"> of ~{eng(pkg.max, "W")} ({pkg.pkg})</span>}
+              </dd>
+            </>
+          )}
+        </dl>
+      )}
+      {ps && (ps.pAvg !== undefined || ps.iRms !== undefined) && stats && (
+        <dl className="kv live-vals tran-vals" aria-label="Over the transient run">
+          <dt className="kv-head" title="Plot cursors A and B set the window; without them, the second half of the run">
+            Transient, {windowText(stats)}
+          </dt>
+          <dd />
+          {ps.pAvg !== undefined && (
+            <>
+              <dt>Power avg</dt>
+              <dd>
+                {liveEng(ps.pAvg, "W", 3)}
+                {pkg && <span className="muted"> of ~{eng(pkg.max, "W")} ({pkg.pkg})</span>}
+              </dd>
+              <dt>Power peak</dt>
+              <dd>{liveEng(ps.pPeak ?? 0, "W", 3)}</dd>
+            </>
+          )}
+          {ps.iRms !== undefined && !hasTransistorState(part.type) && (
+            <>
+              <dt>Current RMS</dt>
+              <dd>{liveEng(ps.iRms, "A", 4)}</dd>
+              <dt>Current peak</dt>
+              <dd>{liveEng(ps.iPeak ?? 0, "A", 4)}</dd>
+            </>
+          )}
+          {part.type === "transformer" && ps.vSecRms !== undefined && ps.iRms !== undefined && (
+            <>
+              <dt>Secondary</dt>
+              <dd>
+                {liveEng(ps.vSecRms, "V", 3)} RMS × {liveEng(ps.iRms, "A", 3)} RMS = {liveEng(ps.vSecRms * ps.iRms, "VA", 3)}
+                {transformerModel(part.params).isRated && <span className="muted"> of {eng(transformerModel(part.params).va, "VA")} rated</span>}
+              </dd>
+            </>
+          )}
+          {(part.type === "reg78" || part.type === "ldo" || part.type === "lm317") && ps.stress && (
+            <RegulatorReadout part={part} stress={ps.stress} />
+          )}
+          {ps.vMax !== undefined && (part.type === "electrolytic" || part.type === "capacitor" || part.type === "diode" || part.type === "zener" || part.type === "schottky") && (
+            <>
+              <dt>Voltage max / min</dt>
+              <dd>
+                {liveEng(ps.vMax, "V", 4)} / {liveEng(ps.vMin ?? 0, "V", 4)}
               </dd>
             </>
           )}
