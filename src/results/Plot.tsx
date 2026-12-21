@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { eng } from "../model/units";
+import { interp } from "./data";
 import { useStore } from "../store/store";
 
 export interface PlotSeries {
@@ -40,6 +41,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   const cur = useRef(cursors);
   const onCur = useRef(onCursor);
   const mark = useRef(marker);
+  const xs = useRef(x);
+  xs.current = x;
   cur.current = cursors;
   onCur.current = onCursor;
   mark.current = marker;
@@ -94,6 +97,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
           label: s.label,
           stroke: s.color,
           width: 1.75,
+          // currents dashed, so a V and an A trace of similar colour still read apart
+          ...(s.unit === "A" ? { dash: [6, 3] } : {}),
           scale: s.axis === 1 ? "A" : "V",
           value: (_u: uPlot, v: number | null) => (v == null ? "—" : eng(v, s.unit, 4)),
           points: { show: false },
@@ -136,6 +141,23 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
               ctx.fillStyle = colr;
               ctx.font = `${11 * devicePixelRatio}px Inter, sans-serif`;
               ctx.fillText(k.toUpperCase(), px + 4 * devicePixelRatio, top + 12 * devicePixelRatio);
+              // the value the cursor table reads, as a dot on each trace
+              ctx.setLineDash([]);
+              for (let si = 1; si < u.series.length; si++) {
+                const ys = u.data[si] as number[];
+                const sc = u.series[si].scale!;
+                const y = interp(u.data[0] as number[], ys, v);
+                if (!Number.isFinite(y)) continue;
+                const py = u.valToPos(y, sc, true);
+                if (py < top || py > top + height) continue;
+                ctx.beginPath();
+                ctx.arc(px, py, 3.5 * devicePixelRatio, 0, 2 * Math.PI);
+                ctx.fillStyle = series[si - 1]?.color ?? colr;
+                ctx.fill();
+                ctx.lineWidth = 1.5 * devicePixelRatio;
+                ctx.strokeStyle = colr;
+                ctx.stroke();
+              }
               ctx.restore();
             }
           },
@@ -156,6 +178,27 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
     };
     u.over.addEventListener("mousedown", md);
     u.over.addEventListener("click", click);
+    // ← → step cursor A one sample (Shift: cursor B); click the plot first to give it the keys
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const which = e.shiftKey ? "b" : "a";
+      const xv = xs.current;
+      if (!xv.length) return;
+      const c = cur.current[which];
+      let i: number;
+      if (c == null) i = e.key === "ArrowLeft" ? xv.length - 1 : 0;
+      else {
+        // the sample at (or next past) the cursor, then one step
+        let k = xv.findIndex((v) => v >= c);
+        if (k < 0) k = xv.length - 1;
+        const onSample = Math.abs(xv[k] - c) <= 1e-12 * Math.max(1, Math.abs(c));
+        i = e.key === "ArrowRight" ? (onSample ? k + 1 : k) : k - 1;
+      }
+      i = Math.max(0, Math.min(xv.length - 1, i));
+      e.preventDefault();
+      onCur.current(which, xv[i]);
+    };
+    host.addEventListener("keydown", key);
 
     // fit the chart (plus its title and legend) inside the host element
     const fit = () => {
@@ -168,6 +211,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
     const ro = new ResizeObserver(fit);
     ro.observe(host);
     return () => {
+      host.removeEventListener("keydown", key);
       ro.disconnect();
       u.destroy();
       plot.current = null;
@@ -190,5 +234,5 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
     plot.current?.redraw(false);
   }, [cursors.a, cursors.b, marker]);
 
-  return <div ref={el} className="plot" />;
+  return <div ref={el} className="plot" tabIndex={0} aria-label={`${title ?? "Plot"}: click to place cursor A, arrow keys step it`} />;
 }

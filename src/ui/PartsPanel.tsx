@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CATEGORIES, searchParts } from "../parts/library";
+import { CATEGORIES, matchModel, searchParams, searchParts } from "../parts/library";
 import type { PartDef } from "../parts/types";
 import { PartIcon } from "../editor/PartSymbol";
 import { useStore } from "../store/store";
@@ -23,7 +23,7 @@ export function PartsPanel() {
   const mine = useComponents((s) => s.list);
   const s = q.trim().toLowerCase();
   const myDefs = mine.map((c) => ({ c, d: getDef(componentType(c)) })).filter(({ c }) => !s || `${c.name} ${c.description}`.toLowerCase().includes(s));
-  const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false }, selParts: [], selWires: [], drawer: null });
+  const place = (d: PartDef) => set({ tool: { kind: "place", type: d.type, rot: 0, mirror: false, params: searchParams(d, q) }, selParts: [], selWires: [], drawer: null });
 
   const myItem = ({ c, d }: (typeof myDefs)[number]) => (
     <li key={c.id}>
@@ -64,10 +64,18 @@ export function PartsPanel() {
           e.dataTransfer.effectAllowed = "copy";
         }}
         onClick={() => place(d)}
-        title={`${d.title}: click to place, or drag onto the canvas`}
+        title={`${d.title}${matchModel(d, q) ? ` (${matchModel(d, q)!.label})` : ""}: click to place, or drag onto the canvas`}
       >
         <PartIcon type={d.type} size={30} />
-        <span>{d.title}</span>
+        <span>
+          {matchModel(d, q) ? (
+                    <>
+                      {matchModel(d, q)!.label} <span className="muted">{d.title}</span>
+                    </>
+                  ) : (
+                    d.title
+                  )}
+        </span>
       </button>
       <button className="info-btn" aria-label={`About ${d.title}`} title="Part details" onClick={() => set({ modal: { kind: "part", type: d.type } })}>
         i
@@ -86,7 +94,11 @@ export function PartsPanel() {
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search parts"
           onKeyDown={(e) => {
-            if (e.key === "Enter" && results[0]) place(results[0]);
+            if (e.key === "Enter" && results[0]) {
+              place(results[0]);
+              // the canvas takes the keys now, so R and M rotate and mirror the part being placed
+              (e.target as HTMLInputElement).blur();
+            }
           }}
         />
       </div>

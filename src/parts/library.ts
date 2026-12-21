@@ -2427,12 +2427,13 @@ const ne555: PartDef = {
 const REG78: Record<string, number> = { "7805": 5, "7809": 9, "7812": 12, "7815": 15, "78L33": 3.3 };
 
 const regBox = (label: string, third: string): Symbol => ({
-  paths: [box(20, 14), "M-40 0H-20 M20 0H40 M0 14V30"],
+  // a body big enough that the pin names and the part number don't run into each other
+  paths: [box(28, 18), "M-40 0H-28 M28 0H40 M0 18V30"],
   texts: [
-    { x: -18, y: -4, t: "IN", size: 5 },
-    { x: 7, y: -4, t: "OUT", size: 5 },
-    { x: -5, y: 11, t: third, size: 5 },
-    { x: -13, y: 5, t: label, size: 7 },
+    { x: -25, y: -8, t: "IN", size: 5 },
+    { x: 13, y: -8, t: "OUT", size: 5 },
+    { x: -6, y: 15, t: third, size: 5 },
+    { x: -12, y: 4, t: label, size: 7 },
   ],
 });
 
@@ -2449,7 +2450,7 @@ const reg78: PartDef = {
     { name: "OUT", x: 40, y: 0 },
     { name: "GND", x: 0, y: 30 },
   ],
-  box: { x: -40, y: -16, w: 80, h: 46 },
+  box: { x: -40, y: -20, w: 80, h: 50 },
   symbol: regBox("7805", "GND"),
   params: [
     select("model", "Type", "7805", Object.entries(REG78).map(([k, v]) => [k, `${k} (${v} V)`] as [string, string])),
@@ -2469,6 +2470,78 @@ const reg78: PartDef = {
   },
 };
 
+/** AMS1117 fixed versions: output voltage per suffix. */
+export const AMS1117: Record<string, number> = { "1.2": 1.2, "1.5": 1.5, "1.8": 1.8, "2.5": 2.5, "3.3": 3.3, "5.0": 5 };
+
+const ldo: PartDef = {
+  type: "ldo",
+  title: "LDO regulator (AMS1117)",
+  category: "ICs",
+  prefix: "B",
+  keywords: ["ams1117", "1117", "ld1117", "ldo", "low dropout", "3.3v", "3v3", "linear regulator", "power supply"],
+  description:
+    "Low-dropout fixed regulator, the one most hobby boards use to make 3.3 V from 5 V: OUT holds its rated voltage while IN is at least about 1.1 V higher, the current is limited near 1 A, and it draws about 5 mA for itself. The real part needs a capacitor of 10 µF or more on OUT to stay stable.",
+  pins: [
+    { name: "IN", x: -40, y: 0 },
+    { name: "OUT", x: 40, y: 0 },
+    { name: "GND", x: 0, y: 30 },
+  ],
+  box: { x: -40, y: -20, w: 80, h: 50 },
+  symbol: regBox("1117", "GND"),
+  params: [
+    select("model", "Output", "3.3", Object.keys(AMS1117).map((k) => [k, `AMS1117-${k} (${AMS1117[k]} V)`] as [string, string])),
+    p("dropout", "Dropout", "1.1", "V"),
+    p("ilim", "Current limit", "1", "A"),
+  ],
+  summary: (v) => `AMS1117-${v.model}`,
+  spice: (i, n, c) => {
+    const vset = AMS1117[i.params.model] ?? 3.3;
+    const ilim = parseSpice(i.params.ilim) || 1;
+    const vdo = parseSpice(i.params.dropout);
+    const drop = Number.isFinite(vdo) && vdo >= 0 ? vdo : 1.1;
+    const b = c.name("B");
+    const [vin, vout, g] = n;
+    return [
+      `${b}_p ${vin} ${vout} I=min(${ilim},max(0,50*min(${vset}-(V(${vout})-V(${g})),V(${vin})-V(${vout})-${drop})))`,
+      `${b}_q ${vin} ${g} I=0.005*min(1,max(0,V(${vin})-V(${g}))/2)`,
+      `R${b}_l ${vout} ${g} 1Meg`,
+    ];
+  },
+};
+
+/**
+ * A ±V split supply: the two series sources every op-amp circuit needs, wired the right way round,
+ * with the middle (COM) as the circuit's ground.
+ */
+const vsplit: PartDef = {
+  type: "vsplit",
+  title: "Split supply (±V)",
+  category: "Sources",
+  prefix: "V",
+  keywords: ["dual supply", "split supply", "bipolar supply", "±12v", "±15v", "vcc vee", "rails", "op-amp supply"],
+  description: "Two equal supplies in series: + is V above COM and − is V below it. Connect COM to ground and the rails to the op-amps' V+ and V−.",
+  pins: [
+    { name: "+", x: 0, y: -40 },
+    { name: "COM", x: 30, y: 0 },
+    { name: "−", x: 0, y: 40 },
+  ],
+  box: { x: -16, y: -40, w: 46, h: 80 },
+  symbol: {
+    paths: ["M0 -40V-30 M0 30V40 M0 -6V6 M0 0H30", "M-4 -24H4 M0 -28V-20", "M-4 20H4", "M-4 -12H4 M0 -16V-8", "M-4 8H4"],
+    circles: [
+      { cx: 0, cy: -18, r: 12 },
+      { cx: 0, cy: 18, r: 12 },
+    ],
+  },
+  params: [p("V", "Each rail", "12", "V")],
+  summary: (v) => `±${withUnit(v.V, "V")}`,
+  spice: (i, n, c) => {
+    const v = c.name("V");
+    return [`${v} ${n[0]} ${n[1]} DC ${sv(i.params.V, "V")}`, `${v}_n ${n[1]} ${n[2]} DC ${sv(i.params.V, "V")}`];
+  },
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+};
+
 const lm317: PartDef = {
   type: "lm317",
   title: "Adjustable regulator (LM317)",
@@ -2482,7 +2555,7 @@ const lm317: PartDef = {
     { name: "OUT", x: 40, y: 0 },
     { name: "ADJ", x: 0, y: 30 },
   ],
-  box: { x: -40, y: -16, w: 80, h: 46 },
+  box: { x: -40, y: -20, w: 80, h: 50 },
   symbol: regBox("LM317", "ADJ"),
   params: [p("ilim", "Current limit", "1.5", "A")],
   spice: (i, n, c) => {
@@ -2517,6 +2590,13 @@ export const OPAMPS: Record<string, OpampModel> = {
   LM741: { label: "LM741 (classic, 1 MHz)", a: 200e3, gbw: 1e6, sr: 0.5e6, voh: 1, vol: 1, vos: 1e-3, ib: 80e-9, iq: 1.7e-3, rout: 75 },
   TL072: { label: "TL072 (JFET, 3 MHz, fast)", a: 200e3, gbw: 3e6, sr: 13e6, voh: 1.5, vol: 1.5, vos: 3e-3, ib: 65e-12, iq: 1.4e-3, rout: 50 },
   MCP6002: { label: "MCP6002 (rail-to-rail, low power)", a: 100e3, gbw: 1e6, sr: 0.6e6, voh: 0.025, vol: 0.025, vos: 2e-3, ib: 1e-12, iq: 0.1e-3, rout: 100 },
+  LM324: { label: "LM324 (quad LM358, single supply)", a: 100e3, gbw: 1.2e6, sr: 0.5e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, iq: 0.7e-3, rout: 50 },
+  NE5532: { label: "NE5532 (low-noise audio, 10 MHz)", a: 100e3, gbw: 10e6, sr: 9e6, voh: 1.5, vol: 1.5, vos: 0.5e-3, ib: 200e-9, iq: 4e-3, rout: 30 },
+  OPA2134: { label: "OPA2134 (hi-fi audio, FET input)", a: 1e6, gbw: 8e6, sr: 20e6, voh: 1, vol: 1, vos: 0.5e-3, ib: 5e-12, iq: 4e-3, rout: 30 },
+  LMV358: { label: "LMV358 (cheap rail-to-rail out, 5 V)", a: 100e3, gbw: 1e6, sr: 1e6, voh: 0.01, vol: 0.01, vos: 1.7e-3, ib: 15e-9, iq: 0.1e-3, rout: 100 },
+  OPA333: { label: "OPA333 (zero-drift precision, µV offset)", a: 1e6, gbw: 350e3, sr: 0.16e6, voh: 0.03, vol: 0.03, vos: 2e-6, ib: 70e-12, iq: 17e-6, rout: 200 },
+  AD8605: { label: "AD8605 (precision CMOS rail-to-rail)", a: 1e6, gbw: 10e6, sr: 5e6, voh: 0.02, vol: 0.02, vos: 20e-6, ib: 1e-12, iq: 1e-3, rout: 50 },
+  OPA356: { label: "OPA356 (high-speed, 200 MHz)", a: 30e3, gbw: 200e6, sr: 300e6, voh: 0.1, vol: 0.1, vos: 2e-3, ib: 3e-12, iq: 8.3e-3, rout: 20 },
 };
 
 function opampSubckt(name: string, m: OpampModel): string {
@@ -3049,6 +3129,8 @@ export const PARTS: PartDef[] = [
   bsource,
   ne555,
   reg78,
+  ldo,
+  vsplit,
   lm317,
   optocoupler,
   not,
@@ -3126,6 +3208,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "rcd") return rcdSym(params.state === "on");
   if (isRelay(type)) return relaySym(params.energized === "1", type === "relay");
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
+  if (type === "ldo") return regBox(`1117-${params.model in AMS1117 ? params.model : "3.3"}`, "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
   if (type === "logicin") return logicInSym(params.state === "1");
   return getDef(type).symbol;
@@ -3135,16 +3218,42 @@ export function defaultParams(def: PartDef): Record<string, string> {
   return Object.fromEntries(def.params.map((q) => [q.key, q.default]));
 }
 
+const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The model of a part that a search names, e.g. "tl072" → the op-amp's TL072 option, "2n3904" →
+ * the NPN's 2N3904. Matches an option's value or the first word of its label, ignoring case and
+ * punctuation, so the part placed from a model-number search is that model, not the default one.
+ */
+export function matchModel(d: PartDef, q: string): { value: string; label: string } | undefined {
+  const s = compact(q);
+  if (s.length < 3) return undefined;
+  const opts = d.params.find((x) => x.key === "model")?.options;
+  return opts?.find((o) => compact(o.value).replace(/^q(?=\d)/, "") === s || compact(o.value) === s || compact(o.label.split(/[\s(]/)[0]) === s);
+}
+
+/** The params to place a part with when a search named one of its models. */
+export function searchParams(d: PartDef, q: string): Record<string, string> | undefined {
+  const m = matchModel(d, q);
+  return m ? { model: m.value } : undefined;
+}
+
 export function searchParts(q: string): PartDef[] {
   const s = q.trim().toLowerCase();
   if (!s) return PARTS;
   const score = (d: PartDef) => {
-    const hay = [d.title, d.type, d.category, ...(d.keywords ?? []), ...(d.params.find((x) => x.key === "model")?.options?.map((o) => o.label) ?? [])]
-      .join(" ")
-      .toLowerCase();
+    if (matchModel(d, s)) return 4;
+    // matches count only at the start of a word: "led" finds LED, not "Voltage-controlled switch"
+    const words = (t: string) => t.toLowerCase().split(/[^a-z0-9µ]+/).filter(Boolean);
+    const hay = words([d.title, d.type, d.category, ...(d.keywords ?? []), ...(d.params.find((x) => x.key === "model")?.options?.map((o) => o.label) ?? [])].join(" "));
+    const title = words(d.title);
+    const qs = words(s);
+    if (!qs.length) return 0;
     if (d.title.toLowerCase().startsWith(s)) return 3;
-    if (d.title.toLowerCase().includes(s)) return 2;
-    return s.split(/\s+/).every((w) => hay.includes(w)) ? 1 : 0;
+    if (qs.every((w) => title.some((t) => t.startsWith(w)))) return 2;
+    // "op-amp" typed as "opamp": also try the words run together
+    if (title.join("").startsWith(qs.join(""))) return 2;
+    return qs.every((w) => hay.some((h) => h.startsWith(w))) ? 1 : 0;
   };
   return PARTS.map((d) => [d, score(d)] as const)
     .filter(([, sc]) => sc > 0)
@@ -3204,6 +3313,8 @@ const DESIGNATORS: Record<string, string> = {
   battery: "BT",
   ne555: "U",
   reg78: "U",
+  ldo: "U",
+  vsplit: "V",
   lm317: "U",
   opamp_ic: "U",
   comparator: "U",

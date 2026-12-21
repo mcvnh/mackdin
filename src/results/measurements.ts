@@ -1,0 +1,120 @@
+/**
+ * The numbers an engineer reads off a plot by hand with the cursors: for a frequency response the
+ * passband gain, −3 dB corner(s), peak and roll-off; for a waveform its swing, average, RMS,
+ * frequency, duty cycle, rise time and overshoot.
+ */
+import { eng } from "../model/units";
+
+export type Measure = [label: string, value: string];
+
+/** x where y crosses level between samples i-1 and i (log-x interpolated on a log axis). */
+function cross(x: number[], y: number[], i: number, level: number, log: boolean) {
+  const t = (level - y[i - 1]) / (y[i] - y[i - 1] || 1);
+  if (!log) return x[i - 1] + t * (x[i] - x[i - 1]);
+  return Math.exp(Math.log(x[i - 1]) + t * (Math.log(x[i]) - Math.log(x[i - 1])));
+}
+
+/** Frequency response, from the magnitude in dB over a log frequency axis. */
+export function acMeasures(f: number[], db: number[]): Measure[] {
+  const n = Math.min(f.length, db.length);
+  if (n < 3 || db.every((v) => v <= -200)) return [];
+  const out: Measure[] = [];
+  let pk = 0;
+  for (let i = 1; i < n; i++) if (db[i] > db[pk]) pk = i;
+  // the reference: the flat part at the low end (low-pass) or at the high end (high-pass);
+  // for a band-pass, the peak itself
+  const lo = db[0];
+  const hi = db[n - 1];
+  const ref = Math.max(lo, hi) >= db[pk] - 0.5 ? Math.max(lo, hi) : db[pk];
+  out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`]);
+  if (db[pk] > ref + 0.1 || (pk > 0 && pk < n - 1 && db[pk] > Math.max(lo, hi) + 0.1))
+    out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`]);
+  const level = ref - 3;
+  const corners: number[] = [];
+  for (let i = 1; i < n; i++) if ((db[i - 1] - level) * (db[i] - level) < 0) corners.push(cross(f, db, i, level, true));
+  if (corners.length) out.push([corners.length > 1 ? "−3 dB" : "−3 dB corner", corners.slice(0, 3).map((c) => eng(c, "Hz", 4)).join(", ")]);
+  if (corners.length >= 2) {
+    const bw = corners[1] - corners[0];
+    out.push(["Bandwidth", eng(bw, "Hz", 3)]);
+    // a band-pass's quality factor: its centre over its bandwidth
+    if (pk > 0 && pk < n - 1) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3)]);
+  }
+  // roll-off over the last decade (or whatever is there), where the response is falling
+  const j = f.findIndex((v) => v >= f[n - 1] / 10);
+  if (j >= 0 && j < n - 1) {
+    const slope = (db[n - 1] - db[j]) / Math.log10(f[n - 1] / f[j]);
+    if (Math.abs(slope) > 3) out.push(["Slope", `${slope.toFixed(1)} dB/dec`]);
+  }
+  return out;
+}
+
+/** A waveform over time. */
+export function tranMeasures(t: number[], y: number[], unit: string): Measure[] {
+  const n = Math.min(t.length, y.length);
+  if (n < 3) return [];
+  let min = Infinity;
+  let max = -Infinity;
+  let area = 0;
+  let sq = 0;
+  for (let i = 0; i < n; i++) {
+    min = Math.min(min, y[i]);
+    max = Math.max(max, y[i]);
+    if (i) {
+      const dt = t[i] - t[i - 1];
+      area += ((y[i] + y[i - 1]) / 2) * dt;
+      sq += ((y[i] * y[i] + y[i - 1] * y[i - 1]) / 2) * dt;
+    }
+  }
+  const span = t[n - 1] - t[0] || 1;
+  const out: Measure[] = [
+    ["Min / max", `${eng(min, unit, 4)} / ${eng(max, unit, 4)}`],
+    ["Peak-to-peak", eng(max - min, unit, 4)],
+    ["Average", eng(area / span, unit, 4)],
+    ["RMS", eng(Math.sqrt(sq / span), unit, 4)],
+  ];
+  const pp = max - min;
+  if (pp <= 1e-9 * Math.max(1, Math.abs(max))) return out.slice(0, 1);
+  const mid = (max + min) / 2;
+  // rising and falling crossings of the midpoint (with a little hysteresis against noise)
+  const rises: number[] = [];
+  const falls: number[] = [];
+  let state = y[0] > mid;
+  const hyst = 0.05 * pp;
+  for (let i = 1; i < n; i++) {
+    if (!state && y[i] > mid + hyst) {
+      state = true;
+      let k = i;
+      while (k > 1 && y[k - 1] > mid) k--;
+      rises.push(cross(t, y, k, mid, false));
+    } else if (state && y[i] < mid - hyst) {
+      state = false;
+      let k = i;
+      while (k > 1 && y[k - 1] < mid) k--;
+      falls.push(cross(t, y, k, mid, false));
+    }
+  }
+  if (rises.length >= 2) {
+    const per = (rises[rises.length - 1] - rises[0]) / (rises.length - 1);
+    out.push(["Frequency", `${eng(1 / per, "Hz", 4)} (T ${eng(per, "s", 3)})`]);
+    const r0 = rises[rises.length - 2];
+    const f0 = falls.find((x) => x > r0);
+    if (f0 !== undefined && f0 < rises[rises.length - 1]) out.push(["Duty", `${((100 * (f0 - r0)) / per).toFixed(1)} %`]);
+  }
+  // the first rising edge: 10–90 % time, and how far it overshoots the level it settles at
+  const lo = min + 0.1 * pp;
+  const hi = min + 0.9 * pp;
+  const i10 = y.findIndex((v, i) => i > 0 && y[i - 1] < lo && v >= lo);
+  if (i10 > 0) {
+    const i90 = y.findIndex((v, i) => i >= i10 && v >= hi);
+    if (i90 > 0) {
+      out.push(["Rise 10–90 %", eng(cross(t, y, i90, hi, false) - cross(t, y, i10, lo, false), "s", 3)]);
+      // the settled high level: the median of the samples above the midpoint after the edge
+      const after = y.slice(i90).filter((v) => v > mid).sort((a, b) => a - b);
+      const settled = after[Math.floor(after.length / 2)];
+      const peak = Math.max(...y.slice(i90, Math.min(n, i90 + Math.max(10, after.length))));
+      const ov = (100 * (peak - settled)) / Math.max(1e-12, settled - min);
+      if (ov > 0.5) out.push(["Overshoot", `${ov.toFixed(1)} %`]);
+    }
+  }
+  return out;
+}

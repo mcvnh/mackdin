@@ -160,3 +160,27 @@ describe("KiCad netlist export", () => {
     }
   });
 });
+
+describe("footprints and BOM", () => {
+  it("SMD mode, a part's own footprint, and a grouped BOM", async () => {
+    const { CircuitBuilder } = await import("../src/io/examples");
+    const { kicadNetlist, bomCsv, PCB_FP, PCB_MPN } = await import("../src/model/kicad");
+    const b = new CircuitBuilder("bom");
+    const r1 = b.add("resistor", 0, 0, { params: { R: "10k" } });
+    b.add("resistor", 0, 100, { params: { R: "10k" } });
+    const q = b.add("npn", 200, 0);
+    const smd = kicadNetlist(b.c, { mount: "smd" });
+    expect(smd.table.find((t) => t.ref === "R1")!.footprint).toBe("Resistor_SMD:R_0805_2012Metric");
+    expect(smd.text).toMatch(/\(ref "Q1"\)[\s\S]*SOT-23/);
+    const p = b.c.parts.find((x) => x.id === r1)!;
+    p.params[PCB_FP] = "Resistor_SMD:R_0603_1608Metric";
+    p.params[PCB_MPN] = "RC0603";
+    const res = kicadNetlist(b.c, { mount: "smd" });
+    expect(res.table.find((t) => t.ref === "R1")!.footprint).toBe("Resistor_SMD:R_0603_1608Metric");
+    expect(b.c.parts.find((x) => x.id === q)).toBeTruthy();
+    const bom = bomCsv(kicadNetlist(b.c).table).trim().split("\n");
+    expect(bom[0]).toBe("Reference,Value,Footprint,Quantity,MPN");
+    expect(bom).toContain("R1,10k,R_0603_1608Metric,1,RC0603");
+    expect(bom.some((l) => l.startsWith("R2,10k,R_Axial"))).toBe(true);
+  });
+});

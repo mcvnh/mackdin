@@ -110,7 +110,7 @@ export interface SymbolStyle {
 export const defaultAnalysis = (): AnalysisConfig => ({
   kind: "tran",
   tran: { step: "10u", stop: "10m", start: "0" },
-  ac: { sweep: "dec", points: "20", fstart: "1", fstop: "1Meg" },
+  ac: { sweep: "dec", points: "50", fstart: "1", fstop: "1Meg" },
   dc: { source: "", start: "0", stop: "5", step: "0.05" },
   extra: "",
 });

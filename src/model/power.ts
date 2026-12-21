@@ -1,5 +1,5 @@
 /**
- * Power in each two-pin part, and parts driven past their rating (a resistor getting too hot,
+ * Power in each part, and parts driven past their rating (a resistor or a regulator getting too hot,
  * an LED with too much current, a lamp on too high a voltage).
  */
 import type { Circuit, PartInstance } from "./types";
@@ -14,6 +14,50 @@ export function partPower(pinNets: string[] | undefined, nodeV: Record<string, n
   const b = v(pinNets[1]);
   if (a === undefined || b === undefined) return undefined;
   return Math.abs((a - b) * i);
+}
+
+/**
+ * Power dissipated in any part from its pin voltages and the current into each pin: Σ V·I over the
+ * pins. The pin currents sum to zero, so the reference doesn't matter. Used for transistors,
+ * regulators and ICs, whose power two-pin V·I can't give.
+ */
+export function pinPower(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined, pinI: number[] | undefined): number | undefined {
+  if (!pinNets || !nodeV || !pinI || pinI.length !== pinNets.length) return undefined;
+  let p = 0;
+  for (let k = 0; k < pinNets.length; k++) {
+    const v = pinNets[k] === "0" ? 0 : nodeV[pinNets[k].toLowerCase()];
+    if (v === undefined || !Number.isFinite(pinI[k])) return undefined;
+    p += v * pinI[k];
+  }
+  return Math.abs(p);
+}
+
+/** Power in a part: two-pin V·I, or Σ V·I over its pins when pin currents were measured. */
+export function dissipation(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined, i: number | undefined, pinI: number[] | undefined): number | undefined {
+  if (pinNets?.length === 2) return partPower(pinNets, nodeV, i);
+  return pinPower(pinNets, nodeV, pinI);
+}
+
+/**
+ * Parts that are limited by heat in their package: what the usual package sheds in free air with no
+ * heatsink, at 25 °C ambient and Tj(max) 125–150 °C. Model names pick a power package.
+ */
+const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number }> = {
+  npn: (p) => (/TIP|BD1|2N3055|D44/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
+  pnp: (p) => (/TIP|BD1|MJ2955|D45/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
+  nmos: (p) => (/IRF|IRL|STP|FQP/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.4 }),
+  pmos: (p) => (/IRF|IRL|STP|FQP/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.4 }),
+  reg78: () => ({ pkg: "TO-220", max: 2 }),
+  lm317: () => ({ pkg: "TO-220", max: 2 }),
+  ldo: () => ({ pkg: "SOT-223", max: 1 }),
+  opamp_ic: () => ({ pkg: "DIP-8", max: 0.8 }),
+  ne555: () => ({ pkg: "DIP-8", max: 0.8 }),
+  comparator: () => ({ pkg: "DIP-8", max: 0.8 }),
+};
+
+/** The package a heat-limited part comes in, and the power it sheds without a heatsink. */
+export function packageOf(p: PartInstance): { pkg: string; max: number } | null {
+  return PACKAGES[p.type]?.(p) ?? null;
 }
 
 export interface Overload {
@@ -34,6 +78,8 @@ export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltag
   if (p.type === "optocoupler") return { kind: "current", max: parseSpice(p.params.ifmax ?? "50m") || 0.05 };
   if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
   if (p.type === "electrolytic") return { kind: "voltage", max: parseSpice(p.params.vrated ?? "25") || 25 };
+  const pk = packageOf(p);
+  if (pk) return { kind: "power", max: pk.max };
   return null;
 }
 
@@ -61,6 +107,11 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
   }
   if (r.kind === "power") {
     if (power === undefined || !(power > r.max)) return null;
+    const pk = packageOf(p);
+    if (pk) {
+      const limit = `the ~${eng(pk.max, "W")} a ${pk.pkg} sheds without a heatsink`;
+      return { actual: eng(power, "W"), limit, message: `${p.name} dissipates ${eng(power, "W")}, over ${limit}: it would overheat. Add a heatsink, or drop less voltage across it.` };
+    }
     const rated = p.type === "lamp" ? `${eng(r.max / 1.2, "W")} lamp` : `${eng(r.max, "W")} rating`;
     return { actual: eng(power, "W"), limit: rated, message: `${p.name} takes ${eng(power, "W")}, over its ${rated}: it would overheat${p.type === "lamp" ? " and burn out" : ""}.` };
   }
@@ -69,7 +120,10 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
 }
 
 /** Every part over its rating, from live operating-point values. */
-export function overloads(c: Circuit, live: { nodeV: Record<string, number>; partI: Record<string, number> } | null | undefined): Map<string, Overload> {
+export function overloads(
+  c: Circuit,
+  live: { nodeV: Record<string, number>; partI: Record<string, number>; pinI?: Record<string, number[]> } | null | undefined,
+): Map<string, Overload> {
   const out = new Map<string, Overload>();
   if (!live) return out;
   const rated = c.parts.filter((p) => ratingOf(p));
@@ -78,7 +132,7 @@ export function overloads(c: Circuit, live: { nodeV: Record<string, number>; par
   for (const p of rated) {
     const i = live.partI[p.id];
     const pins = nets.pinNets.get(p.id);
-    const o = overloadOf(p, partPower(pins, live.nodeV, i), i, partVoltage(pins, live.nodeV));
+    const o = overloadOf(p, dissipation(pins, live.nodeV, i, live.pinI?.[p.id]), i, partVoltage(pins, live.nodeV));
     if (o) out.set(p.id, o);
   }
   return out;

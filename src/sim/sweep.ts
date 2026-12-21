@@ -6,7 +6,7 @@ import { produce } from "immer";
 import type { Circuit, PartInstance } from "../model/types";
 import type { ParamDef } from "../parts/types";
 import { getDef } from "../parts/library";
-import { parseSpice } from "../model/units";
+import { eng, parseSpice } from "../model/units";
 import type { SimResult, Vector } from "./engine";
 import { interp } from "../results/data";
 
@@ -16,9 +16,54 @@ export const SWEEP_SEP = " @ ";
 /** Parameters worth sweeping: numbers with a unit, and sliders (pot position, light level…). */
 export const sweepableParams = (part: PartInstance): ParamDef[] => getDef(part.type).params.filter((q) => q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
 
-/** The values to try, as written ("1k 2k, 4.7k"); bad numbers are dropped, at most MAX_SWEEP. */
+/** A SPICE-style number: 2200 -> "2.2k", 1e6 -> "1Meg", 1e-6 -> "1u". */
+export const spiceNum = (v: number) => eng(v, "", 3).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");
+
+/** Preferred values (E6), the ones a designer reaches for first. */
+const E6 = [1, 1.5, 2.2, 3.3, 4.7, 6.8];
+
+/** The E6 value nearest to v (on a log scale). */
+export function nearestE6(v: number): number {
+  const dec = 10 ** Math.floor(Math.log10(v));
+  const cands = [...E6.map((m) => m * dec), 10 * dec];
+  return cands.reduce((a, b) => (Math.abs(Math.log(b / v)) < Math.abs(Math.log(a / v)) ? b : a));
+}
+
+/** A small seeded random generator, so a Monte-Carlo sweep gives the same values every run. */
+function rng(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+}
+
+/**
+ * The values to try ("1k 2k, 4.7k"), at most MAX_SWEEP. Also understood:
+ * - `log 10n..100n 5`: 5 values spaced evenly on a log scale; `lin 1k..10k 4` on a linear one
+ * - `10k ±5%` (or `+-5%`): the nominal value and both tolerance limits
+ * - `10k ±5% mc 8`: 8 values drawn at random within the tolerance (a Monte-Carlo run)
+ * Bad numbers are dropped.
+ */
 export function sweepValues(text: string): string[] {
-  return text
+  const t = text.trim();
+  const range = /^(log|lin)\s+(\S+?)\s*\.\.\s*(\S+)\s+(\d+)$/i.exec(t);
+  if (range) {
+    const [a, b, n] = [parseSpice(range[2]), parseSpice(range[3]), Math.min(MAX_SWEEP, parseInt(range[4], 10))];
+    if (!Number.isFinite(a) || !Number.isFinite(b) || !(n >= 2)) return [];
+    const log = range[1].toLowerCase() === "log";
+    if (log && !(a > 0 && b > 0)) return [];
+    return Array.from({ length: n }, (_, k) => spiceNum(log ? a * (b / a) ** (k / (n - 1)) : a + ((b - a) * k) / (n - 1)));
+  }
+  const tol = /^(\S+)\s*(?:±|\+-|\+\/-)\s*([\d.]+)\s*%(?:\s+mc\s+(\d+))?$/i.exec(t);
+  if (tol) {
+    const [v, pct] = [parseSpice(tol[1]), parseFloat(tol[2]) / 100];
+    if (!Number.isFinite(v) || !(pct >= 0)) return [];
+    if (tol[3]) {
+      const n = Math.min(MAX_SWEEP, parseInt(tol[3], 10));
+      const r = rng(Math.round(v * 1e15) ^ n);
+      return Array.from({ length: n }, () => spiceNum(v * (1 + pct * (2 * r() - 1))));
+    }
+    return [spiceNum(v * (1 - pct)), tol[1], spiceNum(v * (1 + pct))];
+  }
+  return t
     .split(/[\s,;]+/)
     .map((v) => v.trim())
     .filter((v) => v && !Number.isNaN(parseSpice(v)))

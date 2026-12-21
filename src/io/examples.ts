@@ -533,6 +533,9 @@ export const EXAMPLES: Example[] = [
       b.wire([u1, 2], [b.add("ground", 200, 250), 0]).wire([u1, 1], [rl1, 0]).wire([rl1, 1], [b.add("ground", 300, 290), 0]);
       b.wire([u2, 1], [ra, 0]).wire([ra, 1], [rb, 0]).wire([u2, 2], [ra, 1]).wire([rb, 1], [b.add("ground", 300, 510), 0]);
       b.wire([u2, 1], [rl2, 0]).wire([rl2, 1], [b.add("ground", 380, 450), 0]);
+      // the real LM317 needs a capacitor on its output to stay stable
+      const co = b.add("capacitor", 460, 380, { rot: 1, name: "C1", params: { C: "1u" } });
+      b.wire([rl2, 0], [co, 0]).wire([co, 1], [b.add("ground", 460, 450), 0]);
       b.add("vprobe", 300, 190, { name: "5V" });
       b.add("vprobe", 380, 350, { name: "3V3" });
       return b.analysis({ kind: "op" }).c;

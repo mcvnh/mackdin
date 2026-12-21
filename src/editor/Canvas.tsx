@@ -15,7 +15,7 @@ import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
 import { LED_COLORS } from "../parts/models";
-import { eng, parseSpice } from "../model/units";
+import { eng, liveEng, parseSpice } from "../model/units";
 import { overloads } from "../model/power";
 import { useMeterReadings } from "./meters";
 import type { MeterReading } from "../model/measure";
@@ -62,6 +62,12 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const [wireStart, setWireStart] = useState<Pt | null>(null);
   const [wirePreview, setWirePreview] = useState<Pt[] | null>(null);
   const [screenPos, setScreenPos] = useState<{ x: number; y: number } | null>(null);
+  // a new or opened circuit starts with nothing hovered: no pin marker left where a pin used to be
+  const cid = useStore((s) => s.cid);
+  useEffect(() => {
+    setHoverPin(null);
+    setHoverPart(null);
+  }, [cid]);
 
   const nets = useMemo(() => extractNets(circuit), [circuit]);
   const readings = useMeterReadings(circuit, nets.pinNets);
@@ -203,6 +209,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     // drag takes its snapshot of the circuit (letting go without moving puts that snapshot back)
     const active = document.activeElement as HTMLElement | null;
     if (active?.closest?.("input, textarea, select, [contenteditable=true]")) active.blur();
+    // the board takes the keyboard once clicked, so the shortcuts (/, R, M, Delete) reach it
+    svgRef.current?.focus({ preventScroll: true });
     const st = useStore.getState();
     const w = toWorldPt(e);
     const touch = e.pointerType === "touch";
@@ -249,7 +257,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     }
     if (tool.kind === "place") {
       // stays in place mode for repeated placement; Esc returns to select
-      st.addPart(tool.type, { x: snap(w.x), y: snap(w.y) }, tool.rot, tool.mirror);
+      st.addPart(tool.type, { x: snap(w.x), y: snap(w.y) }, tool.rot, tool.mirror, tool.params);
       // a note is placed once, then written
       if (tool.type === "note") {
         st.set({ tool: { kind: "select" } });
@@ -386,7 +394,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     }
     gesture.current = { kind: "none" };
     if (g.kind === "tapplace") {
-      if (tool.kind === "place") st.addPart(tool.type, g.at, tool.rot, tool.mirror);
+      if (tool.kind === "place") st.addPart(tool.type, g.at, tool.rot, tool.mirror, tool.params);
       return;
     }
     setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
@@ -481,7 +489,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
 
   // the preview is drawn with the part's defaults, like the part it will place (summaries and symbols read them)
   const ghostType = tool.kind === "place" ? tool.type : null;
-  const ghostParams = useMemo(() => (ghostType ? defaultParams(getDef(ghostType)) : {}), [ghostType]);
+  const toolParams = tool.kind === "place" ? tool.params : undefined;
+  const ghostParams = useMemo(() => (ghostType ? { ...defaultParams(getDef(ghostType)), ...toolParams } : {}), [ghostType, toolParams]);
   const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: ghostParams } : null;
 
   const badgeNets = useMemo(() => {
@@ -543,6 +552,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   return (
     <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       <svg
+        tabIndex={-1}
         ref={svgRef}
         className={`canvas tool-${tool.kind}`}
         onPointerDown={onPointerDown}
@@ -556,6 +566,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
           setCursor(null);
           setScreenPos(null);
           setHoverPart(null);
+          setHoverPin(null);
         }}
         onDoubleClick={onDoubleClick}
         onContextMenu={(e) => e.preventDefault()}
@@ -624,7 +635,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
           {badgeNets.map((b) => (
             <g key={b.net} transform={`translate(${b.at.x} ${b.at.y})`} className="v-badge" pointerEvents="none">
               <text y={-5} textAnchor="middle">
-                {eng(b.v, "V").replace(" ", "")}
+                {liveEng(b.v, "V").replace(" ", "")}
               </text>
             </g>
           ))}
@@ -636,6 +647,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         <HoverCard part={hovered} pos={screenPos} pinNets={nets.pinNets.get(hovered.id) ?? []} reading={readings.get(hovered.id)} />
       )}
       {circuit.parts.length === 0 && tool.kind !== "place" && <EmptyHint />}
+      {live && !pageScroll && circuit.parts.length > 0 && <ViewBadge />}
     </div>
   );
 }
@@ -692,17 +704,17 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
         </div>
       ) : live && liveOp?.ok && (
         <div className="hc-vals">
-          {part.type === "vprobe" && v(pinNets[0]) !== undefined && <div>V = {eng(v(pinNets[0])!, "V")}</div>}
-          {vd !== undefined && pinNets.length === 2 && <div>V = {eng(vd, "V")}</div>}
-          {i !== undefined && <div>I = {eng(i, "A")}</div>}
-          {i !== undefined && vd !== undefined && pinNets.length === 2 && <div>P = {eng(Math.abs(i * vd), "W")}</div>}
-          {i !== undefined && vd !== undefined && pinNets.length === 2 && i * vd > 0 && Math.abs(i) > 1e-12 && !SOURCES.has(part.type) && (
+          {part.type === "vprobe" && v(pinNets[0]) !== undefined && <div>V = {liveEng(v(pinNets[0])!, "V")}</div>}
+          {vd !== undefined && pinNets.length === 2 && <div>V = {liveEng(vd, "V")}</div>}
+          {i !== undefined && <div>I = {liveEng(i, "A")}</div>}
+          {i !== undefined && vd !== undefined && pinNets.length === 2 && <div>P = {liveEng(Math.abs(i * vd), "W")}</div>}
+          {i !== undefined && vd !== undefined && pinNets.length === 2 && i * vd > 0 && Math.abs(i) > 1e-9 && !SOURCES.has(part.type) && (
             <div>R = V/I = {eng(Math.abs(vd / i), "Ω")}</div>
           )}
           {pinNets.length > 2 &&
             def.pins.map((pin, k) => (
               <div key={k}>
-                V({pin.name}) = {v(pinNets[k]) !== undefined ? eng(v(pinNets[k])!, "V") : "—"}
+                V({pin.name}) = {v(pinNets[k]) !== undefined ? liveEng(v(pinNets[k])!, "V") : "—"}
               </div>
             ))}
         </div>
@@ -817,7 +829,7 @@ const FlowLabels = memo(function FlowLabels({ segs, electrons }: { segs: FlowSeg
           textAnchor={l.horizontal ? "middle" : "start"}
           className={electrons ? "flow-label electron" : "flow-label"}
         >
-          {compact(eng(l.i, "A"))}
+          {compact(liveEng(l.i, "A"))}
         </text>
       ))}
     </g>
@@ -971,3 +983,35 @@ export const PartView = memo(function PartView({
     </g>
   );
 });
+
+/**
+ * What moment the values on the schematic belong to. With a transient (or sweep) selected, live
+ * values are still the DC operating point, so a blinking LED looks dead until the run is played back.
+ */
+function ViewBadge() {
+  const kind = useStore((s) => s.circuit.analysis.kind);
+  const playT = useStore((s) => s.playT);
+  const playing = useStore((s) => s.playing);
+  const tranRun = useStore((s) => (s.result?.kind === "tran" && s.result.x?.re.length ? s.result.x.re : null));
+  const set = useStore((s) => s.set);
+  if (playT !== null)
+    return (
+      <div className="view-badge playback" role="status">
+        Showing t = {eng(playT, "s")} of the run{playing ? " ▶" : ""}
+        <button className="link" onClick={() => set({ playT: null, playing: false })}>
+          Back to live
+        </button>
+      </div>
+    );
+  if (kind === "op") return null;
+  return (
+    <div className="view-badge" role="status" title="Live values on the schematic are the DC operating point (sources at their t = 0 / DC values)">
+      Schematic shows DC op (t = 0)
+      {kind === "tran" && tranRun && (
+        <button className="link" onClick={() => set({ playT: tranRun[0], playing: true, bottomOpen: true, bottomTab: "plot" })}>
+          ▶ Play the run
+        </button>
+      )}
+    </div>
+  );
+}

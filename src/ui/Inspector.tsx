@@ -1,17 +1,20 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { getDef } from "../parts/library";
 import type { ParamDef } from "../parts/types";
-import { eng, parseSpice } from "../model/units";
+import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { overloadOf, partPower, partVoltage } from "../model/power";
+import { dissipation, overloadOf, packageOf, partVoltage } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
+import { hasTransistorState, transistorState } from "../model/transistor";
+import { FOOTPRINT_PRESETS, PCB_FP, PCB_MPN, footprintOf } from "../model/kicad";
+import type { PartInstance } from "../model/types";
 
 /** On a read-only share link the fields can be read, not changed. */
 function ReadOnlyLock({ children }: { children: ReactNode }) {
@@ -92,6 +95,146 @@ function CommitInput({
 
 const numeric = (u?: string) => !!u && u !== "°";
 
+/**
+ * Frequency and duty cycle for a pulse source, which SPICE describes by width and period, plus
+ * logic-level presets: "a 1 kHz, 50 % GPIO signal" is how a designer thinks of it.
+ */
+function PulseHelper({ part }: { part: PartInstance }) {
+  const commit = useStore((s) => s.commit);
+  const per = parseSpice(part.params.period ?? "");
+  const pw = parseSpice(part.params.width ?? "");
+  const ok = per > 0 && pw >= 0;
+  const freq = ok ? eng(1 / per, "", 4).replace(" ", "").replace("µ", "u") : "";
+  const duty = ok ? String(+((100 * pw) / per).toPrecision(4)) : "";
+  const set = (fn: (p: Record<string, string>) => void) =>
+    commit((d) => {
+      const p = d.parts.find((x) => x.id === part.id);
+      if (p) fn(p.params);
+    });
+  const fmt = (v: number) => eng(v, "", 4).replace(" ", "").replace("µ", "u");
+  const voltage = part.type === "vpulse";
+  return (
+    <div className="pulse-helper">
+      <div className="pulse-row">
+        <div>
+          <label className="lbl">Frequency</label>
+          <CommitInput
+            label="Frequency"
+            value={freq}
+            unit="Hz"
+            invalid={(v) => !(parseSpice(v) > 0)}
+            onCommit={(v) => {
+              const f = parseSpice(v);
+              if (!(f > 0) || !ok) return;
+              const d = pw / per;
+              set((p) => {
+                p.period = fmt(1 / f);
+                p.width = fmt(d / f);
+              });
+            }}
+          />
+        </div>
+        <div>
+          <label className="lbl">Duty cycle</label>
+          <CommitInput
+            label="Duty cycle"
+            value={duty}
+            unit="%"
+            invalid={(v) => !(parseFloat(v) >= 0 && parseFloat(v) <= 100)}
+            onCommit={(v) => {
+              const d = parseFloat(v);
+              if (!(d >= 0 && d <= 100) || !ok) return;
+              set((p) => void (p.width = fmt((per * d) / 100)));
+            }}
+          />
+        </div>
+      </div>
+      {voltage && (
+        <div className="btn-row presets" aria-label="Logic-level presets">
+          {[3.3, 5].map((vh) => (
+            <button
+              key={vh}
+              className="btn small"
+              title={`0 → ${vh} V with 10 ns edges, like a microcontroller pin`}
+              onClick={() =>
+                set((p) => {
+                  p.v1 = "0";
+                  p.v2 = String(vh);
+                  p.rise = "10n";
+                  p.fall = "10n";
+                })
+              }
+            >
+              {vh} V logic
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The part on a board: its footprint (a preset, or any KiCad footprint name) and a part number for the BOM. */
+function PcbSection({ part }: { part: PartInstance }) {
+  const setParam = useStore((s) => s.setParam);
+  const auto = footprintOf({ ...part, params: { ...part.params, [PCB_FP]: "" } });
+  if (!auto) return null;
+  const presets = FOOTPRINT_PRESETS[part.type] ?? [];
+  const own = part.params[PCB_FP] ?? "";
+  const listId = `fp-${part.id}`;
+  return (
+    <details className="extra pcb-section">
+      <summary>PCB · {(own || auto.fp).split(":").pop()}</summary>
+      <label className="lbl">Footprint</label>
+      <CommitInput label="PCB footprint" value={own} placeholder={auto.fp.split(":").pop()} onCommit={(v) => setParam(part.id, PCB_FP, expandFp(v.trim(), presets))} />
+      {presets.length > 0 && (
+        <div className="fp-presets" aria-label="Footprint presets" id={listId}>
+          {presets.map((fp) => (
+            <button key={fp} className={`fp-chip${own === fp ? " on" : ""}`} onClick={() => setParam(part.id, PCB_FP, own === fp ? "" : fp)} title={fp}>
+              {shortFp(fp)}
+            </button>
+          ))}
+        </div>
+      )}
+      <label className="lbl">Part number (MPN)</label>
+      <CommitInput label="Manufacturer part number" value={part.params[PCB_MPN] ?? ""} placeholder="e.g. RC0805FR-0710KL" onCommit={(v) => setParam(part.id, PCB_MPN, v.trim())} />
+      <p className="muted small">Used by Export for PCB and its BOM. Empty: the export's THT/SMD default.</p>
+    </details>
+  );
+}
+
+/** "R_0805_2012Metric" -> "0805", "SOT-23" stays, "TO-92_Inline" -> "TO-92". */
+const shortFp = (fp: string) => {
+  const n = fp.split(":").pop()!;
+  return /_(\d{4})_\d{4}Metric$/.exec(n)?.[1] ?? n.replace(/^(R|C|L|D|LED|CP)_/, "").replace(/_(Inline|Vertical|Horizontal).*$/, "").replace(/_W7\.62mm$|_3\.9x4\.9mm_P1\.27mm$|_3x3mm_P0\.65mm$/, "");
+};
+/** A short name typed in ("0603", "SOT-23") becomes its preset's full KiCad name. */
+const expandFp = (v: string, presets: string[]) => (v && !v.includes(":") ? (presets.find((p) => shortFp(p).toLowerCase() === v.toLowerCase()) ?? v) : v);
+
+/** A transistor's currents, junction voltages and region at the live operating point. */
+function TransistorReadout({ part, pinNets }: { part: PartInstance; pinNets: string[] | undefined }) {
+  const liveOp = useStore((s) => s.liveOp);
+  const pinI = liveOp?.pinI?.[part.id];
+  if (!liveOp || !pinNets || !pinI) return null;
+  const v = pinNets.map((n) => (n === "0" ? 0 : (liveOp.nodeV[n.toLowerCase()] ?? NaN)));
+  const s = transistorState(part.type, v, pinI);
+  if (!s) return null;
+  return (
+    <dl className="kv live-vals transistor">
+      <dt>Region</dt>
+      <dd>
+        <b>{s.region}</b>
+      </dd>
+      {s.rows.map(([k, val]) => (
+        <Fragment key={k}>
+          <dt>{k}</dt>
+          <dd>{val}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
 export function Inspector() {
   const selParts = useStore((s) => s.selParts);
   const selWires = useStore((s) => s.selWires);
@@ -149,7 +292,7 @@ export function Inspector() {
             {v !== undefined && st.live && (
               <>
                 <dt>Voltage</dt>
-                <dd>{eng(v, "V", 5)}</dd>
+                <dd>{liveEng(v, "V", 5)}</dd>
               </>
             )}
           </dl>
@@ -275,7 +418,8 @@ function PartInspector({ partId }: { partId: string }) {
   const def = getDef(part.type);
   const i = st.liveOp?.partI[part.id];
   const pinNets = extractNets(st.circuit).pinNets.get(part.id);
-  const power = st.live ? partPower(pinNets, st.liveOp?.nodeV, i) : undefined;
+  const power = st.live ? dissipation(pinNets, st.liveOp?.nodeV, i, st.liveOp?.pinI?.[part.id]) : undefined;
+  const pkg = packageOf(part);
   const over = st.live ? overloadOf(part, power, i, partVoltage(pinNets, st.liveOp?.nodeV)) : null;
 
   const field = (q: ParamDef) => {
@@ -350,7 +494,9 @@ function PartInspector({ partId }: { partId: string }) {
             {field(q)}
           </div>
         ))}
+        {(part.type === "vpulse" || part.type === "ipulse") && <PulseHelper part={part} />}
         <UserPartActions type={part.type} />
+        <PcbSection part={part} />
       </ReadOnlyLock>
       {/* operating the part (not editing it) works on a read-only share link too */}
       {part.type === "fuse" && part.params.state === "blown" && (
@@ -368,14 +514,23 @@ function PartInspector({ partId }: { partId: string }) {
           Toggle switch
         </button>
       )}
-      {st.live && i !== undefined && (
+      {st.live && hasTransistorState(part.type) && <TransistorReadout part={part} pinNets={pinNets} />}
+      {st.live && (i !== undefined || power !== undefined) && (
         <dl className="kv live-vals">
-          <dt>Current</dt>
-          <dd>{eng(i, "A", 4)}</dd>
+          {/* a transistor's one "current" is ambiguous: its readout above names Ic/Ib/Id */}
+          {i !== undefined && !hasTransistorState(part.type) && (
+            <>
+              <dt>Current</dt>
+              <dd>{liveEng(i, "A", 4)}</dd>
+            </>
+          )}
           {power !== undefined && (
             <>
               <dt>Power</dt>
-              <dd>{eng(power, "W", 3)}</dd>
+              <dd title={pkg ? `A ${pkg.pkg} sheds about ${eng(pkg.max, "W")} in free air (25 °C, no heatsink)` : undefined}>
+                {liveEng(power, "W", 3)}
+                {pkg && <span className="muted"> of ~{eng(pkg.max, "W")} ({pkg.pkg})</span>}
+              </dd>
             </>
           )}
         </dl>

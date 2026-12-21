@@ -58,12 +58,24 @@ const PREFIXES: [number, string][] = [
   [1e-9, "n"],
   [1e-12, "p"],
   [1e-15, "f"],
+  [1e-18, "a"],
 ];
 
-/** Format a number with an engineering prefix: 0.0047 -> "4.7m". */
+/** Units that are logarithms or angles: a prefix on them is meaningless ("-6 kdB"). */
+const NO_PREFIX = new Set(["dB", "°", "%"]);
+
+/** Format a number with an engineering prefix: 0.0047 -> "4.7m". Decibels, degrees and percentages get none. */
 export function eng(v: number, unit = "", digits = 3): string {
+  if (NO_PREFIX.has(unit)) {
+    // a zero magnitude is -∞ dB (magDb floors it at 1e-300, i.e. -6000 dB)
+    if (unit === "dB" && (v === -Infinity || v <= -1000)) return "−∞ dB";
+    if (!Number.isFinite(v)) return `${v > 0 ? "∞" : "−∞"} ${unit}`;
+    const n = Math.abs(v) >= 10 ** digits ? v.toFixed(0) : trimNum(v, digits);
+    return unit === "°" ? `${n}°` : `${n} ${unit}`;
+  }
   if (!Number.isFinite(v)) return String(v);
-  if (v === 0) return `0 ${unit}`.trim();
+  // below atto there is nothing physical to show: never print raw exponents like "9.79e-21 W"
+  if (v === 0 || Math.abs(v) < 1e-18) return `0 ${unit}`.trim();
   const a = Math.abs(v);
   for (const [mul, p] of PREFIXES) {
     if (a >= mul * 0.9995) {
@@ -77,4 +89,16 @@ export function eng(v: number, unit = "", digits = 3): string {
 function trimNum(n: number, digits: number) {
   const s = n.toPrecision(digits);
   return s.includes("e") ? s : String(parseFloat(s));
+}
+
+/**
+ * Below these, a live operating-point value is the solver's leakage (gmin, junction saturation
+ * currents), not something in the circuit: "4.04 nV" on an undriven wire reads as a real signal.
+ */
+const LIVE_FLOOR: Record<string, number> = { V: 1e-6, A: 1e-9, W: 1e-9 };
+
+/** Format a live schematic reading: like eng, but leakage-level values show as 0. */
+export function liveEng(v: number, unit: string, digits = 3): string {
+  const floor = LIVE_FLOOR[unit];
+  return eng(floor !== undefined && Math.abs(v) < floor ? 0 : v, unit, digits);
 }

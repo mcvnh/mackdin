@@ -24,6 +24,93 @@ export interface KicadResult {
   warnings: string[];
   /** parts left out because they only measure (no warning: nothing is lost) */
   omitted: string[];
+  /** every placed part with its footprint, for a check before download */
+  table: { ref: string; value: string; footprint: string; mpn: string }[];
+}
+
+/** Parameter keys a part carries for the board (not used by the simulation). */
+export const PCB_FP = "pcb_fp";
+export const PCB_MPN = "mpn";
+
+export type Mount = "tht" | "smd";
+
+const SOT23 = "Package_TO_SOT_SMD:SOT-23";
+const SOIC8 = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
+
+/**
+ * The surface-mount version of a through-hole footprint, with the pad order it needs: SOT-23 is
+ * B-E-C (pad 1 base) for a BJT and G-S-D for a MOSFET, unlike TO-92.
+ */
+function smdOf(type: string, spec: Spec): Spec | null {
+  const fp = spec.fp;
+  switch (type) {
+    case "resistor":
+      return { ...spec, fp: "Resistor_SMD:R_0805_2012Metric" };
+    case "capacitor":
+      return { ...spec, fp: "Capacitor_SMD:C_0805_2012Metric" };
+    case "electrolytic":
+      return { ...spec, fp: "Capacitor_SMD:CP_Elec_5x5.4" };
+    case "inductor":
+      return { ...spec, fp: "Inductor_SMD:L_1206_3216Metric" };
+    case "led":
+      return { ...spec, fp: "LED_SMD:LED_0805_2012Metric" };
+    case "photodiode":
+      return null;
+    case "npn":
+    case "pnp":
+      // pins C, B, E -> SOT-23 pads 3, 1, 2
+      return { ...spec, fp: SOT23, pads: ["3", "1", "2"] };
+    case "nmos":
+    case "pmos":
+      // pins D, G, S -> SOT-23 pads 3, 1, 2
+      return { ...spec, fp: SOT23, pads: ["3", "1", "2"] };
+  }
+  if (fp === DO35) return { ...spec, fp: "Diode_SMD:D_SOD-123" };
+  if (fp === DO41) return { ...spec, fp: "Diode_SMD:D_SMA" };
+  if (fp === DIP8) return { ...spec, fp: SOIC8 };
+  return null;
+}
+
+/** Footprints offered in the Inspector: the usual sizes, THT and SMD. */
+export const FOOTPRINT_PRESETS: Record<string, string[]> = {
+  resistor: ["Resistor_SMD:R_0402_1005Metric", "Resistor_SMD:R_0603_1608Metric", "Resistor_SMD:R_0805_2012Metric", "Resistor_SMD:R_1206_3216Metric", "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal"],
+  capacitor: ["Capacitor_SMD:C_0402_1005Metric", "Capacitor_SMD:C_0603_1608Metric", "Capacitor_SMD:C_0805_2012Metric", "Capacitor_SMD:C_1206_3216Metric", "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm"],
+  electrolytic: ["Capacitor_SMD:CP_Elec_4x5.4", "Capacitor_SMD:CP_Elec_5x5.4", "Capacitor_SMD:CP_Elec_6.3x5.4", "Capacitor_THT:CP_Radial_D5.0mm_P2.00mm", "Capacitor_THT:CP_Radial_D8.0mm_P3.50mm"],
+  led: ["LED_SMD:LED_0603_1608Metric", "LED_SMD:LED_0805_2012Metric", "LED_THT:LED_D3.0mm", "LED_THT:LED_D5.0mm"],
+  diode: ["Diode_SMD:D_SOD-123", "Diode_SMD:D_SOD-323", "Diode_SMD:D_SMA", "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal", "Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal"],
+  npn: [SOT23, "Package_TO_SOT_THT:TO-92_Inline", "Package_TO_SOT_THT:TO-220-3_Vertical"],
+  nmos: [SOT23, "Package_TO_SOT_THT:TO-92_Inline", "Package_TO_SOT_THT:TO-220-3_Vertical"],
+  opamp_ic: [SOIC8, "Package_SO:MSOP-8_3x3mm_P0.65mm", "Package_DIP:DIP-8_W7.62mm"],
+};
+FOOTPRINT_PRESETS.pnp = FOOTPRINT_PRESETS.npn;
+FOOTPRINT_PRESETS.pmos = FOOTPRINT_PRESETS.nmos;
+FOOTPRINT_PRESETS.schottky = FOOTPRINT_PRESETS.zener = FOOTPRINT_PRESETS.diode;
+FOOTPRINT_PRESETS.ne555 = FOOTPRINT_PRESETS.comparator = FOOTPRINT_PRESETS.opamp_ic;
+
+export const W_CUSTOM_FP = "Footprint chosen by hand: check its pad numbers match the pins";
+
+/**
+ * The footprint a part gets on the board: its own choice (the Inspector's PCB footprint), else the
+ * board-wide THT/SMD default. Null for parts that aren't placed (meters, ideal blocks).
+ */
+export function footprintOf(inst: PartInstance, mount: Mount = "tht"): Spec | null {
+  const def = getDef(inst.type);
+  const rule = ruleFor(inst, def.pins.length);
+  if (typeof rule === "string") return null;
+  return resolveSpec(inst, rule, mount);
+}
+
+function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
+  const smd = smdOf(inst.type, rule);
+  const own = inst.params[PCB_FP]?.trim();
+  if (own) {
+    if (own === rule.fp) return rule;
+    if (smd && own === smd.fp) return smd;
+    // a preset of the same package family as the default keeps its pad order
+    const sot = own === SOT23 && smd ? smd : null;
+    return sot ?? { ...rule, fp: own, warn: rule.pads ? W_CUSTOM_FP : rule.warn };
+  }
+  return mount === "smd" && smd ? smd : rule;
 }
 
 interface Spec {
@@ -137,6 +224,11 @@ function ruleFor(inst: PartInstance, pinCount: number): Rule {
       if (m.startsWith("78L")) return { fp: TO92, sym: "Regulator_Linear:L78L05_TO92", pads: ["3", "1", "2"], value: m };
       return { fp: TO220, sym: "Regulator_Linear:L7805", pads: ["1", "3", "2"], value: `L${m}` };
     }
+    case "ldo":
+      // AMS1117 SOT-223: 1 GND/ADJ, 2 OUT (and tab), 3 IN; pins IN, OUT, GND
+      return { fp: "Package_TO_SOT_SMD:SOT-223-3_TabPin2", sym: `Regulator_Linear:AMS1117-${p.model || "3.3"}`, pads: ["3", "2", "1"], value: `AMS1117-${p.model || "3.3"}` };
+    case "vsplit":
+      return header(pinCount, `±${p.V}V supply`);
     case "lm317":
       // TO-220 ADJ, OUT, IN: pins IN, OUT, ADJ
       return { fp: TO220, sym: "Regulator_Linear:LM317_TO-220", pads: ["3", "2", "1"], value: "LM317" };
@@ -257,6 +349,7 @@ interface Comp {
   ref: string;
   value: string;
   spec: Spec;
+  mpn?: string;
   type: string;
   id: string;
   pins: { pad: string; name: string; key: string }[];
@@ -286,7 +379,8 @@ const cleanRef = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_") || "X";
 /** Replace {param} in a component's inside with the instance's value (plain substitution, for labels). */
 const subst = (v: string, params: Record<string, string>) => v.replace(/\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}/g, (m, k) => params[k] ?? m);
 
-export function kicadNetlist(c: Circuit, opts: { date?: Date } = {}): KicadResult {
+export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount } = {}): KicadResult {
+  const mount = opts.mount ?? "tht";
   const dsu = new DSU();
   const comps: Comp[] = [];
   const warn = new Map<string, string[]>();
@@ -332,7 +426,8 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date } = {}): KicadResul
         continue;
       }
 
-      const rule = ruleFor(inst, def.pins.length);
+      const rule0 = ruleFor(inst, def.pins.length);
+      const rule = typeof rule0 === "string" ? rule0 : resolveSpec(inst, rule0, mount);
       if (rule === "omit") {
         if (!["ground", "label", "port", "note"].includes(inst.type)) omitted.push(label);
         continue;
@@ -353,6 +448,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date } = {}): KicadResul
         ref,
         value: (rule.value ?? def.title).trim() || def.title,
         spec: rule,
+        mpn: inst.params[PCB_MPN]?.trim() || undefined,
         type: inst.type,
         id: `${scope}/${inst.id}`,
         pins: def.pins.map((pin, i) => ({ pad: pads[i], name: pin.name, key: keys[i] })),
@@ -412,6 +508,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date } = {}): KicadResul
     L.push(`      (footprint ${q(comp.spec.fp)})`);
     L.push(`      (libsource (lib ${q(lib)}) (part ${q(part)}) (description ""))`);
     L.push(`      (property (name "MackDin part") (value ${q(comp.type)}))`);
+    if (comp.mpn) L.push(`      (property (name "MPN") (value ${q(comp.mpn)}))`);
     L.push(`      (sheetpath (names "/") (tstamps "/"))`);
     L.push(`      (tstamps ${q(uuidOf(comp.id))}))`);
   }
@@ -427,5 +524,24 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date } = {}): KicadResul
 
   const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
   if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
-  return { text: L.join("\n") + "\n", parts: comps.length, nets: netNames.length, warnings, omitted };
+  const table = comps.map((comp) => ({ ref: comp.ref, value: comp.value, footprint: comp.spec.fp, mpn: comp.mpn ?? "" }));
+  return { text: L.join("\n") + "\n", parts: comps.length, nets: netNames.length, warnings, omitted, table };
+}
+
+/**
+ * A bill of materials, one line per distinct part (same value, footprint and MPN), with its
+ * references and quantity: what goes to the assembler with the Gerbers.
+ */
+export function bomCsv(table: KicadResult["table"]): string {
+  const groups = new Map<string, { refs: string[]; value: string; footprint: string; mpn: string }>();
+  for (const r of table) {
+    const k = `${r.value}\u0000${r.footprint}\u0000${r.mpn}`;
+    const g = groups.get(k) ?? { refs: [], value: r.value, footprint: r.footprint, mpn: r.mpn };
+    g.refs.push(r.ref);
+    groups.set(k, g);
+  }
+  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const byRef = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+  const rows = [...groups.values()].sort((a, b) => byRef(a.refs.sort(byRef)[0], b.refs.sort(byRef)[0]));
+  return ["Reference,Value,Footprint,Quantity,MPN", ...rows.map((g) => [g.refs.join(" "), g.value, g.footprint.split(":").pop()!, String(g.refs.length), g.mpn].map(esc).join(","))].join("\n") + "\n";
 }

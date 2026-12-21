@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
 import { generateNetlist } from "../src/model/netlist";
 import { EXAMPLES } from "../src/io/examples";
-import { mergeRuns, splitSwept, sweepLabel, sweepTarget, sweepValues, withValue } from "../src/sim/sweep";
+import { mergeRuns, nearestE6, splitSwept, sweepLabel, sweepTarget, sweepValues, withValue } from "../src/sim/sweep";
+import { parseSpice } from "../src/model/units";
 import { magDb } from "../src/results/data";
 
 describe("parameter sweep", () => {
@@ -58,5 +59,26 @@ describe("parameter sweep", () => {
     expect(m.vectors.map((v) => v.name)).toEqual(["v(a) @ a", "v(a) @ b"]);
     expect(m.vectors[1].re).toEqual([0, 5 + (20 - 5) * (0.5 / 1.5), 20]);
     expect(m.ms).toBe(2);
+  });
+});
+
+describe("sweep value syntax", () => {
+  it("log and lin ranges", () => {
+    expect(sweepValues("log 10n..100n 3")).toEqual(["10n", "31.6n", "100n"]);
+    expect(sweepValues("lin 1..5 5")).toEqual(["1", "2", "3", "4", "5"]);
+  });
+  it("tolerance gives the nominal value and both limits", () => {
+    expect(sweepValues("10k ±5%")).toEqual(["9.5k", "10k", "10.5k"]);
+    expect(sweepValues("10k +-10%")).toEqual(["9k", "10k", "11k"]);
+  });
+  it("Monte-Carlo stays within tolerance and is repeatable", () => {
+    const a = sweepValues("10k ±5% mc 8");
+    expect(a).toHaveLength(8);
+    for (const v of a) expect(Math.abs(parseSpice(v) - 1e4)).toBeLessThanOrEqual(500.1);
+    expect(sweepValues("10k ±5% mc 8")).toEqual(a);
+  });
+  it("E6 neighbours", () => {
+    expect(nearestE6(11e-9)).toBeCloseTo(10e-9, 15);
+    expect(nearestE6(44e-9)).toBeCloseTo(47e-9, 15);
   });
 });

@@ -51,6 +51,14 @@ export function analysisLine(a: AnalysisConfig, dcSource: string | null): string
 
 export const SWEEPABLE = new Set(["vdc", "idc", "vsin", "vpulse", "isin"]);
 
+/**
+ * Integration method for transient runs. ngspice's default (trapezoidal) rings on high-impedance
+ * nodes after a fast edge: an "off" transistor driving an LED showed ~0.3 mA of current that isn't
+ * there. Gear is stable on switching circuits; an explicit method= in the extra directives wins.
+ */
+export const TRAN_METHOD = ".options method=gear";
+const USER_METHOD = /^\s*\.options?\b.*\bmethod\s*=/im;
+
 /** Statements refused in extra directives: control scripts and file access. */
 export const UNSAFE = /^\s*\.(control|endc|include|inc|lib|shell|exec)\b/i;
 
@@ -145,6 +153,19 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     else warnings.push(`${owner.name} pin ${pin?.name ?? "?"} isn't connected to anything (net ${nm}).`);
   }
 
+  // a regulator that needs an output capacitor to be stable in the real world: the model is stable
+  // without one, so say it, or the board oscillates where the simulation didn't
+  for (const p of c.parts) {
+    if (p.type !== "ldo" && p.type !== "lm317") continue;
+    const out = nets.pinNets.get(p.id)?.[1];
+    if (!out || nets.dangling.has(out)) continue;
+    const hasCap = c.parts.some((q) => (q.type === "capacitor" || q.type === "electrolytic") && nets.pinNets.get(q.id)?.includes(out));
+    if (!hasCap)
+      warnings.push(
+        `${p.name} has no capacitor on OUT: the real ${p.type === "ldo" ? "AMS1117 needs 10 µF or more" : "LM317 needs about 1 µF"} there to stay stable (the simulation can't show the oscillation).`,
+      );
+  }
+
   let dcSource: string | null = null;
   if (c.analysis.kind === "dc") {
     const want = c.analysis.dc.source;
@@ -166,6 +187,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     // (component pins are open ends too when a component's inside is simulated on its own)
     ...(nets.dangling.size || c.parts.some((p) => p.type === "port") ? [".options rshunt=1e12"] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
+    ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
     ...(opts.analysis === "main" ? [analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && c.analysis.extra.trim() ? [c.analysis.extra.trim()] : []),
     // .param values are needed by every run (live, sweeps), not only the main analysis

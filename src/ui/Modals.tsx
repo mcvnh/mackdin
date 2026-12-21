@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { SHORTCUTS } from "./shortcuts";
-import { getDef, searchParts, defaultParams, PART_MAP } from "../parts/library";
+import { getDef, searchParts, defaultParams, PART_MAP, matchModel, searchParams } from "../parts/library";
+import type { PartDef } from "../parts/types";
 import { PartIcon } from "../editor/PartSymbol";
 import { generateNetlist } from "../model/netlist";
 import { CircuitBuilder } from "../io/examples";
@@ -170,7 +171,7 @@ function SearchPalette() {
   const [i, setI] = useState(0);
   const set = useStore((s) => s.set);
   const results = useMemo(() => searchParts(q).slice(0, 12), [q]);
-  const pick = (type: string) => set({ modal: null, tool: { kind: "place", type, rot: 0, mirror: false }, selParts: [], selWires: [] });
+  const pick = (d: PartDef) => set({ modal: null, tool: { kind: "place", type: d.type, rot: 0, mirror: false, params: searchParams(d, q) }, selParts: [], selWires: [] });
   return (
     <div className="modal-backdrop top" onPointerDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
       <div className="palette" role="dialog" aria-label="Find a part">
@@ -186,16 +187,24 @@ function SearchPalette() {
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") (e.preventDefault(), setI((x) => Math.min(results.length - 1, x + 1)));
             if (e.key === "ArrowUp") (e.preventDefault(), setI((x) => Math.max(0, x - 1)));
-            if (e.key === "Enter" && results[i]) pick(results[i].type);
+            if (e.key === "Enter" && results[i]) pick(results[i]);
             if (e.key === "Escape") set({ modal: null });
           }}
         />
         <ul>
           {results.map((d, k) => (
             <li key={d.type}>
-              <button className={`pal-item${k === i ? " on" : ""}`} onMouseEnter={() => setI(k)} onClick={() => pick(d.type)}>
+              <button className={`pal-item${k === i ? " on" : ""}`} onMouseEnter={() => setI(k)} onClick={() => pick(d)}>
                 <PartIcon type={d.type} size={28} />
-                <span>{d.title}</span>
+                <span>
+                  {matchModel(d, q) ? (
+                    <>
+                      {matchModel(d, q)!.label} <span className="muted">{d.title}</span>
+                    </>
+                  ) : (
+                    d.title
+                  )}
+                </span>
                 <span className="muted small">{d.category}</span>
               </button>
             </li>

@@ -17,7 +17,7 @@ let lastMainMs = 0;
 export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getState().circuit): Record<string, string> {
   const out: Record<string, string> = {};
   if (!nl) return out;
-  for (const net of nl.nets.netPoints.keys()) if (net !== "0") out[`v(${net.toLowerCase()})`] = `V(${net})`;
+  for (const net of nl.nets.netPoints.keys()) if (net !== "0") out[`v(${net.toLowerCase()})`] = `V(${pinNetName(net, nl, circuit) ?? net})`;
   for (const [id, vec] of nl.currents) {
     const p = circuit.parts.find((x) => x.id === id);
     if (p) out[vec] = `I(${p.name})`;
@@ -37,6 +37,37 @@ export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getSta
       if (sn) out[`v(${powerNode(sn)})`] = `P(${p.name})`;
     }
   return out;
+}
+
+/** Parts whose pins name a net best: the active part a designer reasons about, then passives, sources last. */
+const NAME_RANK: Record<string, number> = { Semiconductors: 0, ICs: 0, Amplifiers: 0, Logic: 1, Passive: 2, Sources: 4 };
+
+/**
+ * An automatic net name (N001) means nothing to the reader: name it after a pin it touches,
+ * "Q1.C", preferring a transistor's or IC's pin over a resistor's. Named nets keep their name.
+ */
+export function pinNetName(net: string, nl: NetlistResult, circuit: Circuit): string | null {
+  if (!/^n\d+$/i.test(net)) return null;
+  let best: { rank: number; name: string } | null = null;
+  for (const p of circuit.parts) {
+    const nets = nl.nets.pinNets.get(p.id);
+    const k = nets?.indexOf(net) ?? -1;
+    if (k < 0) continue;
+    const def = getDef(p.type);
+    if (!def.pins[k] || def.category === "Probes & wiring" || p.type === "ground" || p.type === "label") continue;
+    const rank = NAME_RANK[def.category] ?? 3;
+    if (!best || rank < best.rank) best = { rank, name: `${p.name}.${def.pins.length > 2 || !/^\d+$/.test(def.pins[k].name) ? def.pins[k].name : k + 1}` };
+  }
+  return best?.name ?? null;
+}
+
+/** A sweep's runs of one signal in one hue, light (first value) to dark (last). */
+export function shade(hex: string, k: number, n: number): string {
+  if (n < 2) return hex;
+  const t = 0.6 * (1 - k / (n - 1)); // share of white mixed in
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mixed = c.map((v) => Math.round(v + (255 - v) * t));
+  return `#${mixed.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** Helper nodes the user didn't draw: sense sources, hidden nodes, sweep runs, and nodes inside components ("xu1.n001"). */
@@ -71,11 +102,33 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
     return PALETTE[ci++ % PALETTE.length];
   };
   const visibleNow = r.vectors.filter((v) => next[v.name]?.visible).length;
+  // what the user had picked, per signal: a sweep (or a new sweep value) keeps that selection
+  const picked = new Map<string, boolean>();
+  for (const [name, t] of Object.entries(traces)) {
+    const base = splitSwept(name).base;
+    picked.set(base, (picked.get(base) ?? false) || t.visible);
+  }
+  // a sweep's runs of one signal share a hue: the colour the signal already has, or a new one
+  const runs = new Map<string, string[]>();
+  for (const v of r.vectors) {
+    const { base, run } = splitSwept(v.name);
+    if (run) runs.set(base, [...(runs.get(base) ?? []), v.name]);
+  }
+  const hue = new Map<string, string>();
+  for (const base of runs.keys()) {
+    const known = traces[base]?.color ?? Object.entries(traces).find(([n]) => splitSwept(n).base === base)?.[1].color;
+    hue.set(base, known && PALETTE.includes(known) ? known : pick());
+  }
   for (const v of r.vectors) {
     const wasKnown = !!next[v.name];
-    const base = splitSwept(v.name).base;
+    const { base, run } = splitSwept(v.name);
     const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base);
-    if (!wasKnown) next[v.name] = { color: pick(), visible: probeDefault };
+    if (run) {
+      const all = runs.get(base)!;
+      next[v.name] = { color: shade(hue.get(base)!, all.indexOf(v.name), all.length), visible: next[v.name]?.visible ?? picked.get(base) ?? probeDefault };
+      continue;
+    }
+    if (!wasKnown) next[v.name] = { color: pick(), visible: picked.get(base) ?? probeDefault };
     // if probes were added or removed since, follow them
     else if (probeVecs.size && probeVecs.has(base) && !visibleNow) next[v.name] = { ...next[v.name], visible: true };
   }
@@ -111,6 +164,21 @@ function setupState(errors: string[]) {
     : { status: "error" as const, simError: errors.join("\n"), simHint: null };
 }
 
+/**
+ * A failed live run on a circuit that still has loose pins: the solver's own message ("timestep too
+ * small", "singular matrix") is about the unfinished wiring, so say that instead, as a hint.
+ */
+function wiringHint(nl: NetlistResult | null) {
+  const loose = nl?.warnings.filter((w) => /isn't connected/.test(w)) ?? [];
+  if (!loose.length) return null;
+  const list = loose.slice(0, 3).map((w) => w.replace(/ \(net [^)]*\)/, "").replace(/\.$/, ""));
+  return {
+    status: "idle" as const,
+    simError: null,
+    simHint: `Finish wiring: ${loose.length} unconnected pin${loose.length === 1 ? "" : "s"} (${list.join("; ")}${loose.length > 3 ? "; …" : ""}). Results appear once everything is connected.`,
+  };
+}
+
 /** Run the configured analysis (or the custom netlist). */
 export async function runMain(opts: { fromLive?: boolean } = {}) {
   const st = useStore.getState();
@@ -136,14 +204,16 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     lastMainMs = performance.now() - t0;
     if (my !== seq || replaced(st.circuit)) return;
     if (r.ok) updateTraces(r, nl);
+    const hint = !r.ok && opts.fromLive ? wiringHint(nl) : null;
+    if (hint) return void useStore.setState({ ...hint, resultNetlist: nl, engineReady: true });
     useStore.setState({
       result: r.ok ? r : useStore.getState().result,
       resultNetlist: nl,
       status: r.ok ? "done" : "error",
       simError: r.ok ? null : r.errors.join("\n"),
       engineReady: true,
-      // with the flow view on, live runs supply liveOp (they also measure pin currents)
-      ...(r.ok && r.kind === "op" && nl && !(useStore.getState().live && useStore.getState().flow !== "off") ? { liveOp: toLiveOp(r, nl, st.circuit) } : {}),
+      // with live on, live runs supply liveOp (they also measure pin currents)
+      ...(r.ok && r.kind === "op" && nl && !useStore.getState().live ? { liveOp: toLiveOp(r, nl, st.circuit) } : {}),
       ...(!opts.fromLive && !useStore.getState().bottomOpen ? { bottomOpen: true } : {}),
     });
     if (r.ok && !opts.fromLive && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
@@ -192,9 +262,9 @@ async function runLive() {
   if (!st.live || st.netlistMode === "custom") return;
   const my = ++liveSeq;
   const kind = st.circuit.analysis.kind;
-  const flow = st.flow !== "off";
-  if (kind === "op" && !flow) return runMain({ fromLive: true });
-  const nl = generateNetlist(st.circuit, { analysis: "op", saveCurrents: true, pinCurrents: flow });
+  // pin currents are always measured: the current-flow view draws them, and every part's power
+  // (a transistor's or regulator's, not only a two-pin part's) is worked out from them
+  const nl = generateNetlist(st.circuit, { analysis: "op", saveCurrents: true, pinCurrents: true });
   if (nl.errors.length) {
     useStore.setState({ liveOp: null, ...setupState(nl.errors), resultNetlist: nl });
     return;
@@ -203,7 +273,7 @@ async function runLive() {
     const r = await simulate(nl.text);
     if (my !== liveSeq || replaced(st.circuit)) return;
     useStore.setState({ liveOp: r.ok ? toLiveOp(r, nl, st.circuit) : null, engineReady: true });
-    if (!r.ok) useStore.setState({ status: "error", simError: r.errors.join("\n") });
+    if (!r.ok) return void useStore.setState(wiringHint(nl) ?? { status: "error", simError: r.errors.join("\n") });
   } catch {
     // the run failed or timed out: don't keep showing values (and current flow) from an older circuit
     if (my === liveSeq) useStore.setState({ liveOp: null });

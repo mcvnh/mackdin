@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
-import { generateNetlist } from "../src/model/netlist";
+import { generateNetlist, TRAN_METHOD } from "../src/model/netlist";
+import { emptyCircuit } from "../src/model/types";
 import { EXAMPLES, CircuitBuilder } from "../src/io/examples";
 import { PARTS, defaultParams } from "../src/parts/library";
 
@@ -33,6 +34,36 @@ describe("ngspice engine", () => {
     const o = vec(r, "v(out)");
     const mag = Math.hypot(o.re[0], o.im![0]);
     expect(20 * Math.log10(mag)).toBeCloseTo(-3.01, 1);
+  });
+
+  it("an off transistor passes no phantom current in a transient run", async () => {
+    // GPIO-driven LED switch: with the trapezoidal default the collector node rang and showed ~0.3 mA while off
+    const led =
+      "led\nQ1 c b 0 QN\nR1 g b 1k\nR2 a vcc 150\nD1 a c DL\nV1 g 0 DC 0 PULSE(0 3.3 0 10n 10n 0.5m 1m)\nV2 vcc 0 DC 5\n" +
+      ".model QN NPN(Is=6.734f Bf=416.4 Ne=1.259 Ise=6.734f Ikf=66.78m Br=0.7371 Nc=2 Rc=1 Cjc=3.638p Mjc=0.3085 Vjc=0.75 Fc=0.5 Cje=4.493p Mje=0.2593 Vje=0.75 Tr=239.5n Tf=301.2p Itf=0.4 Vtf=4 Xtf=2 Rb=10)\n" +
+      ".model DL D(Is=1e-22 N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)\n.save all @d1[id]\n.tran 10u 10m\n";
+    const r = await runNetlist(`${led}${TRAN_METHOD}\n.end`);
+    const t = r.x!.re;
+    const i = vec(r, "i(@d1[id])").re;
+    let off = 0;
+    let on = 0;
+    t.forEach((x, k) => {
+      const ph = x % 1e-3;
+      if (ph > 0.55e-3 && ph < 0.95e-3) off = Math.max(off, Math.abs(i[k]));
+      if (ph > 0.1e-3 && ph < 0.4e-3) on = Math.max(on, i[k]);
+    });
+    expect(on).toBeGreaterThan(15e-3);
+    expect(off).toBeLessThan(1e-6);
+  });
+
+  it("transient netlists use Gear unless the user picks a method", () => {
+    const c = emptyCircuit();
+    expect(generateNetlist(c).text).toContain(TRAN_METHOD);
+    c.analysis.extra = ".options method=trap";
+    expect(generateNetlist(c).text).not.toContain(TRAN_METHOD);
+    c.analysis.extra = "";
+    c.analysis.kind = "ac";
+    expect(generateNetlist(c).text).not.toContain(TRAN_METHOD);
   });
 
   it("reports parse errors instead of stale results", async () => {
@@ -507,5 +538,41 @@ describe("a transient run that stops early", () => {
   it("a run that reaches its stop time is not flagged", async () => {
     const r = await runNetlist(["* rc", "V1 a 0 1", "R1 a b 1k", "C1 b 0 1u", ".tran 10u 5m", ".end"].join("\n"));
     expect(r.stoppedAt).toBeUndefined();
+  });
+});
+
+describe("LDO and split supply", () => {
+  const opOf = async (c: CircuitBuilder["c"]) => {
+    const nl = generateNetlist(c, { analysis: "op" });
+    const r = await runNetlist(nl.text);
+    expect(r.ok).toBe(true);
+    return { nl, r };
+  };
+  it("AMS1117-3.3 makes 3.3 V from 5 V, drops out at 4 V in, and asks for an output capacitor", async () => {
+    const b = new CircuitBuilder("ldo");
+    const v = b.add("vdc", 0, 0, { params: { V: "5" } });
+    const u = b.add("ldo", 100, -40);
+    const r = b.add("resistor", 200, 0, { rot: 1, params: { R: "33" } });
+    const g = b.add("ground", 100, 80);
+    b.wire([v, 0], [u, 0]).wire([u, 1], [r, 0]).wire([u, 2], [g, 0]).wire([v, 1], [g, 0]).wire([r, 1], [g, 0]);
+    const { nl, r: res } = await opOf(b.c);
+    const out = nl.nets.pinNets.get(u)![1].toLowerCase();
+    expect(vec(res, `v(${out})`).re[0]).toBeCloseTo(3.3, 1);
+    expect(nl.warnings.some((w) => /no capacitor on OUT/.test(w))).toBe(true);
+    b.c.parts.find((p) => p.id === v)!.params.V = "4";
+    const low = await opOf(b.c);
+    expect(vec(low.r, `v(${out})`).re[0]).toBeLessThan(3);
+  });
+  it("split supply gives +V and −V around COM", async () => {
+    const b = new CircuitBuilder("split");
+    const s = b.add("vsplit", 0, 0, { params: { V: "12" } });
+    const r1 = b.add("resistor", 200, -200, { params: { R: "1k" } });
+    const r2 = b.add("resistor", 200, 200, { params: { R: "1k" } });
+    const [g0, g1, g2] = [b.add("ground", 100, 60), b.add("ground", 320, -140), b.add("ground", 320, 260)];
+    b.wire([s, 0], [r1, 0]).wire([s, 2], [r2, 0]).wire([s, 1], [g0, 0]).wire([r1, 1], [g1, 0]).wire([r2, 1], [g2, 0]);
+    const { nl, r } = await opOf(b.c);
+    const [p, , n] = nl.nets.pinNets.get(s)!;
+    expect(vec(r, `v(${p.toLowerCase()})`).re[0]).toBeCloseTo(12, 3);
+    expect(vec(r, `v(${n.toLowerCase()})`).re[0]).toBeCloseTo(-12, 3);
   });
 });

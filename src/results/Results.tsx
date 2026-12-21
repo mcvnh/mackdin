@@ -10,6 +10,22 @@ import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
+import { acMeasures, tranMeasures } from "./measurements";
+
+/** Phase folded into ±180°. */
+const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
+
+/** The results view's display choices, kept between visits. */
+function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => (localStorage.getItem(`mackdin:${key}`) as T | null) ?? initial);
+  return [
+    v,
+    (nv: T) => {
+      localStorage.setItem(`mackdin:${key}`, nv);
+      setV(nv);
+    },
+  ];
+}
 
 export function BottomPanel() {
   const tab = useStore((s) => s.bottomTab);
@@ -280,11 +296,24 @@ function Charts({ r }: { r: SimResult }) {
     return out;
   }, [mode, span, r, x, visibleNames]);
 
+  const [magMode, setMagMode] = usePref<"dB" | "lin">("magMode", "dB");
+  const [phaseMode, setPhaseMode] = usePref<"unwrap" | "wrap">("phaseMode", "unwrap");
+  const [measOn, setMeasOn] = usePref<"on" | "off">("measure", "on");
   const derived = useMemo(() => {
-    const m = new Map<string, { mag?: number[]; phase?: number[] }>();
-    if (r.complex) for (const v of r.vectors) m.set(v.name, { mag: magDb(v), phase: phaseDeg(v) });
+    const m = new Map<string, { mag?: number[]; phase?: number[]; db?: number[] }>();
+    if (r.complex)
+      for (const v of r.vectors) {
+        const db = magDb(v);
+        const ph = phaseDeg(v);
+        m.set(v.name, {
+          db,
+          mag: magMode === "lin" ? v.re.map((re, i) => Math.hypot(re, v.im?.[i] ?? 0)) : db,
+          phase: phaseMode === "wrap" ? ph.map(wrapDeg) : ph,
+        });
+      }
     return m;
-  }, [r]);
+  }, [r, magMode, phaseMode]);
+  const magUnit = magMode === "lin" ? unitOf(r.vectors[0] ?? { name: "", type: "voltage", re: [] }) || "V" : "dB";
 
   const visible = r.vectors.filter((v) => traces[v.name]?.visible);
   // swept runs are named "v(out) @ R1=2k": label the base vector, keep the run
@@ -304,11 +333,11 @@ function Charts({ r }: { r: SimResult }) {
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
   } else if (r.complex) {
-    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: "dB", axis: 0 }));
+    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: magMode === "lin" ? unitOf(v) : "dB", axis: 0 }));
     const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0 }));
     plots = (
       <>
-        <Plot x={x} series={mag} xLog xUnit="Hz" yUnits={["dB"]} cursors={cursors} onCursor={onCursor} title="Magnitude" />
+        <Plot x={x} series={mag} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />
         <Plot x={x} series={ph} xLog xUnit="Hz" yUnits={["°"]} cursors={cursors} onCursor={onCursor} title="Phase" />
       </>
     );
@@ -402,24 +431,97 @@ function Charts({ r }: { r: SimResult }) {
               )}
             </div>
           )}
-          <span className="muted small hint">{mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
-          {(cursors.a != null || cursors.b != null) && (
-            <button className="btn small" onClick={() => setCursors({})}>
-              Clear cursors
+          {r.complex && (
+            <>
+              <div className="seg" role="group" aria-label="Magnitude scale">
+                <button className={magMode === "dB" ? "on" : ""} onClick={() => setMagMode("dB")} title="Magnitude in decibels">
+                  dB
+                </button>
+                <button className={magMode === "lin" ? "on" : ""} onClick={() => setMagMode("lin")} title="Magnitude in volts (or amps)">
+                  Linear
+                </button>
+              </div>
+              <div className="seg" role="group" aria-label="Phase display">
+                <button className={phaseMode === "unwrap" ? "on" : ""} onClick={() => setPhaseMode("unwrap")} title="Continuous phase (no jumps at ±180°)">
+                  Unwrapped
+                </button>
+                <button className={phaseMode === "wrap" ? "on" : ""} onClick={() => setPhaseMode("wrap")} title="Phase folded into −180°…+180°">
+                  ±180°
+                </button>
+              </div>
+            </>
+          )}
+          {(r.complex || r.kind === "tran") && mode !== "spectrum" && (
+            <button className={`btn small${measOn === "on" ? " on" : ""}`} aria-pressed={measOn === "on"} onClick={() => setMeasOn(measOn === "on" ? "off" : "on")} title="Show measurements for the plotted signals">
+              Measure
             </button>
           )}
+          <span className="muted small hint">{mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
+          {/* always there (disabled with no cursors), so the buttons never move under the pointer */}
+          <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
+            Clear cursors
+          </button>
           <button className="btn small" onClick={() => download(`${r.kind}-results.csv`, toCSV(r, allLabels), "text/csv")}>
             Export CSV
           </button>
         </div>
         {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
         <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
+        {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
+          <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} />
+        )}
         {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
           <div className="cursor-wrap">
-            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} />
+            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} magUnit={magUnit} />
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Measurements for up to four plotted signals: corner frequencies, swing, RMS, rise time… */
+function MeasureStrip({
+  r,
+  names,
+  label,
+  color,
+  derived,
+}: {
+  r: SimResult;
+  names: string[];
+  label(n: string): string;
+  color(n: string): string;
+  derived: Map<string, { db?: number[] }>;
+}) {
+  const x = r.x?.re ?? [];
+  const rows = useMemo(
+    () =>
+      names.slice(0, 4).map((n) => {
+        const v = r.vectors.find((q) => q.name === n)!;
+        return { n, m: r.complex ? acMeasures(x, derived.get(n)?.db ?? []) : tranMeasures(x, v.re, unitOf(v)) };
+      }),
+    [r, x, names, derived],
+  );
+  return (
+    <div className="measure-strip" aria-label="Measurements">
+      {rows.map(({ n, m }) => (
+        <div key={n} className="measure-row">
+          <span className="measure-name">
+            <span className="swatch" style={{ background: color(n) }} /> {label(n)}
+          </span>
+          {m.length ? (
+            m.map(([k, val]) => (
+              <span key={k} className="measure">
+                <span className="muted">{k}</span> {val}
+              </span>
+            ))
+          ) : (
+            <span className="muted">—</span>
+          )}
+        </div>
+      ))}
+      {names.length > 4 && <span className="muted small">Measuring the first 4 signals.</span>}
     </div>
   );
 }
@@ -432,7 +534,9 @@ function CursorTable({
   color,
   derived,
   xUnit,
+  magUnit = "dB",
 }: {
+  magUnit?: string;
   r: SimResult;
   cursors: Cursors;
   visible: string[];
@@ -449,7 +553,7 @@ function CursorTable({
   for (const n of visible) {
     const v = r.vectors.find((q) => q.name === n)!;
     if (r.complex) {
-      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: "dB", vals: derived.get(n)!.mag! });
+      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: magUnit, vals: derived.get(n)!.mag! });
       rows.push({ name: `${label(n)} phase`, color: color(n), unit: "°", vals: derived.get(n)!.phase! });
     } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
   }

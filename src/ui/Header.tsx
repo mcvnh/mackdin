@@ -1,5 +1,5 @@
 import { useStore } from "../store/store";
-import { askConfirm } from "./ConfirmDialog";
+import { askChoice, askConfirm } from "./ConfirmDialog";
 import { useUnsaved } from "./LibraryModal";
 import { fitView } from "./shortcuts";
 import { emptyCircuit } from "../model/types";
@@ -100,8 +100,20 @@ export function Header() {
           {!viewing && (
           <button className="tbtn labeled" data-tip="New circuit" onClick={async () => {
             if (st.circuit.parts.length || st.circuit.wires.length) {
-              const yes = await askConfirm({ title: "Start a new circuit?", message: `This clears “${st.circuit.title}” from the board. You can undo it.`, ok: "Start new" });
-              if (!yes) return;
+              if (unsaved) {
+                // unsaved work: offer to keep it before clearing the board
+                const pick = await askChoice({
+                  title: "Start a new circuit?",
+                  message: `“${st.circuit.title}” has unsaved changes. Save it first, or clear it from the board (you can undo).`,
+                  ok: "Save & start new",
+                  alt: "Don't save",
+                });
+                if (!pick) return;
+                if (pick === "ok" && !(await useStore.getState().saveToLibrary())) return;
+              } else {
+                const yes = await askConfirm({ title: "Start a new circuit?", message: `This clears “${st.circuit.title}” from the board. You can undo it.`, ok: "Start new" });
+                if (!yes) return;
+              }
             }
             useStore.getState().loadCircuit(emptyCircuit(), { keepHistory: true });
           }}>

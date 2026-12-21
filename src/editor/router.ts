@@ -6,6 +6,9 @@ const BLOCK = 1;
 const WIRE_H = 2;
 const WIRE_V = 4;
 const WIRE_NODE = 8;
+/** under a part's name or value text: passable, but a route goes around it when it can */
+const LABEL = 16;
+const LABEL_COST = 6;
 
 const DX = [1, 0, -1, 0];
 const DY = [0, 1, 0, -1];
@@ -35,6 +38,22 @@ export function partBox(part: Circuit["parts"][number]) {
     x2: Math.max(corners[0].x, corners[1].x),
     y2: Math.max(corners[0].y, corners[1].y),
   };
+}
+
+/**
+ * Where a part's name and value are drawn (see the Canvas): above and below a wide part, right of a
+ * tall one. A wire through them makes both unreadable.
+ */
+export function labelBoxes(part: Circuit["parts"][number]): { x1: number; y1: number; x2: number; y2: number }[] {
+  if (["ground", "label", "port", "note"].includes(part.type)) return [];
+  const b = partBox(part);
+  if (b.x2 - b.x1 >= b.y2 - b.y1)
+    return [
+      { x1: b.x1, y1: b.y1 - 14, x2: b.x2, y2: b.y1 - 1 },
+      { x1: b.x1, y1: b.y2 + 1, x2: b.x2, y2: b.y2 + 13 },
+    ];
+  const cy = (b.y1 + b.y2) / 2;
+  return [{ x1: b.x2 + 1, y1: cy - 12, x2: b.x2 + 45, y2: cy + 11 }];
 }
 
 class Heap {
@@ -130,6 +149,12 @@ export function routeWire(c: Circuit, from: Pt, to: Pt, opts: RouteOptions = {})
       const k = cell(w.x, w.y);
       if (k >= 0) grid[k] |= BLOCK;
     }
+    for (const l of labelBoxes(p))
+      for (let x = Math.ceil(l.x1 / GRID) * GRID; x <= l.x2; x += GRID)
+        for (let y = Math.ceil(l.y1 / GRID) * GRID; y <= l.y2; y += GRID) {
+          const k = cell(x, y);
+          if (k >= 0) grid[k] |= LABEL;
+        }
   });
 
   for (const w of c.wires) {
@@ -243,7 +268,7 @@ function passable(grid: Uint8Array, k: number, dir: number, isGoal: boolean): bo
   return true;
 }
 
-const crossCost = (grid: Uint8Array, k: number, dir: number) => (grid[k] & (dir % 2 === 0 ? WIRE_V : WIRE_H) ? 3 : 0);
+const crossCost = (grid: Uint8Array, k: number, dir: number) => (grid[k] & (dir % 2 === 0 ? WIRE_V : WIRE_H) ? 3 : 0) + (grid[k] & LABEL ? LABEL_COST : 0);
 
 function fallback(from: Pt, to: Pt): Pt[] {
   return simplify([from, { x: to.x, y: from.y }, to]);

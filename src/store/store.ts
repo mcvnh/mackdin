@@ -56,7 +56,7 @@ export interface Doc {
   updated: number;
 }
 
-export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean };
+export type Tool = { kind: "select" } | { kind: "wire" } | { kind: "place"; type: string; rot: Rot; mirror: boolean; /** set when a search named a model, e.g. { model: "TL072" } */ params?: Record<string, string> };
 
 export interface View {
   x: number;
@@ -178,7 +178,7 @@ interface Actions {
   /** Select parts and wires; a group is selected whole unless `single` (one part inside a group). */
   select(parts: string[], wires: string[], additive?: boolean, opts?: { single?: boolean }): void;
   clearSelection(): void;
-  addPart(type: string, at: Pt, rot?: Rot, mirror?: boolean): string;
+  addPart(type: string, at: Pt, rot?: Rot, mirror?: boolean, params?: Record<string, string>): string;
   addWire(points: Pt[]): void;
   deleteSelection(): void;
   /** Make the selection one group (merging groups it touches). */
@@ -210,7 +210,8 @@ export type Store = State & Actions;
 
 const HISTORY_LIMIT = 200;
 
-export const PALETTE = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#db2777", "#65a30d", "#4f46e5", "#ca8a04"];
+/** Plot colours: twelve hues far enough apart to tell apart on a crowded overlay (currents are also dashed). */
+export const PALETTE = ["#2563eb", "#ea580c", "#16a34a", "#dc2626", "#9333ea", "#0891b2", "#a16207", "#db2777", "#475569", "#65a30d", "#7c3aed", "#0d9488"];
 
 /** Next free reference designator, e.g. R3. */
 export function nextName(c: Circuit, type: string): string {
@@ -526,11 +527,11 @@ export const useStore = create<Store>()((set, get) => ({
   },
   clearSelection: () => set({ selParts: [], selWires: [] }),
 
-  addPart(type, at, rot = 0, mirror = false) {
+  addPart(type, at, rot = 0, mirror = false, params) {
     const def = getDef(type);
     const id = uid("p");
     get().commit((d) => {
-      d.parts.push({ id, type, name: nextName(d as Circuit, type), x: snap(at.x), y: snap(at.y), rot, mirror, params: defaultParams(def) });
+      d.parts.push({ id, type, name: nextName(d as Circuit, type), x: snap(at.x), y: snap(at.y), rot, mirror, params: { ...defaultParams(def), ...params } });
     });
     set({ selParts: [id], selWires: [] });
     return id;

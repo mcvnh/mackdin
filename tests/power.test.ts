@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
 import { generateNetlist } from "../src/model/netlist";
 import { CircuitBuilder, EXAMPLES } from "../src/io/examples";
-import { overloadOf, overloads, partPower } from "../src/model/power";
-import type { Circuit } from "../src/model/types";
+import { overloadOf, overloads, packageOf, partPower, pinPower } from "../src/model/power";
+import type { Circuit, PartInstance } from "../src/model/types";
 
 /** Live values for a circuit's DC operating point, keyed like the app's liveOp. */
 async function opValues(c: Circuit) {
@@ -64,4 +64,28 @@ describe("power and ratings", () => {
       expect([...over.values()].map((o) => o.message), e.id).toEqual([]);
     }
   }, 60000);
+});
+
+describe("power in multi-pin parts", () => {
+  it("is Σ V·I over the pins (7805: 12 V in at 156 mA, 5 V out at 151 mA, 5 mA to ground)", () => {
+    const p = pinPower(["in", "out", "0"], { in: 12, out: 5 }, [0.156, -0.151, -0.005]);
+    expect(p).toBeCloseTo(12 * 0.156 - 5 * 0.151, 6); // 1.117 W
+  });
+
+  it("needs every pin's current", () => {
+    expect(pinPower(["a", "b", "0"], { a: 1, b: 2 }, [0.1, NaN, -0.1])).toBeUndefined();
+    expect(pinPower(["a", "b", "0"], { a: 1, b: 2 }, undefined)).toBeUndefined();
+  });
+
+  it("warns when a regulator sheds more than its package can without a heatsink", () => {
+    const reg: PartInstance = { id: "u", type: "reg78", name: "U1", x: 0, y: 0, rot: 0, mirror: false, params: {} };
+    expect(overloadOf(reg, 1.1, undefined)).toBeNull();
+    expect(overloadOf(reg, 2.6, undefined)?.message).toMatch(/U1 dissipates 2\.6 W.*TO-220.*heatsink/);
+  });
+
+  it("rates small transistors as TO-92", () => {
+    const q: PartInstance = { id: "q", type: "npn", name: "Q1", x: 0, y: 0, rot: 0, mirror: false, params: { model: "Q2N3904" } };
+    expect(packageOf(q)).toEqual({ pkg: "TO-92", max: 0.625 });
+    expect(overloadOf(q, 0.7, 0.1)?.message).toMatch(/TO-92/);
+  });
 });

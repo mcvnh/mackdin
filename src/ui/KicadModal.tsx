@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
-import { kicadNetlist } from "../model/kicad";
+import { bomCsv, kicadNetlist, type Mount } from "../model/kicad";
 import { download } from "../results/data";
 import { Modal } from "./Modals";
 import { Icon } from "./Icon";
@@ -11,7 +11,12 @@ const fileName = (title: string) => `${title.replace(/[^\w-]+/g, "-").replace(/^
 export function KicadModal() {
   const circuit = useStore((s) => s.circuit);
   const set = useStore((s) => s.set);
-  const res = useMemo(() => kicadNetlist(circuit), [circuit]);
+  const [mount, setMountState] = useState<Mount>(() => (localStorage.getItem("mackdin:pcbMount") === "smd" ? "smd" : "tht"));
+  const setMount = (m: Mount) => {
+    localStorage.setItem("mackdin:pcbMount", m);
+    setMountState(m);
+  };
+  const res = useMemo(() => kicadNetlist(circuit, { mount }), [circuit, mount]);
 
   return (
     <Modal title="Export for PCB (KiCad)" className="share-modal kicad-modal">
@@ -26,6 +31,42 @@ export function KicadModal() {
         {res.parts} part{res.parts === 1 ? "" : "s"} on {res.nets} net{res.nets === 1 ? "" : "s"}.
         {res.omitted.length ? ` Meters and probes are left out (${res.omitted.join(", ")}).` : ""} Supplies, switches and other parts that sit off the board become connectors.
       </p>
+      <div className="kicad-mount">
+        <span className="lbl">Default footprints</span>
+        <div className="seg small" role="radiogroup" aria-label="Default footprints">
+          <button role="radio" aria-checked={mount === "tht"} className={mount === "tht" ? "on" : ""} onClick={() => setMount("tht")} title="Through-hole: easy to solder by hand">
+            Through-hole
+          </button>
+          <button role="radio" aria-checked={mount === "smd"} className={mount === "smd" ? "on" : ""} onClick={() => setMount("smd")} title="Surface mount: 0805 passives, SOT-23 transistors, SOIC ICs">
+            SMD
+          </button>
+        </div>
+        <span className="muted small">A part's own footprint (Inspector → PCB) wins.</span>
+      </div>
+      {res.table.length > 0 && (
+        <div className="kicad-table-wrap">
+          <table className="kicad-table">
+            <thead>
+              <tr>
+                <th>Ref</th>
+                <th>Value</th>
+                <th>Footprint</th>
+              </tr>
+            </thead>
+            <tbody>
+              {res.table.map((r) => (
+                <tr key={r.ref}>
+                  <td>{r.ref}</td>
+                  <td>{r.value}</td>
+                  <td className="mono" title={r.footprint}>
+                    {r.footprint.split(":").pop()}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {res.warnings.map((w) => (
         <p key={w} className="note">
           {w}
@@ -44,6 +85,10 @@ export function KicadModal() {
       <div className="btn-row end">
         <button className="btn" onClick={() => set({ modal: null })}>
           Cancel
+        </button>
+        <button className="btn" disabled={!res.parts} onClick={() => download(fileName(circuit.title).replace(/\.net$/, "-bom.csv"), bomCsv(res.table), "text/csv")} title="Bill of materials: reference, value, footprint, quantity, MPN">
+          <Icon name="download" size={14} />
+          BOM (.csv)
         </button>
         <button className="btn primary" disabled={!res.parts} onClick={() => download(fileName(circuit.title), res.text)}>
           <Icon name="download" size={14} />
