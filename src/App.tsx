@@ -16,7 +16,7 @@ import { fingerprint, getSaved } from "./io/library";
 import { initAuth, signedIn, useAuth } from "./io/auth";
 import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
 import { EXAMPLES } from "./io/examples";
-import { initSimulation } from "./sim/runner";
+import { initSimulation, runMain } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
 import { openShare, openSharedCircuit, shareRoute } from "./io/shares";
@@ -25,8 +25,16 @@ import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
+import { Landing } from "./ui/Landing";
 
 let booted = false;
+
+/**
+ * The site's home page (/) is the landing page; the editor is at /app and each board's /c/<id>. Links
+ * made before the landing page existed still open the editor: a circuit in the hash (/#c=…) and the
+ * part and request pages (/#/parts/…, /#/requests).
+ */
+const landing = location.pathname === "/" && !/[#&]c=/.test(location.hash) && !location.hash.startsWith("#/");
 
 const EDITOR_TITLE = "OpenCircuits — circuit simulator in your browser";
 
@@ -107,6 +115,31 @@ async function openShortLink(id: string) {
   }
 }
 
+/**
+ * /app?example=<id> (the landing page's "Open in editor"): that example on a new board of its own. The
+ * board that was open keeps its address and stays one undo away.
+ */
+function openExampleParam() {
+  const q = new URLSearchParams(location.search);
+  const id = q.get("example");
+  if (id === null) return;
+  q.delete("example");
+  history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
+  const ex = EXAMPLES.find((e) => e.id === id);
+  if (!ex) return;
+  useStore.getState().loadCircuit(ex.build(), { keepHistory: true });
+  useStore.setState({ traces: {} });
+  // its results too (a transient's plot), as Examples does, once the engine is there
+  if (useStore.getState().engineReady) void runMain();
+  else {
+    const off = useStore.subscribe((s) => {
+      if (!s.engineReady) return;
+      off();
+      void runMain();
+    });
+  }
+}
+
 /** Back to the board's own address and the editor's title (the page came with the link's, for link previews). */
 function leaveShareAddress() {
   syncAddress();
@@ -122,7 +155,7 @@ const framed = (() => {
 })();
 
 function boot() {
-  if (booted) return;
+  if (booted || landing) return;
   booted = true;
   const route = shareRoute();
   if (route?.mode === "embed") return bootEmbed(route.id);
@@ -149,6 +182,7 @@ function boot() {
       // an account entry can only be linked again once we know who is signed in
       if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc;
     } else st.loadCircuit(EXAMPLES[0].build());
+    openExampleParam();
   }
   let wasSignedIn = false;
   useAuth.subscribe((a) => {
@@ -231,6 +265,7 @@ export function App() {
   useEffect(boot, []);
   const embed = useStore((s) => s.embed);
   if (embed) return <EmbedView id={embed} />;
+  if (landing) return <Landing />;
   if (framed)
     return (
       <div className="framed">

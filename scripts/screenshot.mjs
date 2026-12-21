@@ -2,11 +2,11 @@
  * Takes the README screenshot (docs/screenshot.png): the windscreen wipers example, its transient
  * run paused mid-wipe in playback, with current flow on.
  *
- *   node scripts/screenshot.mjs [url]     (default http://localhost:5173; start `pnpm dev` first)
+ *   node scripts/screenshot.mjs [url]     (default http://localhost:5173/app; start `pnpm dev` first)
  */
 import { chromium } from "@playwright/test";
 
-const url = process.argv[2] ?? "http://localhost:5173";
+const url = process.argv[2] ?? "http://localhost:5173/app";
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "light" });
 await page.goto(url);

@@ -69,7 +69,7 @@ const pick = (u: User): User => ({ id: u.id, name: u.name, email: u.email, image
 
 /** Leaves the page for the provider's sign-in; it comes back to the app, which restores the open circuit. */
 export async function signInWith(provider: string) {
-  const r = await call<{ url?: string }>("/sign-in/social", { provider, callbackURL: `${location.origin}/` });
+  const r = await call<{ url?: string }>("/sign-in/social", { provider, callbackURL: `${location.origin}/app` });
   if (r.url) location.assign(r.url);
 }
 

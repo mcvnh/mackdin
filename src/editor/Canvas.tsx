@@ -33,7 +33,8 @@ type Gesture =
   | { kind: "press"; base: Circuit };
 
 
-export function Canvas() {
+/** `pageScroll`: a plain wheel scrolls the page instead of panning (a canvas inside a longer page, like the landing page's demo). */
+export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const circuit = useStore((s) => s.circuit);
   const view = useStore((s) => s.view);
   const tool = useStore((s) => s.tool);
@@ -145,6 +146,7 @@ export function Canvas() {
   useEffect(() => {
     const el = svgRef.current!;
     const onWheel = (e: WheelEvent) => {
+      if (pageScroll && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const { view: v, set } = useStore.getState();
       if (e.ctrlKey || e.metaKey) {
@@ -159,7 +161,7 @@ export function Canvas() {
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, []);
+  }, [pageScroll]);
 
   const finishWire = (pts: Pt[]) => {
     if (pts.length >= 2) useStore.getState().addWire(pts);

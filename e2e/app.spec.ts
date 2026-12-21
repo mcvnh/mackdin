@@ -88,7 +88,7 @@ test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => {
     throw e;
   });
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.getByTestId("canvas")).toBeVisible();
 });
 
@@ -540,7 +540,7 @@ test("copy and paste go through the system clipboard, between tabs", async ({ pa
 
   // paste in a second tab
   const other = await context.newPage();
-  await other.goto("/");
+  await other.goto("/app");
   await acceptConfirms(other);
   await other.getByRole("button", { name: "New" }).click();
   await expect(summary(other)).toHaveText(/^0 parts/);
