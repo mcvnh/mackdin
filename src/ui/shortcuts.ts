@@ -34,7 +34,7 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
   { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
   { group: "View", keys: "Shift T", what: "Switch theme: system, light, dark" },
-  { group: "View", keys: "[  /  ]", what: "Hide or show the parts list / the properties panel" },
+  { group: "View", keys: "[  /  ]  /  \\", what: "Hide or show the parts list / the properties panel / the bottom panel" },
   { group: "Help", keys: "?", what: "This list" },
 ];
 
@@ -94,6 +94,7 @@ export function useShortcuts() {
       if (k === "?") return st.set({ modal: { kind: "shortcuts" } });
       if (k === "[") return st.set({ hideParts: !st.hideParts });
       if (k === "]") return st.set({ hideSide: !st.hideSide });
+      if (k === "\\") return st.set({ bottomOpen: !st.bottomOpen });
       if (e.shiftKey && SHIFT_QUICK[k]) return place(SHIFT_QUICK[k]);
       if (e.shiftKey && k === "L") return st.set({ live: !st.live });
       if (e.shiftKey && k === "T") {

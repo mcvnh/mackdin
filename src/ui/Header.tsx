@@ -180,6 +180,15 @@ export function Header() {
             >
               <Icon name="panelRight" />
             </button>
+            <button
+              className={`tbtn icon${st.bottomOpen ? " on" : ""}`}
+              data-tip={`${st.bottomOpen ? "Hide" : "Show"} bottom panel (\\)`}
+              aria-label="Bottom panel"
+              aria-pressed={st.bottomOpen}
+              onClick={() => st.set({ bottomOpen: !st.bottomOpen })}
+            >
+              <Icon name="panelBottom" />
+            </button>
           </div>
           {!viewing && <AiButton />}
           {auth.status === "unavailable" ? (
