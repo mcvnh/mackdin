@@ -18,11 +18,46 @@ const cleanUrls: Plugin = {
   configurePreviewServer: (server) => void server.middlewares.use(legalPage),
 };
 
-// The site's public address, for the home page's canonical link, link-preview tags, robots.txt and
-// sitemap.xml. Set SITE_URL when building for another address.
+// The site's public address, for the home page's canonical link, link-preview tags, robots.txt,
+// sitemap.xml and llms.txt. Set SITE_URL when building for another address.
 const site = (process.env.SITE_URL ?? "https://mackdin.com").replace(/\/+$/, "");
 const SITE_PAGES = ["/", "/privacy", "/terms"];
+// llms.txt (https://llmstxt.org): a plain summary of the site for AI assistants and the tools
+// that read sites on their behalf.
+const llmsTxt = `# MackDin
+
+> MackDin is a free, open-source circuit simulator that runs entirely in the browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account needed: simulations run on the user's own machine.
+
+Use MackDin to draw a circuit, watch it work live and analyse it: DC operating point, DC sweep, AC (Bode) and transient runs, or any analysis ngspice supports from the netlist editor. It is aimed at students, hobbyists and engineers who want to try a circuit before building it.
+
+## Pages
+
+- [Home](${site}/): what MackDin does, with a live demo circuit
+- [App](${site}/app): the simulator itself (schematic editor, simulation, results)
+- [Privacy](${site}/privacy): what is stored and where
+- [Terms](${site}/terms): terms of use
+- [Source code](https://github.com/mcvnh/mackdin): the code and full README
+
+## What it can do
+
+- Draw: drag parts in and drag from pin to pin to wire them. Wires route themselves around parts. Values take SPICE suffixes (4k7, 10u, 1Meg).
+- Live simulation: node voltages on the wires, current dots, glowing LEDs and lamps, spinning motors, fuses that blow, and warnings for parts driven past their rating (resistor power, LED current, transistor and regulator dissipation against their package).
+- Analyses: DC operating point, DC sweep, AC magnitude and phase, transient, and "sweep a value" (a list, a log or linear range, a tolerance, or a Monte-Carlo run) with the curves overlaid.
+- Results: plots with cursors, automatic measurements (−3 dB corner, peak and Q, roll-off slope; peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot), a spectrum view, CSV export, and playback of a transient run on the schematic.
+- Parts (about 70): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, meters and probes.
+- Own parts: import SPICE models (.model / .subckt) and turn a circuit into a reusable component with its own symbol.
+- Saving and sharing: circuits are kept in the browser (export all to a file), or in an account when signed in. Share a circuit as a link or embed it in a web page.
+- PCB: export a KiCad netlist (through-hole or SMD footprints, chosen per part) and a bill of materials as CSV.
+- AI assistant: describe a circuit and it builds, simulates and checks it on the board, using the user's own API key (Anthropic, OpenAI, OpenRouter, Gemini, Ollama or any OpenAI-compatible API). The key and the chat never reach the MackDin server.
+
+## Optional
+
+- 20 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, sensors, a 555 blinker, regulators, op-amp slew rate and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
+- Limits: fuses blow on the live operating point, not during transient runs (breakers and RCDs trip in both). A transient run the simulator gives up on part-way is shown up to where it stopped. Without an account, saved circuits live in one browser.
+`;
+
 const siteFiles: Record<string, { type: string; body: string }> = {
+  "llms.txt": { type: "text/plain; charset=utf-8", body: llmsTxt },
   "robots.txt": {
     type: "text/plain",
     // embeds (/e/) say noindex themselves, so they stay crawlable for that to be seen
