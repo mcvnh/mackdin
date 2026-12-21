@@ -3752,3 +3752,17 @@ textarea.note-input {
 .kv dd.bad {
   color: #e5484d;
 }
+
+/* name a net from the signal list */
+.trace-rename {
+  opacity: 0;
+  padding: 0 4px;
+  font-size: 12px;
+}
+.trace:hover .trace-rename,
+.trace-rename:focus-visible {
+  opacity: 0.8;
+}
+.trace-rename-input {
+  width: 90px;
+}

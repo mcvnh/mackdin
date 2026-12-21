@@ -24,6 +24,8 @@ export interface PartStats {
   /** highest and lowest voltage from the first pin to the second */
   vMax?: number;
   vMin?: number;
+  /** a linear regulator's efficiency, output power over input power (needs measured pin currents) */
+  efficiency?: number;
   /** a transformer's secondary voltage, RMS (pins 3 and 4) */
   vSecRms?: number;
   /** the range of each of the part's stress voltages (stressesOf), e.g. a diode's reverse voltage */
@@ -74,7 +76,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
       const mx = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
       const mn = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.min(a, b));
       const stress = (st.stress ?? []).map((r, k) => ({ max: Math.max(r.max, prev.stress?.[k]?.max ?? -Infinity), min: Math.min(r.min, prev.stress?.[k]?.min ?? Infinity) }));
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
@@ -150,6 +152,21 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       });
     }
     const dur = x[i1] - x[i0] || 1;
+    if ((p.type === "reg78" || p.type === "ldo" || p.type === "lm317") && pinVecs?.every(Boolean)) {
+      // pins IN, OUT, GND/ADJ; a pin current is positive flowing into the part
+      const [vi, vo, vg] = pins.map((n) => at(node(n)));
+      const [ii, io] = [pinVecs[0]!, pinVecs[1]!];
+      let pin = 0;
+      let pout = 0;
+      for (let k = i0 + 1; k <= i1; k++) {
+        const dt = x[k] - x[k - 1];
+        const pi = (j: number) => (vi(j) - vg(j)) * ii[j];
+        const po = (j: number) => (vo(j) - vg(j)) * -io[j];
+        pin += ((pi(k) + pi(k - 1)) / 2) * dt;
+        pout += ((po(k) + po(k - 1)) / 2) * dt;
+      }
+      if (pin > 0) s.efficiency = Math.max(0, pout / pin);
+    }
     if (p.type === "transformer" && pins.length >= 4) {
       const [a, b] = [at(node(pins[2])), at(node(pins[3]))];
       let sq = 0;

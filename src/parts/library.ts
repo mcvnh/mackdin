@@ -203,7 +203,7 @@ const transformer: PartDef = {
     p("n", "Turns ratio Ns/Np", "", "", { help: "empty: Vs/Vp. Accepts 12/230" }),
     p("Lp", "Primary inductance", "", "H", { help: "empty: from the rating" }),
     p("Rw", "Primary winding resistance", "", "Ω", { help: "empty: about 10 % drop at full load" }),
-    p("k", "Coupling", "0.999"),
+    p("k", "Coupling", "0.999", ""),
   ],
   summary: (v) => {
     const m = transformerModel(v);

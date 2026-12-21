@@ -180,8 +180,8 @@ describe("footprints and BOM", () => {
     expect(b.c.parts.find((x) => x.id === q)).toBeTruthy();
     const bom = bomCsv(kicadNetlist(b.c).table).trim().split("\n");
     expect(bom[0]).toBe("Reference,Value,Footprint,Quantity,Tolerance,Voltage,Power,MPN");
-    expect(bom).toContain("R1,10k,R_0603_1608Metric,1,1%,,0.25 W,RC0603");
-    expect(bom.some((l) => l.startsWith("R2,10k,R_Axial"))).toBe(true);
+    expect(bom).toContain("R1,10 kΩ,R_0603_1608Metric,1,1%,,0.25 W,RC0603");
+    expect(bom.some((l) => l.startsWith("R2,10 kΩ,R_Axial"))).toBe(true);
   });
 
   it("sizes parts from the simulation, packs dual op-amps and asks for heatsinks", () => {
@@ -202,6 +202,8 @@ describe("footprints and BOM", () => {
     expect(row("R1").footprint).toMatch(/DIN0617/);
     expect(row("R1").power).toBe("2 W");
     expect(row("C1").footprint).toMatch(/CP_Radial_D16\.0mm/);
+    expect(row("C1").value).toBe("2200 µF");
+    expect(row("C1").voltage).toBe("35 V");
     expect(res.warnings.some((w) => /U1 dissipates 4\.5.*heatsink of \d+\.\d °C\/W/.test(w) || /dissipates 4\.5/.test(w))).toBe(true);
     // both TL072s on the same supplies: one package, unit B on pads 5, 6, 7
     const ops = res.table.filter((t) => t.value === "TL072");

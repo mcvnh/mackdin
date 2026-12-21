@@ -13,7 +13,7 @@ import { dissipation, mergeOverloads, overloadOf, packageOf, partVoltage, stress
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
-import { FOOTPRINT_PRESETS, PCB_FP, PCB_MPN, footprintOf } from "../model/kicad";
+import { FOOTPRINT_PRESETS, PCB_FP, PCB_MPN, footprintOf, heatsinkFor } from "../model/kicad";
 import type { PartInstance } from "../model/types";
 import { usePlayback } from "../sim/playback";
 import { useTranStats } from "../sim/useTranStats";
@@ -96,7 +96,8 @@ function CommitInput({
   );
 }
 
-const numeric = (u?: string) => !!u && u !== "°";
+/** A parameter typed as a number: one with a unit, or an explicit empty unit (a ratio, a factor). */
+const numeric = (u?: string) => u !== undefined && u !== "°";
 
 /**
  * Frequency and duty cycle for a pulse source, which SPICE describes by width and period, plus
@@ -499,6 +500,26 @@ function CircuitInfo() {
  * A linear regulator on a rectified supply: how much the input ripples, and how close it comes to
  * dropping out (the lowest IN − OUT against what the part needs).
  */
+/**
+ * How hot the part's junction runs in 40 °C air with no heatsink, and the heatsink it needs to stay
+ * under 125 °C: Tj = Ta + P·θja, and θsa = ΔT/P − θjc − θcs with one.
+ */
+function JunctionReadout({ pkg, p }: { pkg: string; p: number }) {
+  const ja: Record<string, number> = { "TO-220": 62, "TO-92": 200, "SOT-223": 90, "DIP-8": 100, "SOT-23": 300, "SOIC-8": 160 };
+  if (!ja[pkg] || !(p > 0.01)) return null;
+  const tj = 40 + p * ja[pkg];
+  const hs = heatsinkFor(pkg, p);
+  return (
+    <>
+      <dt>Junction</dt>
+      <dd className={tj > 125 ? "bad" : undefined}>
+        ≈ {tj.toFixed(0)} °C with no heatsink
+        {hs && <span className="muted"> · {hs.thetaSa > 0 ? `needs a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better` : "too much for this package even on a big heatsink"}</span>}
+      </dd>
+    </>
+  );
+}
+
 function RegulatorReadout({ part, stress }: { part: PartInstance; stress: { max: number; min: number }[] }) {
   const ss = stressesOf(part);
   const head = ss.findIndex((x) => x.min !== undefined);
@@ -697,6 +718,15 @@ function PartInspector({ partId }: { partId: string }) {
           {(part.type === "reg78" || part.type === "ldo" || part.type === "lm317") && ps.stress && (
             <RegulatorReadout part={part} stress={ps.stress} />
           )}
+          {ps.efficiency !== undefined && (
+            <>
+              <dt>Efficiency</dt>
+              <dd>
+                {(ps.efficiency * 100).toFixed(0)} % <span className="muted">(output power over input power)</span>
+              </dd>
+            </>
+          )}
+          {pkg && ps.pAvg !== undefined && <JunctionReadout pkg={pkg.pkg} p={ps.pAvg} />}
           {ps.vMax !== undefined && (part.type === "electrolytic" || part.type === "capacitor" || part.type === "diode" || part.type === "zener" || part.type === "schottky") && (
             <>
               <dt>Voltage max / min</dt>

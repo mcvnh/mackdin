@@ -29,6 +29,15 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`]);
   if (db[pk] > ref + 0.1 || (pk > 0 && pk < n - 1 && db[pk] > Math.max(lo, hi) + 0.1))
     out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`]);
+  // a low- or high-pass that rises above its passband before rolling off: how much, and the Q a
+  // second-order section needs for that peak (Mp = 1 / (2ζ√(1−ζ²)), Q = 1/(2ζ))
+  const flat = lo >= hi ? lo : hi;
+  const rise = db[pk] - flat;
+  if (pk > 0 && pk < n - 1 && rise > 0.05 && Math.abs(lo - hi) > 6) {
+    const mp = 10 ** (rise / 20);
+    const zeta = Math.sqrt((1 - Math.sqrt(1 - 1 / (mp * mp))) / 2);
+    out.push(["Peaking", `${rise.toFixed(2)} dB (Q ≈ ${(1 / (2 * zeta)).toPrecision(3)} if 2nd-order)`]);
+  }
   const level = ref - 3;
   const corners: number[] = [];
   for (let i = 1; i < n; i++) if ((db[i - 1] - level) * (db[i] - level) < 0) corners.push(cross(f, db, i, level, true));

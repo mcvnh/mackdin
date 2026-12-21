@@ -18,4 +18,15 @@ describe("plot measurements", () => {
     expect(m.Duty).toMatch(/^25\.\d %/);
     expect(m["Peak-to-peak"]).toBe("3.3 V");
   });
+
+  it("reports a second-order low-pass's peaking and the Q that gives it", () => {
+    const f = Array.from({ length: 301 }, (_, i) => 10 ** (1 + i / 50));
+    const q = 2;
+    const db = f.map((x) => {
+      const u = x / 1000;
+      return -10 * Math.log10((1 - u * u) ** 2 + (u / q) ** 2);
+    });
+    const m = Object.fromEntries(acMeasures(f, db));
+    expect(m.Peaking).toMatch(/^6\.\d+ dB \(Q ≈ (1\.9|2\.0)/);
+  });
 });

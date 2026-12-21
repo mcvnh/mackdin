@@ -10,9 +10,11 @@ import { NotesView } from "./NotesView";
 import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
+import { extractNets } from "../model/nets";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
 import { acMeasures, tranMeasures } from "./measurements";
 import { useTranOverloads } from "../sim/useTranStats";
+import { settledWindow } from "../sim/tranStats";
 
 /** Phase folded into ±180°. */
 const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
@@ -299,6 +301,60 @@ function OpTable({ r }: { r: SimResult }) {
 }
 
 /**
+ * Name the net a voltage trace measures, from the signal list: "V(Q1.C)" becomes "LED_K". It puts a
+ * label on one of the net's wires (as the wire Inspector does); the next run plots it by that name.
+ */
+function NameNetButton({ vector, shown }: { vector: string; shown: string }) {
+  const nameNet = useStore((s) => s.nameNet);
+  const viewing = useStore((s) => s.viewing);
+  const circuit = useStore((s) => s.circuit);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const m = /^v\(([^()]+)\)$/i.exec(vector);
+  if (!m || viewing) return null;
+  const net = m[1].toLowerCase();
+  const wire = () => [...extractNets(circuit).wireNets].find(([, n]) => n.toLowerCase() === net)?.[0];
+  if (!editing)
+    return (
+      <button
+        className="link trace-rename"
+        title={msg ?? `Name this net (now ${shown})`}
+        aria-label={`Name the net of ${shown}`}
+        onClick={() => {
+          setText("");
+          setMsg(null);
+          setEditing(true);
+        }}
+      >
+        ✎
+      </button>
+    );
+  const done = () => {
+    const name = text.trim();
+    setEditing(false);
+    if (!name) return;
+    const w = wire();
+    if (!w) return setMsg("No wire on this net to put a label on: draw one, or name it from a wire.");
+    const err = nameNet(w, name);
+    setMsg(err ?? `Named ${name}: run again to plot it by that name.`);
+  };
+  return (
+    <input
+      className="input small trace-rename-input"
+      autoFocus
+      aria-label={`New name for ${shown}`}
+      placeholder="e.g. Vout"
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => (e.key === "Enter" ? (e.target as HTMLInputElement).blur() : e.key === "Escape" && (setText(""), setEditing(false)))}
+      spellCheck={false}
+    />
+  );
+}
+
+/**
  * Add a computed trace: V(out)/V(in), V(a)-V(b), V(out)*I(R1). It joins the result as a vector, so
  * cursors, measurements and CSV export treat it like any other signal; a sweep gets one per run.
  */
@@ -480,6 +536,7 @@ function Charts({ r }: { r: SimResult }) {
                   {label(v.name)}
                 </span>
               </label>
+              <NameNetButton vector={splitSwept(v.name).base} shown={label(v.name)} />
               <input type="color" aria-label={`Color of ${label(v.name)}`} value={color(v.name)} onChange={(e) => setTrace(v.name, { color: e.target.value })} />
             </li>
           ))}
@@ -684,6 +741,21 @@ function MeasureStrip({
       {gate && (
         <span className="muted small">
           Measured between the cursors, {eng(gate[0], r.complex ? "Hz" : "s", 3)} to {eng(gate[1], r.complex ? "Hz" : "s", 3)}. Clear the cursors to measure the whole run.
+        </span>
+      )}
+      {!gate && r.kind === "tran" && x.length > 2 && (
+        <span className="muted small">
+          Measured over the whole run, start-up included.{" "}
+          <button
+            className="link"
+            title="Place the cursors on the second half of the run, in whole cycles of the AC source: ripple instead of 0 → peak"
+            onClick={() => {
+              const [a, b] = settledWindow(x, useStore.getState().circuit);
+              useStore.getState().set({ plotCursors: { a, b } });
+            }}
+          >
+            Measure once settled
+          </button>
         </span>
       )}
       {rows.map(({ n, m }) => (

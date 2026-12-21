@@ -451,6 +451,8 @@ interface Comp {
   type: string;
   id: string;
   pins: { pad: string; name: string; key: string }[];
+  /** the value as a buyer reads it ("10 kΩ", "2200 µF"), when it differs from the KiCad value */
+  bomValue?: string;
   /** the schematic parts packed into this one (U1, U2 as units A and B of one dual op-amp) */
   units?: string[];
 }
@@ -478,6 +480,36 @@ const cleanRef = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_") || "X";
 
 /** Replace {param} in a component's inside with the instance's value (plain substitution, for labels). */
 const subst = (v: string, params: Record<string, string>) => v.replace(/\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}/g, (m, k) => params[k] ?? m);
+
+/**
+ * A passive's value with its unit, for the BOM: "10 kΩ", "2.2 mF" reads as "2200 µF" to a buyer, so
+ * capacitors stay in µF/nF/pF. The KiCad netlist keeps the short form ("10k"), as KiCad does.
+ */
+export function bomValueOf(inst: PartInstance): string | undefined {
+  const p = inst.params;
+  const num = (v: string | undefined) => (v === undefined ? NaN : parseSpice(v));
+  const cap = (c: number) => (c >= 1e-6 ? `${+(c * 1e6).toPrecision(4)} µF` : c >= 1e-9 ? `${+(c * 1e9).toPrecision(4)} nF` : `${+(c * 1e12).toPrecision(4)} pF`);
+  switch (inst.type) {
+    case "resistor": {
+      const r = num(p.R);
+      return Number.isFinite(r) ? eng(r, "Ω", 4) : undefined;
+    }
+    case "capacitor": {
+      const c = num(p.C);
+      return Number.isFinite(c) ? cap(c) : undefined;
+    }
+    case "electrolytic": {
+      const c = num(p.C);
+      return Number.isFinite(c) ? cap(c) : undefined;
+    }
+    case "inductor": {
+      const l = num(p.L);
+      return Number.isFinite(l) ? eng(l, "H", 4) : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
 
 export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; stress?: Map<string, PartStress> } = {}): KicadResult {
   const mount = opts.mount ?? "tht";
@@ -548,6 +580,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
       const pads = rule.pads ?? def.pins.map((_, i) => String(i + 1));
       comps.push({
         ref,
+        bomValue: bomValueOf(inst),
         value: (rule.value ?? def.title).trim() || def.title,
         spec: rule,
         mpn: inst.params[PCB_MPN]?.trim() || undefined,
@@ -660,7 +693,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
   if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
   const table: BomRow[] = comps.map((comp) => ({
     ref: comp.ref,
-    value: comp.value,
+    value: comp.bomValue ?? comp.value,
     footprint: comp.spec.fp,
     mpn: comp.mpn ?? "",
     tolerance: comp.spec.tolerance ?? "",
