@@ -1,0 +1,401 @@
+import { current, isDraft } from "immer";
+import { routeWire } from "../editor/router";
+import { cleanGroups } from "../model/groups";
+import { extractNets, type NetResult } from "../model/nets";
+import { eq, GRID, key, onSegment, simplify, toWorld, uid, type Circuit, type PartInstance, type Pt, type Wire } from "../model/types";
+import { getDef } from "../parts/library";
+
+export const pinPositions = (p: PartInstance) => getDef(p.type).pins.map((pin) => toWorld(pin, p));
+
+/** One-pin symbols that say something about the point they are on. They go along with what they mark. */
+const MARKERS = new Set(["label", "ground", "port", "vprobe"]);
+
+/** Ways to bring a wire along, in the order they are tried. */
+type Way = "shift" | "direct" | "stay";
+/**
+ * "shift" moves the whole wire and leads its far end back, so a small move keeps the drawing's shape.
+ * "direct" routes it afresh. "stay" leaves it where it is and only adds a stretch to the moved pin,
+ * which can't disturb anything else on it. When one order leaves a connection broken, try the next.
+ */
+const ORDERS: Way[][] = [
+  ["shift", "direct", "stay"],
+  ["stay", "direct", "shift"],
+  ["direct", "stay", "shift"],
+];
+
+/** What a changed connection counts for: a short is far worse than an open pin, and that than a stray probe (1). */
+const SHORT = 1000;
+const OPEN = 10;
+
+/** Said when reattachWires couldn't keep a connection. */
+export const LOST_CONNECTION = "This move changed a connection: there was no room for its wire. Undo it, or move the parts apart and wire it again.";
+
+const onWire = (q: Pt, pts: Pt[]) => pts.some((p, i) => i > 0 && onSegment(q, pts[i - 1], p));
+const isEnd = (q: Pt, pts: Pt[]) => eq(q, pts[0]) || eq(q, pts[pts.length - 1]);
+const inside = (q: Pt, pts: Pt[]) => !isEnd(q, pts) && onWire(q, pts);
+const shiftBy = (d: Pt) => (q: Pt): Pt => ({ x: q.x + d.x, y: q.y + d.y });
+const minus = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
+const dist = (a: Pt, b: Pt) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+/** do these two wires join: a corner or end of one on the other? (Crossing doesn't join.) */
+const joins = (a: Pt[], b: Pt[]) => a.some((q) => onWire(q, b)) || b.some((q) => onWire(q, a));
+
+/** The grid points along a wire. */
+function gridPoints(pts: Pt[]): Pt[] {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const n = Math.floor(dist(a, b) / GRID);
+    for (let t = 1; t < n; t++) out.push({ x: a.x + Math.sign(b.x - a.x) * t * GRID, y: a.y + Math.sign(b.y - a.y) * t * GRID });
+    out.push(b);
+  }
+  return out;
+}
+
+/** The wire from q, a point on it, to its last point. */
+function cutTo(q: Pt, pts: Pt[]): Pt[] {
+  // the last segment holding q, so a wire that doubles back loses the loop
+  let i = pts.length - 1;
+  while (i > 1 && !onSegment(q, pts[i - 1], pts[i])) i--;
+  return simplify([q, ...pts.slice(i)]);
+}
+
+/** What was where before the move. The same for a whole drag, so it is worked out once (see `befores`). */
+interface Before {
+  wires: Wire[];
+  nets: NetResult;
+}
+const befores = new WeakMap<Map<string, Pt[]>, Before>();
+
+/**
+ * After parts move, bring along what was attached to them, so the same pins stay joined: a move must
+ * not open or short anything. `before` has the moved parts' old pin positions; `movedWires` were
+ * already moved by `delta`. The only new connections are where a moved pin was itself put on a pin or wire.
+ *
+ * - A wire on a moved pin comes along keeping its shape, and so does one joined to it end to end.
+ * - A symbol that only marks a point (label, ground, probe) goes along with the pin or wire it is on.
+ * - Where something that stays is on a moved pin's old place, the wires stay too and the pin gets
+ *   a new wire back to it. A probe doesn't: moving a probe never changes the circuit.
+ *
+ * False when some connection couldn't be kept, because there is no room for its wire. It is then left open.
+ */
+export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires: Set<string>, delta: Pt | null, budget?: number): boolean {
+  if (!d.parts.some((p) => before.has(p.id) && pinPositions(p).some((q, i) => !eq(q, before.get(p.id)![i])))) return true;
+  const now: Circuit = isDraft(d) ? current(d) : d;
+  let was = befores.get(before);
+  if (!was) {
+    const back = shiftBy({ x: -(delta?.x ?? 0), y: -(delta?.y ?? 0) });
+    const wires = now.wires.map((w) => ({ id: w.id, points: movedWires.has(w.id) ? w.points.map(back) : w.points.map((q) => ({ ...q })) }));
+    was = { wires, nets: extractNets({ ...now, wires }, (p) => before.get(p.id) ?? pinPositions(p)) };
+    befores.set(before, was);
+  }
+  let best: Attempt | null = null;
+  // turning a part (no delta) sends each pin its own way: sliding whole wires after them makes a tangle
+  for (const order of delta ? ORDERS : [...ORDERS].reverse()) {
+    const a = attempt(now, was, before, movedWires, order, budget);
+    if (!best || a.broken < best.broken) best = a;
+    if (!best.broken) break;
+  }
+
+  const wires = new Map(best!.wires.map((w) => [w.id, w]));
+  for (const w of d.wires) {
+    const pts = wires.get(w.id)?.points;
+    if (pts && (pts.length !== w.points.length || pts.some((q, i) => !eq(q, w.points[i])))) w.points = pts.map((q) => ({ ...q }));
+    wires.delete(w.id);
+  }
+  for (const w of wires.values()) d.wires.push({ id: w.id, points: w.points.map((q) => ({ ...q })) });
+  for (const p of d.parts) {
+    const at = best!.markers.get(p.id);
+    if (at) [p.x, p.y] = [at.x, at.y];
+  }
+  if (d.wires.some((w) => w.points.length < 2)) {
+    d.wires = d.wires.filter((w) => w.points.length > 1);
+    const g = d.groups && cleanGroups(d);
+    if (g) d.groups = g;
+    else delete d.groups;
+  }
+  return best!.broken < OPEN;
+}
+
+interface Attempt {
+  wires: Wire[];
+  /** where symbols that went along are now */
+  markers: Map<string, Pt>;
+  /** 0 when every connection is as before; a short counts far more than an open end */
+  broken: number;
+}
+
+function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWires: Set<string>, order: Way[], budget?: number): Attempt {
+  const cur: Circuit = { ...now, parts: [...now.parts], wires: now.wires.map((w) => ({ ...w })) };
+  const wires = new Map(cur.wires.map((w) => [w.id, w]));
+  const old = new Map(was.wires.filter((w) => w.points.length > 1).map((w) => [w.id, w.points]));
+  const oldWires = [...old];
+  const pinNet = (id: string, i = 0) => was.nets.pinNets.get(id)![i];
+  const wireNet = (id: string) => was.nets.wireNets.get(id)!;
+  const oldPins = (p: PartInstance) => was.nets.pinPos.get(p.id)!;
+
+  // nets the user joined by putting a moved pin on another pin or wire
+  const parent = new Map<string, string>();
+  const net = (n: string): string => (parent.has(n) ? net(parent.get(n)!) : n);
+  const join = (a: string, b: string) => net(a) !== net(b) && parent.set(net(a), net(b));
+
+  const endsAt = new Map<string, string[]>();
+  for (const [id, pts] of oldWires) for (const q of [pts[0], pts[pts.length - 1]]) endsAt.set(key(q), [...(endsAt.get(key(q)) ?? []), id]);
+  const staying = cur.parts.filter((p) => !before.has(p.id));
+  const stayingPins = new Set(staying.filter((p) => !MARKERS.has(p.type)).flatMap(oldPins).map(key));
+  const stayingMarks = new Map<string, PartInstance[]>();
+  for (const p of staying) if (MARKERS.has(p.type)) stayingMarks.set(key(oldPins(p)[0]), [...(stayingMarks.get(key(oldPins(p)[0])) ?? []), p]);
+  const through = (q: Pt) => oldWires.filter(([, pts]) => inside(q, pts)).map(([id]) => id);
+
+  // --- where each point things are joined at goes
+  const moves = new Map<string, { from: Pt; to: Pt; net: string }>();
+  const probes: { from: Pt; to: Pt; net: string }[] = [];
+  for (const p of cur.parts) {
+    const from = before.get(p.id);
+    if (!from) continue;
+    pinPositions(p).forEach((to, i) => {
+      if (eq(from[i], to)) return;
+      const m = { from: from[i], to, net: pinNet(p.id, i) };
+      if (p.type === "vprobe") probes.push(m);
+      else moves.set(key(m.from), m);
+    });
+  }
+  for (const id of movedWires) {
+    const pts = old.get(id);
+    if (!pts) continue;
+    const at = wires.get(id)!.points;
+    for (const i of [0, pts.length - 1]) if (!moves.has(key(pts[i]))) moves.set(key(pts[i]), { from: pts[i], to: at[i], net: wireNet(id) });
+  }
+  // a probe takes a wire along only if that wire is there for the probe alone
+  for (const m of probes) {
+    const k = key(m.from);
+    if (!moves.has(k) && !stayingPins.has(k) && !stayingMarks.has(k) && endsAt.get(k)?.length === 1 && !through(m.from).length) moves.set(k, m);
+  }
+  const comesAlong = (id: string) => movedWires.has(id) || [old.get(id)![0], old.get(id)!.at(-1)!].some((q) => moves.has(key(q)) && !stayingPins.has(key(q)));
+  const loc = new Map<string, Pt>();
+  const links: { from: Pt; to: Pt; net: string }[] = [];
+  const markers = new Map<string, Pt>();
+  const relocate = (p: PartInstance, by: Pt) => {
+    const at = { ...p, x: p.x + by.x, y: p.y + by.y };
+    cur.parts[cur.parts.findIndex((x) => x.id === p.id)] = at;
+    markers.set(p.id, { x: at.x, y: at.y });
+  };
+  for (const [k, m] of moves) {
+    if (stayingPins.has(k) || through(m.from).some((id) => !comesAlong(id))) {
+      loc.set(k, m.from);
+      links.push(m);
+    } else {
+      loc.set(k, m.to);
+      for (const p of stayingMarks.get(k) ?? []) relocate(p, minus(m.to, m.from));
+    }
+  }
+  const movedTo = (q: Pt) => loc.has(key(q)) && !eq(loc.get(key(q))!, q);
+  const holds = (q: Pt) => stayingPins.has(key(q)) || stayingMarks.has(key(q)) || through(q).length > 0;
+
+  // --- the wires that may have to change: on a moved point, or joined end to end to one that is
+  const waiting = new Set<string>();
+  const queue: string[] = [];
+  const wait = (id: string) => {
+    if (waiting.has(id) || movedWires.has(id)) return;
+    waiting.add(id);
+    queue.push(id);
+  };
+  for (const [id, pts] of oldWires) if (movedTo(pts[0]) || movedTo(pts[pts.length - 1])) wait(id);
+  const othersAt = (q: Pt, id: string) => (endsAt.get(key(q)) ?? []).filter((x) => x !== id);
+  for (let i = 0; i < queue.length; i++) {
+    const pts = old.get(queue[i])!;
+    for (const q of [pts[0], pts[pts.length - 1]]) {
+      const others = othersAt(q, queue[i]);
+      if (!loc.has(key(q)) && !holds(q) && others.length === 1) wait(others[0]);
+    }
+  }
+
+  // --- joined on purpose: what was moved as it is, on what stays as it is
+  const fixedWires = cur.wires.filter((w) => w.points.length > 1 && !waiting.has(w.id) && !movedWires.has(w.id));
+  const moved = (p: PartInstance) => before.has(p.id) || markers.has(p.id);
+  const solid = cur.parts.filter((p) => p.type !== "vprobe").map((p) => ({ moved: moved(p), pins: pinPositions(p).map((at, i) => ({ at, net: pinNet(p.id, i) })) }));
+  const [movedPins, fixedPins] = [true, false].map((m) => solid.filter((s) => s.moved === m).flatMap((s) => s.pins));
+  const fixedAt = new Map(fixedPins.map((p) => [key(p.at), p.net]));
+  for (const p of movedPins) {
+    const on = fixedAt.get(key(p.at));
+    if (on) join(p.net, on);
+    for (const w of fixedWires) if (onWire(p.at, w.points)) join(p.net, wireNet(w.id));
+  }
+  for (const id of movedWires) {
+    const w = wires.get(id)!;
+    if (w.points.length < 2) continue;
+    for (const p of fixedPins) if (onWire(p.at, w.points)) join(wireNet(id), p.net);
+    for (const f of fixedWires) if (joins(w.points, f.points)) join(wireNet(id), wireNet(f.id));
+  }
+
+  // --- laying wires
+  const extra = new Map<string, string>();
+  const netOf = (id: string) => extra.get(id) ?? wireNet(id);
+  /** would a wire of net n along these points join another net? */
+  const clash = (pts: Pt[], n: string, self?: string) =>
+    [...movedPins, ...fixedPins].some((p) => net(p.net) !== net(n) && (onWire(p.at, pts) || eq(p.at, pts[0]))) ||
+    cur.wires.some((w) => w.id !== self && w.points.length > 1 && !waiting.has(w.id) && net(netOf(w.id)) !== net(n) && (joins(pts, w.points) || onWire(pts[0], w.points)));
+  const route = (a: Pt, b: Pt, self?: string) => routeWire(cur, a, b, { ignoreWires: new Set(self ? [...waiting, self] : waiting), budget });
+  /** the wire with its first point brought to q: cut short if q is on it, else with a stretch added */
+  const startAt = (q: Pt, pts: Pt[], self: string) => {
+    if (eq(q, pts[0])) return pts;
+    if (onWire(q, pts)) return cutTo(q, pts);
+    const r = route(q, pts[0], self);
+    return r && simplify([...r, ...pts.slice(1)]);
+  };
+  const endAt = (q: Pt, pts: Pt[], self: string) => startAt(q, [...pts].reverse(), self)?.reverse() ?? null;
+
+  /** wires laid afresh and how far their shape moved, to fix what joins them midway */
+  const laid = new Map<string, Pt>([...movedWires].filter((id) => old.has(id)).map((id) => [id, minus(wires.get(id)!.points[0], old.get(id)![0])]));
+
+  const lay = (id: string) => {
+    const orig = old.get(id)!;
+    const flip = !movedTo(orig[0]) && movedTo(orig[orig.length - 1]);
+    const o = flip ? [...orig].reverse() : orig;
+    const [near, far] = [o[0], o[o.length - 1]];
+    const start = loc.get(key(near)) ?? near;
+    const by = minus(start, near);
+    const others = othersAt(far, id);
+    // free, or joined only to a wire that can come along too
+    const loose = !loc.has(key(far)) && !holds(far) && (!others.length || (others.length === 1 && waiting.has(others[0])));
+    const goal = loc.get(key(far)) ?? far;
+    // a pin that stays, partway along: the wire has to keep running over it
+    const over = fixedPins.filter((p) => stayingPins.has(key(p.at)) && inside(p.at, o));
+    const ways: Record<Way, () => Pt[] | null> = {
+      shift: () => {
+        const s = o.map(shiftBy(by));
+        if (loose || eq(s[s.length - 1], goal)) return s;
+        const r = route(s[s.length - 1], goal, id);
+        return r && simplify([...s, ...r.slice(1)]);
+      },
+      direct: () => (eq(start, goal) ? null : route(start, goal, id)),
+      stay: () => {
+        const s = startAt(start, o, id);
+        return s && s.length > 1 ? endAt(goal, s, id) : null;
+      },
+    };
+    let pts: Pt[] | null = null;
+    for (const way of order) {
+      const p = ways[way]();
+      if (!p || p.length < 2 || clash(p, wireNet(id), id) || over.some((q) => !onWire(q.at, p))) continue;
+      pts = p;
+      if (way === "shift" && loose) loc.set(key(far), shiftBy(by)(far));
+      break;
+    }
+    if (!pts) {
+      // no way through: keep as much of the far end as touches nothing, and leave the other end open
+      const from = gridPoints(o).reverse();
+      let n = 0;
+      while (n < from.length && !clash(simplify(from.slice(0, n + 1)), wireNet(id), id)) n++;
+      pts = simplify(from.slice(0, n)).reverse();
+      if (!eq(goal, far)) pts = [];
+    }
+    if (!loc.has(key(far))) loc.set(key(far), far);
+    wires.get(id)!.points = flip ? [...pts].reverse() : pts;
+    waiting.delete(id);
+    laid.set(id, by);
+  };
+  // from the moved points outwards
+  for (;;) {
+    const next = [...waiting].find((id) => [old.get(id)![0], old.get(id)!.at(-1)!].some(movedTo));
+    if (!next) break;
+    lay(next);
+  }
+  // the rest of a chain that didn't have to move, unless something now runs over it
+  for (const id of [...waiting]) {
+    if (clash(old.get(id)!, wireNet(id), id)) lay(id);
+    else waiting.delete(id);
+  }
+
+  const link = (from: Pt, to: Pt, n: string) => {
+    const pts = route(from, to);
+    if (!pts || pts.length < 2 || clash(pts, n)) return false;
+    const id = uid("w");
+    extra.set(id, n);
+    cur.wires.push({ id, points: pts });
+    return true;
+  };
+  /** points on a wire to join it at, best first: where the old point went, then the nearest */
+  const spots = (q: Pt, on: string) => {
+    const pts = wires.get(on)!.points;
+    if (pts.length < 2) return [];
+    const went = shiftBy(laid.get(on)!)(q);
+    return [...(onWire(went, pts) ? [went] : []), ...gridPoints(pts).sort((a, b) => dist(a, q) - dist(b, q)).slice(0, 8)].filter((t) => !clash([t], wireNet(on), on));
+  };
+
+  // --- wires that end partway along one that was laid afresh
+  for (const [on] of laid) {
+    const o = old.get(on)!;
+    for (const [id, pts] of oldWires) {
+      if (id === on) continue;
+      for (const last of [false, true]) {
+        const q = last ? pts[pts.length - 1] : pts[0];
+        const at = wires.get(id)!.points;
+        // a pin that stays holds it there; the pin itself is seen to below
+        if (!inside(q, o) || at.length < 2 || stayingPins.has(key(q))) continue;
+        const e = last ? at[at.length - 1] : at[0];
+        if (onWire(e, wires.get(on)!.points)) continue;
+        for (const t of spots(q, on)) {
+          if (movedWires.has(id)) {
+            if (link(e, t, wireNet(id))) break;
+            continue;
+          }
+          const longer = last ? endAt(t, at, id) : startAt(t, at, id);
+          const fits = [longer, last ? route(at[0], t, id) : route(t, at[at.length - 1], id)].find((p) => p && p.length > 1 && !clash(p, wireNet(id), id));
+          if (!fits) continue;
+          wires.get(id)!.points = fits;
+          if (!laid.has(id)) laid.set(id, { x: 0, y: 0 });
+          break;
+        }
+      }
+    }
+  }
+
+  // --- pins that were on something that stays
+  for (const m of links) {
+    // still on the wire it was on, only further along
+    const slid = through(m.from).some((id) => !movedWires.has(id) && [m.from, m.to].every((q) => onWire(q, wires.get(id)!.points)));
+    if (!slid) link(m.from, m.to, m.net);
+  }
+  for (const id of movedWires)
+    for (const p of old.has(id) ? fixedPins : [])
+      if (stayingPins.has(key(p.at)) && inside(p.at, old.get(id)!) && !onWire(p.at, wires.get(id)!.points)) spots(p.at, id).some((t) => link(p.at, t, p.net));
+
+  // --- symbols on a wire that is no longer under them
+  for (const [, marks] of stayingMarks)
+    for (const p of marks) {
+      if (markers.has(p.id)) continue;
+      const q = oldPins(p)[0];
+      const on = oldWires.filter(([, pts]) => onWire(q, pts)).map(([id]) => id);
+      if (!on.length || stayingPins.has(key(q)) || on.some((id) => onWire(q, wires.get(id)!.points))) continue;
+      const t = on.filter((id) => laid.has(id)).flatMap((id) => spots(q, id))[0];
+      if (t) relocate(p, minus(t, q));
+    }
+
+  return { wires: cur.wires, markers, broken: broken(cur, was, before, net) };
+}
+
+/** How far the pins' connections are from what they were: 0 when the same. */
+function broken(cur: Circuit, was: Before, before: Map<string, Pt[]>, net: (n: string) => string): number {
+  const is = extractNets(cur).pinNets;
+  const into = new Map<string, string>();
+  const from = new Map<string, Set<string>>();
+  let n = 0;
+  for (const p of cur.parts) {
+    if (p.type === "vprobe") continue;
+    was.nets.pinNets.get(p.id)!.forEach((name, i) => {
+      const a = net(name);
+      const b = is.get(p.id)![i];
+      if ((into.get(b) ?? a) !== a) n += SHORT;
+      into.set(b, a);
+      const s = from.get(a) ?? new Set();
+      if (s.size && !s.has(b)) n += OPEN;
+      from.set(a, s.add(b));
+    });
+  }
+  for (const p of cur.parts) {
+    if (p.type !== "vprobe" || before.has(p.id)) continue;
+    const s = from.get(net(was.nets.pinNets.get(p.id)![0]));
+    if (s && !s.has(is.get(p.id)![0])) n++;
+  }
+  return n;
+}

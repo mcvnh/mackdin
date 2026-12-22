@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
-import { emptyCircuit, eq, onSegment, simplify, snap, toWorld, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
-import { routeWire } from "../editor/router";
+import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
+import { LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
@@ -212,6 +212,8 @@ interface Actions {
   setFlow(mode: FlowMode): void;
 }
 
+export { LOST_CONNECTION, pinPositions, reattachWires };
+
 export type Store = State & Actions;
 
 const HISTORY_LIMIT = 200;
@@ -224,105 +226,6 @@ export function nextName(c: Circuit, type: string): string {
   const d = designator(type);
   const used = new Set(c.parts.map((p) => p.name.toUpperCase()));
   for (let i = 1; ; i++) if (!used.has(`${d}${i}`.toUpperCase())) return `${d}${i}`;
-}
-
-export const pinPositions = (p: PartInstance) => getDef(p.type).pins.map((pin) => toWorld(pin, p));
-
-type Move = { from: Pt; to: Pt };
-const ptKey = (q: Pt) => `${q.x},${q.y}`;
-
-/**
- * After parts move, attached wires come along keeping their shape. A wire on a moved pin moves with
- * it, and so does a wire joined end to end to that one (a chain). Where a chain ends on something
- * that didn't move with it (a pin, a junction, the middle of a wire), only a last stretch is routed
- * back to it so the connection holds; a free end just comes along. Wires that end on the middle of
- * a moved wire get a short stretch to where that point went.
- */
-export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires: Set<string>, _delta: Pt | null, budget?: number) {
-  const moves: Move[] = [];
-  for (const p of d.parts) {
-    const old = before.get(p.id);
-    if (!old) continue;
-    const now = pinPositions(p);
-    old.forEach((o, i) => {
-      if (!eq(o, now[i])) moves.push({ from: o, to: now[i] });
-    });
-  }
-  if (!moves.length) return;
-
-  // the circuit as it was, to decide what touches what
-  const orig = d.wires.map((w) => ({ id: w.id, points: w.points.map((q) => ({ x: q.x, y: q.y })) }));
-  const movedAt = new Map(moves.map((m) => [ptKey(m.from), m]));
-  const fixedPins = new Set<string>();
-  for (const p of d.parts) if (!before.has(p.id)) for (const q of pinPositions(p)) fixedPins.add(ptKey(q));
-  const endsAt = new Map<string, string[]>();
-  for (const w of orig) {
-    if (w.points.length < 2) continue;
-    for (const q of [w.points[0], w.points[w.points.length - 1]]) endsAt.set(ptKey(q), [...(endsAt.get(ptKey(q)) ?? []), w.id]);
-  }
-  const passesThrough = (q: Pt, self: string) =>
-    orig.some((o) => o.id !== self && o.points.some((pt, i) => i > 0 && onSegment(q, o.points[i - 1], pt) && !eq(q, o.points[0]) && !eq(q, o.points[o.points.length - 1])));
-  const byId = new Map(d.wires.map((w) => [w.id, w]));
-  const origById = new Map(orig.map((w) => [w.id, w]));
-
-  const done = new Set(movedWires);
-  /** wires moved whole, with how far: T-branches onto them are fixed up afterwards */
-  const shifted: { id: string; dx: number; dy: number }[] = [];
-  const queue: { id: string; from: Pt; dx: number; dy: number }[] = [];
-  for (const w of orig) {
-    if (done.has(w.id) || w.points.length < 2) continue;
-    for (const end of [w.points[0], w.points[w.points.length - 1]]) {
-      const m = movedAt.get(ptKey(end));
-      if (m && !done.has(w.id)) {
-        done.add(w.id);
-        queue.push({ id: w.id, from: end, dx: m.to.x - m.from.x, dy: m.to.y - m.from.y });
-      }
-    }
-  }
-  while (queue.length) {
-    const { id, from, dx, dy } = queue.shift()!;
-    const o = origById.get(id)!;
-    const pts = eq(o.points[0], from) ? o.points : [...o.points].reverse();
-    const far = pts[pts.length - 1];
-    let moved = pts.map((q) => ({ x: q.x + dx, y: q.y + dy }));
-    const end = moved[moved.length - 1];
-    const k = ptKey(far);
-    const others = (endsAt.get(k) ?? []).filter((x) => x !== id);
-    let target: Pt | null = null;
-    const pinMove = movedAt.get(k);
-    if (pinMove) target = pinMove.to; // ends on a moved pin (the same part, or another moved one)
-    else if (fixedPins.has(k) || passesThrough(far, id)) target = far; // a pin or a wire that stays
-    else if (others.length === 1 && !done.has(others[0])) {
-      // a plain end-to-end join: the next wire of the chain comes along too
-      done.add(others[0]);
-      queue.push({ id: others[0], from: far, dx, dy });
-    } else if (others.length) {
-      // a junction of several wires (or one already handled): stay connected to it
-      if (!others.every((x) => done.has(x))) target = far;
-    }
-    // with no clear way back the end is left open, which the netlist reports; a way through other pins would short them unseen
-    if (target && !eq(end, target)) moved = simplify([...moved, ...(routeWire(d, end, target, { ignoreWires: new Set([id]), budget }) ?? []).slice(1)]);
-    byId.get(id)!.points = eq(o.points[0], from) ? moved : moved.reverse();
-    shifted.push({ id, dx, dy });
-  }
-
-  // wires ending on the middle of a wire that moved: a short stretch to where that point went
-  for (const s of shifted) {
-    const o = origById.get(s.id)!;
-    for (const w of d.wires) {
-      if (done.has(w.id) || w.points.length < 2) continue;
-      const pts = w.points;
-      for (const [i, q] of [[0, pts[0]], [pts.length - 1, pts[pts.length - 1]]] as const) {
-        // its ends are handled above (a chain, or a stretch back to the junction)
-        const onIt = !eq(q, o.points[0]) && !eq(q, o.points[o.points.length - 1]) && o.points.some((pt, j) => j > 0 && onSegment(q, o.points[j - 1], pt));
-        if (!onIt) continue;
-        const to = { x: q.x + s.dx, y: q.y + s.dy };
-        const tail = routeWire(d, q, to, { ignoreWires: new Set([w.id]), budget });
-        if (!tail) continue;
-        w.points = i === 0 ? simplify([...tail.reverse(), ...w.points.slice(1)]) : simplify([...w.points, ...tail.slice(1)]);
-      }
-    }
-  }
 }
 
 /** Keep a circuit's groups in step with its parts and wires after an edit (see cleanGroups). */
@@ -635,6 +538,7 @@ export const useStore = create<Store>()((set, get) => ({
     if (!parts.length) return;
     const c = centerOf(parts);
     const before = new Map(parts.map((p) => [p.id, pinPositions(p)]));
+    let kept = true;
     get().commit((d) => {
       for (const p of d.parts) {
         if (!selParts.includes(p.id)) continue;
@@ -644,8 +548,9 @@ export const useStore = create<Store>()((set, get) => ({
         p.y = c.y + dx;
         p.rot = ((p.rot + 1) % 4) as Rot;
       }
-      reattachWires(d as Circuit, before, new Set(), null);
+      kept = reattachWires(d as Circuit, before, new Set(), null);
     });
+    if (!kept) get().showToast(LOST_CONNECTION);
   },
   mirrorSelection() {
     const { selParts, circuit, tool } = get();
@@ -654,6 +559,7 @@ export const useStore = create<Store>()((set, get) => ({
     if (!parts.length) return;
     const c = centerOf(parts);
     const before = new Map(parts.map((p) => [p.id, pinPositions(p)]));
+    let kept = true;
     get().commit((d) => {
       for (const p of d.parts) {
         if (!selParts.includes(p.id)) continue;
@@ -662,8 +568,9 @@ export const useStore = create<Store>()((set, get) => ({
         if (p.rot % 2 === 1) p.rot = ((p.rot + 2) % 4) as Rot;
         p.mirror = !p.mirror;
       }
-      reattachWires(d as Circuit, before, new Set(), null);
+      kept = reattachWires(d as Circuit, before, new Set(), null);
     });
+    if (!kept) get().showToast(LOST_CONNECTION);
   },
   copy() {
     const { selParts, selWires, circuit } = get();

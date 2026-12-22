@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
-import { useStore, reattachWires, pinPositions } from "../store/store";
+import { useStore, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
@@ -416,6 +416,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       const sp = new Set(st.selParts);
       const sw = new Set(st.selWires);
       const delta = g.last;
+      let kept = true;
       const next = produce(g.base, (d) => {
         for (const p of d.parts)
           if (sp.has(p.id)) {
@@ -423,9 +424,10 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
             p.y += delta.y;
           }
         for (const wi of d.wires) if (sw.has(wi.id)) wi.points = wi.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
-        reattachWires(d as Circuit, g.before, sw, delta);
+        kept = reattachWires(d as Circuit, g.before, sw, delta);
       });
       st.set({ circuit: next, past: [...st.past, g.base].slice(-200), future: [] });
+      if (!kept) st.showToast(LOST_CONNECTION);
       return;
     }
     if (g.kind === "marquee") {

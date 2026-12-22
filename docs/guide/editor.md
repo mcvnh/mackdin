@@ -43,7 +43,14 @@ Some parts can be used while the circuit is live:
 
 To choose the path yourself, press `W`. Click to start, click at each bend, and finish on a pin or wire.
 
-Wires follow when you move a part.
+### Moving a wired part
+
+Wires follow when you move, rotate or mirror a part, and find a new way if they would touch another pin or wire. The connections stay the same, unless you drop a pin on another pin or wire, which joins them.
+
+- A label, ground symbol or probe on a part's pin goes along with the part.
+- When two parts touch pin to pin, moving one adds a wire between them. To separate them, delete that wire.
+- Moving a probe never changes the circuit. Drag it to any wire or pin to measure there.
+- If there is no room for a wire, a connection is left open and a message says so.
 
 ## Add ground
 
