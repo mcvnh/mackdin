@@ -630,7 +630,7 @@ function Charts({ r }: { r: SimResult }) {
           </button>
         </div>
         {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
-        <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " side" : ""}`}>{plots}</div>
+        <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
         {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
           <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />
         )}

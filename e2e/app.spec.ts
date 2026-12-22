@@ -469,6 +469,18 @@ test("Request feature opens a prefilled GitHub issue in a new tab", async ({ pag
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
+  test("a frequency response is plotted inside the results panel", async ({ page }) => {
+    await page.goto("/app?example=rlc-bandpass");
+    await expect(status(page)).toHaveText("Done");
+    const panel = page.locator(".bottom");
+    if (!(await panel.locator(".uplot").count())) await panel.getByRole("tab", { name: "Results" }).click();
+    await expect(panel.locator(".uplot")).toHaveCount(2);
+    const [outer, inner] = [(await panel.boundingBox())!, (await panel.locator(".plots").boundingBox())!];
+    expect(inner.x).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.y).toBeGreaterThanOrEqual(outer.y);
+    expect(inner.width).toBeGreaterThan(300);
+  });
+
   test("parts and properties open as drawers, a tap places a part, and the page doesn't scroll sideways", async ({ page }) => {
     await acceptConfirms(page);
     await page.getByRole("button", { name: "New" }).click();
