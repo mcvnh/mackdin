@@ -39,3 +39,27 @@ test("the home page leads to the help center", async ({ page }) => {
   await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Help" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toContainText("help center");
 });
+
+test("the fuse demo blows its fuse, and it can be replaced", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Blow a fuse" }).click();
+  const demo = page.locator(".lp-demo-frame");
+  const part = (type: string) => demo.locator(`g.part[data-part="${type}"]`);
+  const lamps = demo.locator(".led-glow");
+  const dblclick = async (type: string) => {
+    const b = (await part(type).boundingBox())!;
+    await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
+  };
+  await expect(lamps).toHaveCount(2);
+
+  await dblclick("switch");
+  await expect(page.locator(".lp-toast")).toContainText("F1 blew");
+  await expect(part("fuse")).toContainText("blown");
+  await expect(lamps).toHaveCount(0);
+
+  await dblclick("switch");
+  await expect(part("switch")).toContainText("open");
+  await dblclick("fuse");
+  await expect(part("fuse")).not.toContainText("blown");
+  await expect(lamps).toHaveCount(2);
+});

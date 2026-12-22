@@ -404,7 +404,7 @@ export function initSimulation() {
       const blow = fusesToBlow(s.circuit.parts, s.liveOp.partI);
       if (blow.length) {
         const next = new Map(blow.map((b) => [b.id, b.state]));
-        s.commit((d) => {
+        s.operate((d) => {
           for (const p of d.parts) if (next.has(p.id)) p.params.state = next.get(p.id)!;
         });
         s.showToast(blow.map((b) => tripMessage(b, eng)).join(" · "));

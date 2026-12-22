@@ -204,6 +204,8 @@ interface Actions {
    * on the wire. Returns an error message instead when the name can't be used.
    */
   nameNet(wireId: string, name: string): string | null;
+  /** Changes a part's state by using the circuit (a switch flipped, a fuse blown), not by editing it: also works read-only. */
+  operate(fn: (d: Draft<Circuit>) => void): void;
   toggleSwitch(partId: string): void;
   showToast(msg: string): void;
   setTheme(pref: ThemePref): void;
@@ -742,15 +744,17 @@ export const useStore = create<Store>()((set, get) => ({
       if (p) p.name = name.replace(/\s+/g, "");
     });
   },
-  toggleSwitch(partId) {
-    const fn = (d: Draft<Circuit>) => {
-      const p = d.parts.find((x) => x.id === partId);
-      const patch = p && getDef(p.type).toggle?.(p.params);
-      if (p && patch) Object.assign(p.params, patch);
-    };
+  operate(fn) {
     // a read-only share link can still be operated (switches, breakers, fuses): no history, nothing saved
     if (get().viewing) set({ circuit: produce(get().circuit, fn) });
     else get().commit(fn);
+  },
+  toggleSwitch(partId) {
+    get().operate((d) => {
+      const p = d.parts.find((x) => x.id === partId);
+      const patch = p && getDef(p.type).toggle?.(p.params);
+      if (p && patch) Object.assign(p.params, patch);
+    });
   },
   setFlow(mode) {
     localStorage.setItem(FLOW_KEY, mode);
