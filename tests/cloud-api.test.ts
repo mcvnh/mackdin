@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits";
+import { deleteUserData } from "../worker/accountCleanup";
 import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
 import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitMeta } from "../worker/circuitShares";
@@ -527,5 +528,64 @@ describe("feature requests API (worker)", () => {
     expect(applyVote(r, -1)).toMatchObject({ up: 2, down: 2, score: 0, myVote: -1 });
     expect(applyVote(r, 0)).toMatchObject({ up: 2, down: 1, score: 1, myVote: 0 });
     expect(applyVote({ ...r, myVote: 0 }, 1)).toMatchObject({ up: 4, score: 3 });
+  });
+});
+
+describe("deleting an account (worker)", () => {
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const small = { title: "Small", parts: [], wires: [] };
+
+  /** A circuit and a share link, each with a preview picture, made through the API. */
+  async function withPictures(db: DB, user: string, bucket: Bucket) {
+    const circuit = newCircuitId();
+    await client(db, user)("PUT", `/${circuit}`, { circuit: small, create: true });
+    const url = new URL(`https://oc.test/api/circuits/${circuit}/image`);
+    expect((await handleCircuitShare(new Request(url, { method: "PUT", body: jpeg }), url, db, user, bucket)).status).toBe(204);
+    const shares = area(db, user, "shares", bucket);
+    const share = (await shares("POST", "", { circuit: small })).data.id;
+    expect((await shares("PUT", `/${share}/image`, jpeg)).status).toBe(204);
+    return [`circuits/${circuit}`, `shares/${share}`];
+  }
+  const owners = (db: ReturnType<typeof testDb>) => db.raw.prepare(`select user_id from circuits order by user_id`).all().map((r) => r.user_id);
+
+  it("deletes the pictures of the user's circuits and share links, and nobody else's", async () => {
+    const db = testDb();
+    const { bucket, objects } = fakeBucket();
+    const alices = await withPictures(db, "alice", bucket);
+    const bobs = await withPictures(db, "bob", bucket);
+    expect([...objects.keys()].sort()).toEqual([...alices, ...bobs].sort());
+    await deleteUserData("alice", db, bucket);
+    expect([...objects.keys()].sort()).toEqual([...bobs].sort());
+    expect(owners(db)).toEqual(["bob"]);
+  });
+
+  it("works on a site without a picture bucket", async () => {
+    const db = testDb();
+    const { bucket } = fakeBucket();
+    await withPictures(db, "alice", bucket);
+    await withPictures(db, "bob", bucket);
+    await deleteUserData("alice", db);
+    expect(owners(db)).toEqual(["bob"]);
+  });
+
+  it("asks R2 for at most 1000 pictures at a time", async () => {
+    const db = testDb();
+    const add = db.raw.prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated, image) values (?, 'alice', '', '{}', 0, 0, 0, 0, 1)`);
+    for (let i = 0; i < 2001; i++) add.run(`c${i}`);
+    const batches: string[][] = [];
+    await deleteUserData("alice", db, { ...fakeBucket().bucket, delete: async (k) => void batches.push([k].flat()) });
+    expect(batches.map((b) => b.length)).toEqual([1000, 1000, 1]);
+    expect(new Set(batches.flat()).size).toBe(2001);
+  });
+
+  it("keeps the circuits if the pictures can't be deleted, so trying again finds them", async () => {
+    const db = testDb();
+    const { bucket, objects } = fakeBucket();
+    await withPictures(db, "alice", bucket);
+    const down: Bucket = { ...bucket, delete: async () => { throw new Error("R2 is down"); } };
+    await expect(deleteUserData("alice", db, down)).rejects.toThrow("R2 is down");
+    expect(owners(db)).toEqual(["alice"]);
+    await deleteUserData("alice", db, bucket);
+    expect(objects.size).toBe(0);
   });
 });
