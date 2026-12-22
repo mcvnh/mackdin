@@ -44,7 +44,7 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 - Live simulation: node voltages on the wires, current dots, glowing LEDs and lamps, spinning motors, fuses that blow, and warnings for parts driven past their rating (resistor power, LED current, transistor and regulator dissipation against their package).
 - Analyses: DC operating point, DC sweep, AC magnitude and phase, transient, and "sweep a value" (a list, a log or linear range, a tolerance, or a Monte-Carlo run) with the curves overlaid.
 - Results: plots with cursors, automatic measurements (−3 dB corner, peak and Q, roll-off slope; peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot), a spectrum view, CSV export, and playback of a transient run on the schematic.
-- Parts (about 70): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, meters and probes.
+- Parts (99): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, meters and probes.
 - Own parts: import SPICE models (.model / .subckt) and turn a circuit into a reusable component with its own symbol.
 - Saving and sharing: circuits are kept in the browser (export all to a file), or in an account when signed in. Share a circuit as a link or embed it in a web page.
 - PCB: export a KiCad netlist (through-hole or SMD footprints, chosen per part) and a bill of materials as CSV.
@@ -52,7 +52,7 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 
 ## Optional
 
-- 20 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, sensors, a 555 blinker, regulators, op-amp slew rate and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
+- 21 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, engine management, sensors, a 555 blinker, regulators, op-amp slew rate and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
 - Limits: fuses blow on the live operating point, not during transient runs (breakers and RCDs trip in both). A transient run the simulator gives up on part-way is shown up to where it stopped. Without an account, saved circuits live in one browser.
 `;
 

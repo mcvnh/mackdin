@@ -9,7 +9,7 @@ Until you finish this setup, the site behaves exactly as it does today, with no 
 - Cloudflare serves the built app (`dist/`) as static files. Only `/api/*`, share pages (`/s/*`) and circuit pages (`/c/*`) run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
 - Share links' preview pictures are kept in a Cloudflare R2 bucket (`SHARE_IMAGES`). The browser makes each picture when the link is made and uploads it.
 - [Better Auth](https://www.better-auth.com) handles sign-in, sessions and account deletion at `/api/auth/*` (`worker/auth.ts`). Sessions are an HttpOnly cookie.
-- Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user.
+- Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user. Each API file in `worker/` lists its routes at the top.
 - Every board has its own address, `/c/<id>`, with an id the browser picks when the board is made (`src/io/circuitId.ts`). Signed in, a board syncs to the account under that id once it's edited, with no Save needed (`src/io/sync.ts`), until the account's board limit is reached; past it, boards stay in the browser. Share turns on sharing of that address (`worker/circuitShares.ts`): others see the board's latest saved version, read-only. A board that can't be in the account gets a snapshot share link (`/s/<id>`) instead.
 - In the app, `src/io/circuitStore.ts` puts "this browser" and "your account" behind one interface. `src/io/cloud.ts` talks to the API, and `src/io/auth.ts` keeps track of who is signed in.
 
@@ -112,10 +112,9 @@ Open http://localhost:5179. `pnpm dev:api` applies the migrations to a local dat
 
 Plain `pnpm dev` still runs the app without accounts.
 
-## Limits
+## API limits
 
-- A circuit can be up to 512 KB of JSON. The largest bundled example is under 40 KB.
-- An account can hold up to 1,000 circuits.
-- The circuits API allows 120 requests a minute per user (the `API_LIMITER` binding).
+What an account can keep is under [Limits and cost](#limits-and-cost). The Worker also limits requests:
 
-These are set in `worker/circuits.ts` and `wrangler.jsonc`.
+- 120 API requests a minute per signed-in user, and the same per address for opening shared circuits (the `API_LIMITER` binding in `wrangler.jsonc`).
+- 128 KB for a whole request (`MAX_BODY` in `worker/circuits.ts`). Larger ones are refused before they are read as a circuit.

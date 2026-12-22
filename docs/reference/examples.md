@@ -1,0 +1,337 @@
+# Example circuits
+
+<!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
+
+The 21 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`.
+
+## Basics
+
+### RC low-pass filter
+
+**Id** `rc-lowpass`
+
+A resistor in series with a capacitor to ground is the simplest filter there is. At low frequencies the capacitor barely conducts, so the output follows the input; at high frequencies it shorts the signal to ground.
+
+The corner frequency is fc = 1/(2πRC). With 1 kΩ and 1 µF that is about 159 Hz, so the 1 kHz input comes out roughly six times smaller and lagging behind the input.
+
+Things to try:
+
+- Switch to AC to see the Bode plot: −3 dB at 159 Hz, then −20 dB per decade.
+- Open Sweep a value and sweep R1 to watch the corner frequency move.
+- Swap R1 and C1 to turn it into a high-pass filter.
+
+### Series RLC resonance
+
+**Id** `rlc-bandpass`
+
+A series inductor and capacitor cancel each other's reactance at one frequency, f₀ = 1/(2π√LC). There the current is limited only by the resistor, so the voltage across it peaks.
+
+Above and below f₀ either the inductor or the capacitor dominates and the output falls away, so the circuit passes a band around about 1.59 kHz.
+
+Things to try:
+
+- Lower the resistance to make the peak sharper (a higher Q).
+- Change C and check that f₀ moves as 1/√C.
+- Read the exact peak with the plot cursors.
+
+### Half-wave rectifier
+
+**Id** `rectifier`
+
+A diode only conducts while the input is higher than the output, so it tops up the capacitor once per cycle at the positive peak of the 50 Hz sine.
+
+Between peaks the load drains the capacitor and the output sags: this is the ripple. The output also sits about 0.7 V below the input peak, the diode's forward drop.
+
+Things to try:
+
+- Make the capacitor larger and watch the ripple shrink.
+- Plot the diode current (I(D1)) to see the short, tall charging pulses.
+- Reduce the load resistance to draw more current and increase the ripple.
+
+## Switching and loads
+
+### LED with a switch
+
+**Id** `led-switch`
+
+An LED needs a series resistor: without one the current is limited only by the supply and the LED burns out. The resistor sets the current to roughly (V − Vf)/R.
+
+With Live on, the switch is operated by double-clicking it, and the LED glows in proportion to its current.
+
+Things to try:
+
+- Double-click the switch to turn the LED on and off.
+- Lower the resistor until the LED is flagged as over its maximum current.
+- Change the LED colour: each colour has a different forward voltage.
+
+### Lamps and a fuse
+
+**Id** `lamps-fuse`
+
+Each 12 V, 5 W lamp draws about 0.42 A, so two of them take 0.83 A, inside the 1 A fuse's rating.
+
+Closing the switch adds a third lamp in parallel. The total rises to about 1.25 A and the fuse blows, cutting power to all of them, just like an overloaded circuit in a house or a car.
+
+Things to try:
+
+- Double-click the switch to add the third lamp and blow the fuse.
+- Double-click the fuse to replace it, or give it a higher rating.
+- Turn on current flow in the Simulation panel to see where the current goes.
+
+### Push button and relay
+
+**Id** `button-relay`
+
+A relay lets a small control circuit switch a separate, bigger one. Pressing the button puts 5 V across the relay coil, which pulls the contact over.
+
+The changeover contact moves the 12 V lamp feed from the normally closed (NC) side to the normally open (NO) side, so one lamp goes out and the other lights.
+
+Things to try:
+
+- Press and hold the button to energise the coil.
+- Raise the relay's pull-in voltage above 5 V and see that it no longer switches.
+
+### DC motor start-up
+
+**Id** `dc-motor`
+
+A DC motor behaves like a resistor until it spins up. At standstill there is no back-EMF, so the start-up current is limited only by the winding resistance: about 6 A here.
+
+As the motor speeds up it generates a back-EMF that opposes the supply, and the current settles at the 0.1 A needed to overcome friction.
+
+Things to try:
+
+- Run the transient analysis to see the start-up surge and speed curve.
+- Add a load torque in the Inspector and watch the speed drop and the current rise.
+
+### Relay-controlled cooling fan
+
+**Id** `relay-fan`
+
+This is how a car switches its radiator fan. The dashboard switch only carries the relay coil's 0.14 A, so its wiring can be thin, while the relay contact switches the motor's 4 A straight from the fused battery feed.
+
+The diode across the coil clamps the voltage spike when the coil switches off. Without it, the collapsing magnetic field could damage the switch.
+
+Things to try:
+
+- Double-click S1 to start the fan (about 3,500 rpm).
+- Switch to Transient with S1 closed to see the motor's start-up surge.
+- Remove D1 and look at the coil voltage at switch-off.
+
+### Windscreen wipers with intermittent and wipe-after-wash
+
+**Id** `wipers`
+
+The wiper motor has a cam-operated park switch. While the blades are on the screen it connects PARK to 12V; at the rest position it connects PARK to ground. With the relay released, the low-speed brush is fed from PARK, so a motor switched off mid-sweep keeps running until the blades park. There PARK grounds the brush, shorting the armature, and the motor brakes to a stop at once.
+
+Q1 pulls the relay in whenever its drive line (DRV) is high. Three things can drive it, each through its own diode: the stalk's LO position (continuous wiping), the 555 timer in INT, and the wash timer.
+
+In INT the 555 runs as an astable with a diode across the delay pot. It gives a short pulse (RA × CT), just long enough to start a sweep, then a long pause (DELAY × CT). The park switch finishes each sweep.
+
+Pressing WASH runs the pump and charges CW through D5. CW keeps the relay in for a few seconds after the button is released, so the wipers clear the washer fluid with about three sweeps and then park.
+
+HI feeds the high-speed brush directly from the stalk's first pole, while the second pole disconnects the low brush.
+
+Things to try:
+
+- Run the transient analysis: the 1 s wash press gives three sweeps, then the blades park.
+- Double-click the stalk to step it to INT and run again: one sweep about every 4 s. Turn the DELAY pot to change the pause.
+- Set the stalk to LO or HI with Live on to see the wipe rate, about 48 and 61 a minute.
+- Make CW bigger for more sweeps after washing.
+- Raise the blade drag torque (a dry screen) and watch the motor current climb.
+
+### House wiring: living room, bedroom and kitchen on 220 V
+
+**Id** `house-wiring`
+
+Power arrives between live (L) and neutral (N). Neutral is joined to earth only at the supply; the ground symbols here are earth. Every load sits between a live feed and N, so all of them are in parallel and each gets the full 220 V.
+
+The consumer unit has a main switch, then a 30 mA RCD on both live and neutral, then one circuit breaker per room: 10 A for the living room and bedroom, 16 A for the kitchen, where the heavy appliances are. Switches and breakers are in the live wire, so a switched-off light has no voltage on it.
+
+A breaker trips on a lasting overload, after a delay that is shorter the bigger the overload, and at once on a short circuit. That is why it can hold a kettle's switch-on surge. The RCD does something different: it checks that all the current going out on live comes back on neutral. Any difference is leaking to earth, perhaps through a person, and at 30 mA it trips within about 40 ms.
+
+Appliances are given by their rated power. Heaters, kettles and toasters are resistive. The fridge and fan have motors (power factor 0.8 and 0.7), so their current lags the voltage, and they draw more current than their watts suggest.
+
+The bedroom ceiling light uses two-way switching: two changeover switches joined by two wires. Flipping either switch changes the light.
+
+Live simulation treats the mains as its RMS value, which gives the same power and the currents a meter would read, so breakers and the RCD trip as they would.
+
+PMAIN is a power meter for the whole house and VMAINS a voltmeter on the supply. Live, the power meter can only show volts × amps (VA). A transient run gives the real power in watts and the power factor.
+
+Things to try:
+
+- Double-click S4_DOOR or S5_BED: each one toggles the bedroom light.
+- In the kitchen, switch on the kettle and the microwave (about 16 A with the light and fridge), then the toaster: at 20 A, CB_KITCHEN trips. Switch the toaster off and double-click the breaker to reset it.
+- Switch the heater on (PLUG2), then close FAULT: its live wire touches the metal case. With the earth wire in place the fault current is huge, so both CB_BED and the RCD trip. Reset them, open EARTH (a broken earth wire) and try again: now 220 mA would flow through PERSON. That is far too little for the breaker, but the RCD trips.
+- Switch to a transient analysis from 0 to 100 ms: VMAINS reads 220 V RMS, and the plot shows the 311 V peak sine wave behind it. PMAIN shows the real power and power factor; switch on the fan and the power factor drops, because its current peaks about 45° after the voltage.
+- With the transient run done, choose Spectrum above the plot to see the mains' single 50 Hz line, and hover over a meter for its peak, frequency and distortion.
+- Run the earth fault as a transient (FAULT closed, EARTH open, 0 to 100 ms) and press Play on schematic: watch the current through PERSON stop as the RCD opens.
+
+### Engine management: ECM, sensors, injector, ignition and CAN
+
+**Id** `ecm`
+
+The ECM, the sensors, the injector, the ignition coil and the EGR valve are components: boxes with a circuit of ordinary parts inside. Select one and choose Edit inside to see how it works. The fuses, relays, motors, throttle potentiometer and temperature sensors are library parts, so you can drag their values live.
+
+Power: the ignition switch wakes the ECM, which grounds the main relay's coil. The relay's contact then feeds the switched 12 V (EFI) to the injector, the coil, the EGR valve, the MAF and the oxygen sensor heater. Each circuit has its own fuse. Inside the ECM, a zener and a pass transistor make the 5 V reference (VREF) for the sensors.
+
+Sensors: the throttle (TPS) and pedal (APP) sensors are potentiometers on VREF; the pedal has two tracks so the ECM can tell a fault from a real movement. The coolant (ECT) and intake air (IAT) sensors are NTC thermistors pulled up inside the ECM. The MAF gives about 1.8 V at idle, and the oxygen sensor swings between 0.1 V (lean) and 0.9 V (rich).
+
+Engine position: the inductive crank sensor makes an AC signal from a toothed wheel, and the ECM rectifies it to know the engine is turning: only then does it ground the fuel pump relay. The Hall effect cam sensor pulls CMP low for a short window once per cam turn.
+
+Fuel and spark: the window's falling edge triggers a 555 one-shot whose threshold is the MAF voltage, so more air gives a longer injector pulse (about 2.2 ms at idle, 7 ms or more at full load). During the same window a Darlington driver charges the ignition coil to about 6 A (the dwell). When the window ends the current stops, the primary flies back, and the 1:100 secondary fires the plug at about 8 kV.
+
+Fan and EGR: LM393 comparators compare the coolant sensor's voltage with fixed thresholds. Above about 96 °C the fan relay pulls in. The EGR valve opens only when the engine is warm (above about 70 °C) and the throttle is not wide open: two open-collector outputs share one pull-up, so either one can close it. THERMO_SW is a backup radiator switch that runs the fan by itself.
+
+CAN: the ECM's transceiver drives CAN H up to about 3.5 V and CAN L down to about 1.5 V for a dominant bit; for a recessive bit both float at 2.5 V. There is a 120 Ω terminator at each end of the bus. The frames here are simplified (no bit stuffing or CRC) and slowed to 2 kbit/s, so they show up next to the engine signals. Real CAN runs at 500 kbit/s.
+
+Things to try:
+
+- Run the transient analysis (0.3 s, about 2 s to run) and compare the cam window, the injector pulse and the coil primary's flyback, once per cam turn.
+- Set the MAF's flow to 100 g/s and run again: the injector pulses get about three times longer.
+- With Live on, drag the ECT temperature below 96 °C: the fan relay drops out. Below 70 °C the EGR valve closes too. So does setting TPS above 80 %, wide-open throttle.
+- Set rpm to 0 on both CKP and CMP (a stalled engine): the fuel pump stops, as a safety measure after a crash.
+- Plot CAN H and CAN L together and zoom into a frame: the two lines mirror each other around 2.5 V.
+
+## Sensors
+
+### Night light (LDR)
+
+**Id** `night-light`
+
+A light-dependent resistor (LDR) has a high resistance in the dark and a low one in bright light. With the 47 kΩ resistor it forms a voltage divider that drives the transistor's base.
+
+In the dark the divider's voltage rises, the transistor turns on and the LED lights. In daylight the base voltage drops below about 0.6 V and the LED goes out.
+
+Things to try:
+
+- Select the LDR and drag its light slider down until the LED turns on.
+- Change the 47 kΩ resistor to set how dark it must get.
+
+### Temperature alarm
+
+**Id** `temp-alarm`
+
+An NTC thermistor's resistance falls as it warms up, so the voltage of its divider changes with temperature. An LM393 comparator compares that voltage with a fixed reference.
+
+When the thermistor passes about 40 °C, the comparator's open-collector output pulls low and switches on the buzzer.
+
+Things to try:
+
+- Drag the thermistor's temperature above 40 °C to sound the alarm.
+- Turn on the buzzer's Sound to hear it.
+- Change the reference divider to move the trip point.
+
+## ICs
+
+### 555 LED blinker
+
+**Id** `555-blinker`
+
+In astable mode the 555 charges the timing capacitor through R1 and R2 and discharges it through R2 alone, switching whenever the capacitor crosses 1/3 and 2/3 of the supply.
+
+Its output is a square wave at f ≈ 1.44/((R1 + 2·R2)·C), about 2 Hz here, which blinks the LED.
+
+Things to try:
+
+- Plot the capacitor voltage to see it ramp between 1/3 and 2/3 of the supply.
+- Halve the capacitor to double the blink rate.
+- Raise R1: the LED stays on longer, since R1 only affects the charging time.
+
+### Regulated supplies: 7805 and LM317
+
+**Id** `regulators`
+
+A linear regulator holds its output steady while its input changes, burning the difference as heat. The 7805 gives a fixed 5 V.
+
+The LM317 is adjustable: it keeps 1.25 V between its output and adjust pins, so the divider sets Vout = 1.25 V × (1 + 390/240) ≈ 3.3 V.
+
+The battery sags under the load, but both outputs hold steady as long as the input stays a couple of volts above them.
+
+Things to try:
+
+- Lower the battery voltage until the regulators drop out.
+- Change the LM317's 390 Ω resistor to set another output voltage.
+
+## Op-amps
+
+### Slew rate: LM741 vs TL072
+
+**Id** `slew-rate`
+
+An op-amp's output can only change so fast: its slew rate. The same ±5 V square wave drives two voltage followers built with different op-amps.
+
+The TL072 slews at about 13 V/µs and follows almost instantly. The older LM741 manages about 0.5 V/µs, so it takes some 20 µs to swing 10 V.
+
+Things to try:
+
+- Zoom into an edge and measure the ramp with the two cursors.
+- Raise the input frequency until the LM741's output turns into a triangle wave.
+
+### Inverting amplifier
+
+**Id** `opamp-inverting`
+
+Negative feedback through Rf holds the op-amp's inverting input at 0 V (a virtual ground). The input current Vin/Rin must all flow through Rf, which sets the output.
+
+The gain is −Rf/Rin = −10, so the 0.2 V input becomes a 2 V output, inverted.
+
+Things to try:
+
+- Change Rf to set another gain.
+- Raise the input amplitude until the output clips at the supply rails.
+
+## Logic and transistors
+
+### RGB colour mixing
+
+**Id** `rgb-mix`
+
+An RGB LED holds red, green and blue LEDs in one package with a common cathode. Each colour has its own potentiometer and resistor setting its current.
+
+The canvas mixes the three currents into the colour you would see, so you can dial in any colour.
+
+Things to try:
+
+- Turn on Live and drag the three wiper sliders.
+- Set all three to the same current for white.
+
+### Schmitt trigger vs plain inverter
+
+**Id** `schmitt`
+
+A slow 100 Hz sine with 3 kHz noise on top feeds two inverters. A plain gate switches at one threshold, so the noise makes it switch back and forth at every crossing.
+
+A Schmitt trigger has two thresholds: it switches high at about 3 V and low at about 2 V. This hysteresis ignores noise smaller than the gap and gives one clean edge each way.
+
+Things to try:
+
+- Compare the two outputs on the Stack view.
+- Raise Vnoise's amplitude above the 1 V hysteresis gap and the Schmitt trigger chatters too.
+
+### Common-emitter amplifier
+
+**Id** `bjt-amp`
+
+A voltage divider biases the 2N3904 so it sits halfway between off and saturated. A small change in base voltage then makes a large change in collector current, and so in collector voltage.
+
+The emitter resistor stabilises the bias, and its bypass capacitor removes it from the signal path so the gain stays high. The 10 mV input comes out about 100 times larger and inverted.
+
+Things to try:
+
+- Remove the emitter bypass capacitor: the gain drops but becomes more predictable.
+- Raise the input until the output starts to distort.
+- Run an AC analysis to see the amplifier's bandwidth.
+
+### CMOS inverter transfer curve
+
+**Id** `cmos-inverter`
+
+A CMOS inverter stacks a P-channel MOSFET above an N-channel one. With a low input the P-channel conducts and pulls the output high; with a high input the N-channel pulls it low.
+
+Sweeping the input from 0 to 5 V traces the transfer curve, which switches sharply near VDD/2.
+
+Things to try:
+
+- Plot the supply current: it only flows near the switching point.
+- Change the transistor models to move the threshold.

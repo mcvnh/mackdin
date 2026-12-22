@@ -15,14 +15,16 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 
 ```bash
 pnpm install
-pnpm dev            # http://localhost:5173
+pnpm dev            # http://localhost:5173 (the editor is at /app)
 ```
 
-Open the app, pick **Examples → Relay-controlled cooling fan** and double-click switch **S1**. The relay pulls in and the fan spins up. Or open **Windscreen wipers**, run it and press **Play on schematic**. Press `?` at any time for every keyboard shortcut.
+Open the editor, pick **Examples → Relay-controlled cooling fan** and double-click switch **S1**. The relay pulls in and the fan spins up. Or open **Windscreen wipers**, run it and press **Play on schematic**. Press `?` at any time for every keyboard shortcut.
 
 Requirements: Node 20+ and pnpm. The production build is a static site (see [Deploying](#deploying)).
 
 ## Using MackDin
+
+This is an overview. The [full documentation](docs/README.md) has a tutorial, guides and reference pages.
 
 ### Drawing a circuit
 
@@ -35,26 +37,28 @@ Requirements: Node 20+ and pnpm. The production build is a static site (see [Dep
 | Select several | Drag a box on empty canvas, or Shift-click |
 | Copy and paste | `Ctrl C` / `Ctrl X` / `Ctrl V`. This uses the system clipboard, so parts can be pasted into another tab or window |
 | Name a net | Select a wire and type a name (e.g. `Vout`) in the Inspector. This adds or renames its net label |
+| Group parts | Select them and press `Ctrl G`; `Ctrl Shift G` ungroups. Alt-click or double-click picks one part inside a group |
+| Add a note | Place a **Note** (in *Probes & wiring*) and type its text in the Inspector |
 | Undo | `Ctrl Z` / `Ctrl Shift Z` (`Cmd` on macOS) |
 
 Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with the same name without drawing them.
 
 ### Parts
 
-67 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `#/parts/<type>`.
+99 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
-| Passive | Resistor, capacitor, inductor, potentiometer (live slider), transformer, lamp, fuse (blows when overloaded), buzzer, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
-| Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
-| Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
-| Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
-| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models (including the IRLZ44N, IRF540N, AO3400A, IRF9540N and AO3401A power MOSFETs) |
+| Passive | Resistor, capacitor, electrolytic capacitor, inductor, potentiometer (live slider), transformer, quartz crystal, lamp, fuse (blows when overloaded), buzzer, loudspeaker, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
+| Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), voltage-controlled switch, 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
+| Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, exponential, split supply (±V), current sources (DC, sine, pulse, piecewise-linear), batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
+| Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor |
+| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, bridge rectifier, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models (including the IRLZ44N, IRF540N, AO3400A, IRF9540N and AO3401A power MOSFETs), N/P JFETs, thyristor (SCR), TRIAC, DIAC |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
-| ICs | 555 timer, 78xx and LM317 regulators |
-| Logic | NOT, AND, NAND, OR, NOR, XOR, XNOR, Schmitt-trigger inverter, D flip-flop, 4017 decade counter |
-| Controlled sources | VCVS, VCCS, CCVS, CCCS |
-| Probes & wiring | Ground, net label, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), wattmeter (real power and power factor) |
+| ICs | 555 timer, 78xx, LM317 and AMS1117 regulators, optocoupler |
+| Logic | NOT, buffer, tri-state buffer, AND, NAND, OR, NOR, XOR, XNOR, 3-input AND and OR, Schmitt-trigger inverter, SR latch, D, JK and T flip-flops, 4017 decade counter, 4-bit binary counter, logic input and logic probe |
+| Controlled sources | VCVS, VCCS, CCVS, CCCS, behavioural source (a formula) |
+| Probes & wiring | Ground, net label, component pin, note, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), ohmmeter, wattmeter (real power and power factor) |
 
 ### Simulating
 
@@ -71,7 +75,15 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
   - **DC sweep**: sweep a source.
   - **AC**: Bode magnitude and phase.
   - **Transient**: waveforms over time.
-  - **Sweep a value**: run DC sweep, AC or transient once for each of several values of one part (e.g. `R1` = 1k 2.2k 4.7k) and overlay the curves.
+  - **Sweep a value**: run DC sweep, AC or transient once for each of several values of a part, up to 12, and overlay the curves. **Add a variable** runs every combination, and a table shows the worst case across the runs. Values can be written as:
+
+    | Values | Means |
+    | --- | --- |
+    | `1k 2.2k 4.7k` | These values |
+    | `log 1k..100k 5` | 5 values, evenly spaced on a log scale |
+    | `lin 1..5 5` | 5 values, evenly spaced |
+    | `10k ±5%` | The value and both tolerance limits |
+    | `10k ±5% mc 8` | 8 random values within the tolerance (Monte Carlo) |
 - **Netlist** tab: shows the generated SPICE. Switch to **Custom** to write your own with highlighting and autocomplete, and run anything ngspice supports (`.noise`, `.disto`, `.four`, `.meas`, your own `.model` and `.subckt`).
 
 ### Results
@@ -79,6 +91,8 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Plots:** overlay or stacked. Drag to zoom, double-click to reset, and pick colours per signal.
 - **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
 - **AC runs:** magnitude and phase plots side by side.
+- **Measure:** reads values off the plotted signals: gain, −3 dB corner, peak and roll-off for AC; peak-to-peak, average, RMS, frequency, duty cycle, rise time and overshoot for a transient run.
+- **Expressions:** plot a signal worked out from others, such as `V(out)/V(in)` for gain or `V(out)*I(R1)` for power.
 - **Meters:** voltmeters, ammeters and wattmeters show their reading beside them. After a transient run they measure over the last whole cycles of the AC sources, like a true-RMS meter; hover for peak, frequency, distortion (THD), and apparent and reactive power. During playback they read the moment shown.
 - **Spectrum:** after a transient run, plots each signal's amplitude against frequency, to see harmonics.
 - **Play on schematic:** after a transient run, drag the time slider or press Play to watch the run on the schematic: values, glowing lamps, turning motors and current dots follow the moment shown, marked by a line on the plot.
@@ -97,7 +111,7 @@ Without an account, everything stays in your browser and nothing is uploaded to 
 | **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
 | Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
 | Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
-| **Share** | With an account: a short link and embed code (see [Sharing and embedding](#sharing-and-embedding)). On a site without accounts: a link that contains the whole circuit, compressed into the URL fragment (`#c=…`), which never reaches a server |
+| **Share** | Signed in: a link to the circuit and embed code (see [Sharing and embedding](#sharing-and-embedding)). On a site without accounts: a link that contains the whole circuit, compressed into the URL fragment (`#c=…`), which never reaches a server |
 
 Browser storage is per browser and per site. Clearing site data deletes it, so use **Export all** to keep a backup. A full storage quota is reported with a message, and the save is refused rather than losing data.
 
@@ -105,7 +119,7 @@ Browser storage is per browser and per site. Clearing site data deletes it, so u
 
 If the site has accounts set up (see [docs/accounts.md](docs/accounts.md)), a **Sign in** button appears in the toolbar. Sign in with Google or GitHub, and:
 
-- **Save** puts new circuits in your account, and *My circuits* gets two tabs: **Your account** and **This browser**.
+- A new circuit is saved to your account as you work on it, until the account is full. **Save** does it straight away. *My circuits* gets two tabs: **Your account** and **This browser**.
 - The first time you sign in on a browser that already has saved circuits, MackDin offers to copy them to your account. They stay in the browser too.
 - If a circuit was saved from another tab or device after you opened it, Save asks whether to overwrite that version or save yours as a copy, so nothing is lost silently.
 - **Account** (your picture in the toolbar) has Sign out and **Delete account**, which deletes the account and every circuit in it.
@@ -116,7 +130,7 @@ To keep the site free to run, an account keeps:
 | --- | --- |
 | Saved boards | 3, each with up to 20 parts |
 | Components in My components | 20 |
-| Share links | 10 |
+| Snapshot links | 10 |
 | Size of one board, component or share | 32 KB |
 
 When a save goes over a limit, MackDin offers to save it to Google Drive or this browser instead. Boards saved before these limits stay in the account and can still be opened, renamed and deleted.
@@ -127,7 +141,7 @@ What is stored is described in the [privacy policy](public/privacy.html), served
 
 For more than the account keeps, connect **Google Drive** in *My circuits* (on sites that set it up, see [docs/accounts.md](docs/accounts.md)). It works with or without an account:
 
-- Boards are saved as files in an **MackDin** folder in your Drive, with no limit on boards or parts. They use your own Drive space.
+- Boards are saved as files in a **MackDin** folder in your Drive, with no limit on boards or parts. They use your own Drive space.
 - My components are kept there too, in *My components.json*, and follow you to any browser where you connect Drive. The newest version of each wins, and a component deleted on one device is deleted everywhere.
 - MackDin asks only for access to files it makes itself (the `drive.file` permission). It can't see anything else in your Drive.
 - Google's access is kept in the browser tab for up to an hour and never reaches the MackDin server. After that, Drive asks again with one click.
@@ -135,21 +149,31 @@ For more than the account keeps, connect **Google Drive** in *My circuits* (on s
 
 #### Sharing and embedding
 
-On a site with accounts, **Share** makes a short link, such as `https://your-site/s/Ab3dEf9h`, that anyone can open, plus code to embed the circuit in a web page, blog or course:
+On a site with accounts, sign in and choose **Share** to give the open circuit a link, such as `https://your-site/c/Ab3dEf9hKm`. You also get code to embed it in a web page, blog or course:
 
 ```html
-<iframe src="https://your-site/e/Ab3dEf9h" title="RC filter" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy"></iframe>
+<iframe src="https://your-site/e/Ab3dEf9hKm" title="RC filter" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy"></iframe>
 ```
 
-- You need to be signed in to make a link, so every link has an owner. Guests are asked to sign in.
-- You can have 10 links at a time, each up to 32 KB. Any board can be shared, including one saved in Google Drive.
-- A link is a snapshot of the circuit when you made it. After more changes, make a new link.
-- **Link previews:** pasted into a chat app or social site, a link shows the circuit's title, a description and a picture of the schematic. You can write the description in the Share dialog; otherwise it says what's in the circuit. The picture is made in your browser when you make the link.
-- Search engines are asked not to list links, unless you tick **Let search engines list this link**. Embeds are never listed.
-- Opening a short link puts the circuit on the board, and Undo brings back what was there.
-- The embed shows the circuit with **Run**, **Reset** and **Open in MackDin**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
-- **Your links** in the Share dialog lists your links, and you can delete any of them. A deleted link stops working everywhere, including in pages that embed it. Deleting your account deletes your links.
-- Links made earlier with the long `#c=…` format still open.
+- **People with the link** see the circuit read-only, as you last saved it. They can run it and flip switches, and **Duplicate to edit** makes their own copy.
+- **Your later changes** show up at the same link within a minute, so there's no need for a new one.
+- **Stop sharing** turns the link off, including in pages that embed it. Deleting the circuit or your account does too.
+- **Link previews:** pasted into a chat app or social site, a link shows the circuit's title, a description and a picture of the schematic. You can write the description in the Share dialog; otherwise it says what's in the circuit. The picture is made in your browser when you share, and **Update preview picture** makes a new one.
+- **Search engines** are asked not to list links, unless you tick **Let search engines list this link**. Embeds are never listed.
+- **The embed** shows the circuit with **Run**, **Reset** and **Open in MackDin**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
+
+**Snapshot links.** A circuit that can't be in your account gets a snapshot link instead, such as `https://your-site/s/Ab3dEf9h`. This happens when the circuit is saved in this browser or in Google Drive, has more than 20 parts, or your account is full. A snapshot shows the circuit as it was when you made the link, so make a new link after changes. You can have 10, each up to 32 KB. **Your snapshot links** in the Share dialog lists them, and you can delete any of them.
+
+Links made earlier with the long `#c=…` format still open.
+
+### Exporting for a PCB
+
+**Export for PCB** in the toolbar downloads a KiCad netlist, ready to lay out as a circuit board, and a parts list (BOM) as CSV.
+
+- Choose through-hole or SMD footprints for the whole board. To set one part's footprint, use **PCB** in its Inspector.
+- After a transient run, resistor, capacitor, inductor and heatsink sizes come from the power, current and voltage in that run.
+- Meters and probes are left out. Supplies, switches and other parts that sit off the board become connectors.
+- In KiCad's PCB Editor, choose **File → Import → Netlist…** and pick the file.
 
 ### My components
 
@@ -199,9 +223,9 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 20 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 21 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
-- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try).
+- **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
 - **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.
@@ -249,7 +273,7 @@ npx playwright install chromium
 
 | Path | What |
 | --- | --- |
-| `src/model/` | Circuit types, net extraction (union-find), netlist generation, SPICE number parsing, current flow along wires, fuse rule |
+| `src/model/` | KiCad export, part ratings and meters, circuit types, net extraction (union-find), netlist generation, SPICE number parsing, current flow along wires, fuse rule |
 | `src/parts/` | Part definitions (symbol, pins, parameters, SPICE emitter), device models, and user components (`user.ts`: generated symbol, subcircuit and updating copies; `spiceImport.ts`: reading and checking imported SPICE models) |
 | `src/editor/` | SVG canvas, hit testing, A* wire router, current-flow animation, buzzer sound |
 | `src/sim/` | ngspice wrapper, Web Worker, client (timeout and restart), live-simulation runner |
@@ -259,7 +283,7 @@ npx playwright install chromium
 | `src/io/` | File format, autosave, share links (long `#c=` and short `/s/`), My circuits and My components (browser, account and Google Drive), account limits, sign-in state, example circuits |
 | `src/store/` | Zustand store with undo/redo history |
 | `src/ui/` | Header, panels, dialogs, keyboard shortcuts, icons, theme |
-| `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth), and the circuits, components and share-link APIs |
+| `worker/` | Cloudflare Worker for `/api/*`: sign-in (Better Auth), and the circuits, components, share-link and feature-request APIs. Also the `/s/` and `/c/` pages with their link previews. Each file lists its routes at the top |
 | `migrations/` | D1 database tables |
 
 ### How it works
@@ -304,10 +328,10 @@ npx wrangler deploy
 
 ## Limitations
 
-- About 67 built-in parts. There is no community part library or custom component editor yet.
+- 99 built-in parts, plus the ones you make or import. There is no community part library yet.
 - Fuses blow based on the live operating point, not during transient runs. (Circuit breakers and RCDs trip in both.)
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
-- Without an account, saved circuits live in one browser, so use Export all and Import to move them. Account saving is explicit (Save), not live sync between open tabs.
+- Without an account, saved circuits live in one browser, so use Export all and Import to move them. A circuit open in two tabs or devices doesn't update live: if it was changed elsewhere, Save asks which version to keep.
 
 ## Licences
 

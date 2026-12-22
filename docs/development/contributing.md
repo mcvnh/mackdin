@@ -1,0 +1,130 @@
+# Contributing
+
+## Set up
+
+You need pnpm and Node 22.13 or later. The tests use its built-in SQLite.
+
+```bash
+pnpm install
+```
+```bash
+pnpm dev
+```
+
+The editor is at <http://localhost:5173/app>. This runs everything except accounts. To work on those, follow [Local development](../accounts.md#local-development).
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `pnpm dev` | Dev server, without accounts |
+| `pnpm dev:api` | The Worker on port 8787, with a local database |
+| `pnpm dev:accounts` | Dev server on port 5179, passing `/api` to the Worker |
+| `pnpm test` | Unit and engine tests |
+| `pnpm test tests/units.test.ts` | One test file |
+| `pnpm test:e2e` | Browser tests against a production build |
+| `pnpm typecheck` | Types, for the app and the Worker |
+| `pnpm build` | Type-check and build into `dist/` |
+| `pnpm preview` | Serve `dist/` |
+
+Before the first `pnpm test:e2e`:
+
+```bash
+npx playwright install chromium
+```
+
+Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`. There is no CI to do it for you.
+
+## Tests
+
+`tests/` runs in Node with the real ngspice engine, so a simulation test checks real numbers. Prefer comparing with a hand calculation over comparing with a stored result. The API tests run the Worker's handlers on SQLite with the real migrations.
+
+`e2e/` drives the app in Chromium. Use it for what needs a browser: dragging, dialogs, storage and links.
+
+## Add a part
+
+1. Define a `PartDef` in [`src/parts/library.ts`](../../src/parts/library.ts), next to similar parts, and add it to `PARTS`. The fields are described in [`src/parts/types.ts`](../../src/parts/types.ts).
+2. If its reference letter differs from its SPICE letter, add it to `DESIGNATORS`.
+3. Run the tests. They check that every part simulates.
+4. Update the [parts reference](#documentation).
+
+The resistor shows the shape:
+
+```ts
+const resistor: PartDef = {
+  type: "resistor", // saved in files: never rename it
+  title: "Resistor",
+  category: "Passive",
+  prefix: "R", // the SPICE element letter
+  keywords: ["ohm", "res"],
+  description: "Ideal linear resistor. …",
+  pins: H2,
+  box: { x: -30, y: -8, w: 60, h: 16 },
+  symbol: { paths: [ZIGZAG] },
+  params: [p("R", "Resistance", "1k", "Ω"), p("prated", "Power rating", "250m", "W")],
+  summary: (v) => withUnit(v.R, "Ω"),
+  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${sv(i.params.R, "Ω")}`],
+  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+};
+```
+
+Keep in mind:
+
+- Pins sit on the 10-unit grid.
+- Pass user values through `spiceValue` (`sv`). It handles units, `4k7` and mega.
+- Avoid hard corners in behavioural formulas. Use `softRamp` and `softMin`, or the solver may not converge.
+- Names inside the emitted SPICE must be unique for each instance, so build them from `ctx.name()`.
+
+These places have per-part rules and may need an entry too:
+
+| For | File |
+| --- | --- |
+| Power, current and voltage ratings | `src/model/power.ts` |
+| KiCad footprint | `src/model/kicad.ts` |
+| Something that moves or lights up | `src/editor/Canvas.tsx` |
+
+The parts list, search, inspector, netlist and AI assistant pick the part up by themselves.
+
+## Add an example
+
+1. Add an entry to `EXAMPLES` in [`src/io/examples.ts`](../../src/io/examples.ts), using `CircuitBuilder`.
+2. Add its explanation to `EXAMPLE_INFO` in [`src/io/exampleInfo.ts`](../../src/io/exampleInfo.ts), under the same id.
+3. Run the tests, which check that it is fully wired and simulates.
+4. Update the [examples reference](#documentation).
+
+## Change the database
+
+Add a numbered file to `migrations/`; never edit one that has shipped. `pnpm dev:api` applies it locally. Apply it to production before deploying code that needs it; see [Accounts setup](../accounts.md).
+
+## Documentation
+
+The guides are written by hand. The [parts](../reference/parts.md), [examples](../reference/examples.md) and [shortcuts](../reference/shortcuts.md) pages are generated from the code. After changing any of those, update the pages:
+
+```bash
+pnpm test tests/docs.test.ts -u
+```
+
+`pnpm test` fails if a generated page is out of date, a link between pages is broken, or a sample netlist or circuit file in the docs doesn't run.
+
+Update by hand when you change:
+
+| Change | Page |
+| --- | --- |
+| An endpoint | [HTTP API](../reference/api.md) |
+| A setting, limit or storage key | [Configuration](configuration.md) |
+| What is saved in a circuit | [Circuit file format](../reference/file-format.md) |
+| What is stored about people | `public/privacy.html` |
+
+## Commits
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), such as `fix(editor): keep labels clear of wires`.
+
+## Scripts
+
+These remake pictures and videos. They need the dev server running and Playwright's Chromium.
+
+| Script | Makes |
+| --- | --- |
+| `scripts/screenshot.mjs` | `docs/screenshot.png` |
+| `scripts/og-image.mjs` | The picture shown when the site is linked |
+| `scripts/demo-house.mjs`, `scripts/demo-wipers.mjs` | The landing page's videos |
