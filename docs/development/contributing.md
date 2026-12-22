@@ -104,7 +104,9 @@ The guides are written by hand. The [parts](../reference/parts.md), [examples](.
 pnpm test tests/docs.test.ts -u
 ```
 
-The site's help center (`/help`) is built from `docs/guide/` and the reference pages it links to, by `scripts/help-site.ts`. `docs/guide/README.md` is its home page and its menu: link a new article there to publish it. With `pnpm dev` running, reload `/help/` to see your changes.
+The site's help center (`/help`) is built from `docs/guide/` and the reference pages it links to, by `scripts/help-site.ts`. `docs/guide/README.md` is its home page and its menu: link a new article there to publish it. With `pnpm dev` running, reload `/help/` to see your changes. The text after a link in its tables is that article's description on the home page.
+
+The markdown decides how a page looks: a table whose first heading is empty and whose first column has numbers explains a numbered picture, a bold question on its own line becomes a heading with a link, and shortcuts written as `` `Ctrl Enter` `` are drawn as keys. In Troubleshooting and the Glossary, search finds each table row by its first cell, so keep the app's exact message there. The styles and behavior are in `public/help.css` and `public/help.js`.
 
 `pnpm test` fails if a generated page is out of date, a link between pages is broken, or a sample netlist or circuit file in the docs doesn't run.
 

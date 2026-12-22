@@ -1,7 +1,7 @@
 /** The published help center (scripts/help-site.ts): nothing left out, and no link that goes nowhere. */
 import { readdirSync, readFileSync } from "node:fs";
-import { expect, it } from "vitest";
-import { helpFiles, helpUrls } from "../scripts/help-site";
+import { describe, expect, it } from "vitest";
+import { helpFiles, helpUrls, type SearchEntry } from "../scripts/help-site";
 
 const files = helpFiles("https://example.com");
 const pages = Object.entries(files).filter((f): f is [string, string] => typeof f[1] === "string");
@@ -29,4 +29,26 @@ it("the home page's help links go to published pages", () => {
   const links = [...readFileSync("src/ui/Landing.tsx", "utf8").matchAll(/"(\/help\/[\w-]*)"/g)].map((m) => m[1]);
   expect(links.length).toBeGreaterThan(1);
   for (const l of links) expect(helpUrls()).toContain(l);
+});
+
+describe("search", () => {
+  const index = JSON.parse(files["help/search.json"] as string) as SearchEntry[];
+
+  it("covers every article, and each result leads to a heading or line that exists", () => {
+    expect(new Set(index.map((e) => e.u.split("#")[0]))).toEqual(new Set(helpUrls().slice(1)));
+    const lost = index.filter(({ u }) => {
+      const [path, hash] = u.split("#");
+      return hash && !(files[`${path.slice(1)}.html`] as string).includes(` id="${hash}"`);
+    });
+    expect(lost).toEqual([]);
+  });
+
+  it("has an answer of its own for each message in Troubleshooting", () => {
+    expect(index.find((e) => e.t === "No ground")).toMatchObject({ u: "/help/troubleshooting#no-ground", x: "Press G and place a ground symbol" });
+  });
+});
+
+it("shows shortcuts as keys, and units as code", () => {
+  expect(files["help/getting-started.html"]).toContain("<kbd>Ctrl</kbd> <kbd>Enter</kbd>");
+  expect(files["help/values.html"]).toContain("<code>M</code>");
 });

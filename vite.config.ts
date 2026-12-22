@@ -98,9 +98,9 @@ const help: Plugin = {
       if (path !== "/help" && !path.startsWith("/help/")) return next();
       const name = path.replace(/^\/|\/$/g, "");
       const files = helpFiles(site);
-      const body = files[name === "help" ? "help/index.html" : name.endsWith(".png") ? name : `${name}.html`];
+      const body = files[name === "help" ? "help/index.html" : /\.(png|json)$/.test(name) ? name : `${name}.html`];
       if (!body) return next();
-      res.setHeader("content-type", name.endsWith(".png") ? "image/png" : "text/html; charset=utf-8");
+      res.setHeader("content-type", name.endsWith(".png") ? "image/png" : name.endsWith(".json") ? "application/json" : "text/html; charset=utf-8");
       res.end(body);
     }),
   configurePreviewServer: (server) =>
