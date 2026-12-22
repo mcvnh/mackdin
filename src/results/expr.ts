@@ -56,6 +56,14 @@ function resolver(r: SimResult, labels: Record<string, string>, run?: string) {
     // a swept run's label is "V(out) @ R1=2k": findable whole, and by its base for the first run
     for (const key of [l, l.split(" @ ")[0]]) if (!byName.has(key.toLowerCase())) byName.set(key.toLowerCase(), v);
   }
+  // a probe is listed by its bare name, but V(out) is how people write the voltage it reads
+  for (const v of r.vectors) {
+    const l = labels[v.name];
+    if (!l || /[()]/.test(l.split(" @ ")[0])) continue;
+    const [base, at] = l.split(" @ ");
+    const f = v.type === "voltage" ? "v" : v.type === "current" ? "i" : null;
+    if (f) for (const key of [`${f}(${base})${at ? ` @ ${at}` : ""}`, `${f}(${base})`]) if (!byName.has(key.toLowerCase())) byName.set(key.toLowerCase(), v);
+  }
   return (name: string): Vector | undefined => {
     const k = name.toLowerCase().replace(/\s+/g, "");
     return (run ? byName.get(`${k} @ ${run}`.toLowerCase()) : undefined) ?? byName.get(k) ?? [...byName.entries()].find(([n]) => n.replace(/\s+/g, "") === k)?.[1];

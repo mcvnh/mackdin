@@ -94,7 +94,7 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
     ],
     tryIt: [
       "Run the transient analysis to see the start-up surge and speed curve.",
-      "Add a load torque in the Inspector and watch the speed drop and the current rise.",
+      "Add a load torque in the properties panel and watch the speed drop and the current rise.",
     ],
   },
   "relay-fan": {
@@ -254,6 +254,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
     tryIt: [
       "Change Rf to set another gain.",
       "Raise the input amplitude until the output clips at the supply rails.",
+    ],
+  },
+  "phase-margin": {
+    group: "Op-amps",
+    details: [
+      "A follower feeds its whole output back to its inverting input. The op-amp's output resistance and the 10 nF load make a low-pass inside that loop, so what comes back is late. If it is late by half a cycle (−180°) while the loop still amplifies, the circuit oscillates.",
+      "The loop gain probe LP1 sits in the feedback wire. An AC run plots the loop gain and shows the phase margin: how far the phase still is from −180° where the gain crosses 0 dB. Here it is about 22°, so a step on the input rings for a long time.",
+      "RISO, between the op-amp and the capacitor, lets the feedback see the op-amp's output directly at high frequencies, and the margin comes back.",
+    ],
+    tryIt: [
+      "Switch to Transient to see the output ring after each step.",
+      "Set RISO to 47 Ω: the phase margin rises to over 80° and the ringing goes.",
+      "Sweep CL over 1n 10n 100n to see how much load the follower takes.",
     ],
   },
   "bjt-amp": {

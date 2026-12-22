@@ -503,6 +503,7 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
 
     // ---- not physical ----
     case "ammeter":
+    case "loop_probe":
     case "wattmeter":
       return "short";
     case "ground":

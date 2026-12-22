@@ -11,7 +11,7 @@ import { applyTheme, LABEL, NEXT, onSystemThemeChange, type ThemePref } from "./
 import { fitWithLabels } from "./shortcuts";
 import { Icon, type IconName } from "./Icon";
 
-const REPO_URL = "https://github.com/mcvnh/open-circuits";
+const REPO_URL = "https://github.com/mcvnh/mackdin";
 const EDITOR_URL = "/app";
 const HELP_URL = "/help/";
 /** Opens the editor with this example on a new board; the board that was open stays one undo away. */
@@ -34,7 +34,7 @@ const SPECS: { name: string; value: string; note: string }[] = [
   { name: "Engine", value: "ngspice, on your own machine", note: "Compiled to WebAssembly, so results match a desktop simulator with nothing to install." },
   { name: "Live view", value: "Updates as you edit", note: "Voltages, glowing LEDs and lamps, spinning motors, and dots of current. Conventional or electron flow." },
   { name: "Analyses", value: "Operating point, DC sweep, AC, transient", note: "Sweep any part's value, or edit the netlist for anything else ngspice can do." },
-  { name: "Parts", value: "About 70, with vendor models", note: "Transistors, op-amps, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
+  { name: "Parts", value: "100, with vendor models", note: "Transistors, op-amps, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
   { name: "Assistant", value: "Describe a circuit and it builds, runs and checks it", note: "Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
   { name: "Saving", value: "Your browser, an account or Google Drive", note: "No account needed. Circuits stay in your browser unless you choose otherwise." },
   { name: "Sharing", value: "A link anyone can open", note: "Or embed a working circuit in your own page. Making a link takes a free account; opening one does not." },

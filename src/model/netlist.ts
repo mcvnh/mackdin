@@ -1,6 +1,7 @@
 import { getDef, powerNode } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
+import { flybackWarnings } from "./flyback";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
 
@@ -17,6 +18,8 @@ export interface NetlistResult {
   spiceNames: Map<string, string>;
   /** with pinCurrents: part id -> per-pin vector of the current flowing INTO the part at that pin */
   pinVectors: Map<string, string[]>;
+  /** loop probes in an AC run (src/sim/loopGain.ts): what to read, and the vector the loop gain goes in */
+  loops: { name: string; element: string; node: string; current: string; vector: string }[];
   /** part id -> extra live currents (PartDef.channels) */
   channelVectors: Map<string, string[]>;
 }
@@ -64,6 +67,10 @@ export const SWEEPABLE = new Set(["vdc", "idc", "vsin", "vpulse", "isin"]);
 export const TRAN_METHOD = ".options method=gear";
 const USER_METHOD = /^\s*\.options?\b.*\bmethod\s*=/im;
 
+/** The simulator's own temperature, °C, used when none is set. */
+export const DEFAULT_TEMP = "27";
+const TEMP_LINE = /^\s*\.temp\b.*$/gim;
+
 /** Statements refused in extra directives: control scripts and file access. */
 export const UNSAFE = /^\s*\.(control|endc|include|inc|lib|shell|exec)\b/i;
 
@@ -93,6 +100,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const used = new Map<string, string>();
   const pinVectors = new Map<string, string[]>();
   const channelVectors = new Map<string, string[]>();
+  const loops: NetlistResult["loops"] = [];
   let senseCount = 0;
 
   const elements = c.parts.filter((p) => getDef(p.type).spice);
@@ -100,6 +108,13 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   if (!c.parts.some((p) => p.type === "ground")) errors.push("No ground: add a ground symbol (G) so voltages have a reference.");
   // a ground symbol that touches nothing is no reference either, and ngspice hangs on a circuit without node 0
   else if (elements.length && !elements.some((p) => nets.pinNets.get(p.id)?.includes("0"))) errors.push("No ground connected: wire the ground symbol to the circuit so voltages have a reference.");
+
+  const temp = c.analysis.temp?.trim() ?? "";
+  const degrees = temp ? parseSpice(temp) : 27;
+  if (Number.isNaN(degrees)) errors.push(unreadableMessage("Temperature", temp));
+  else if (degrees <= -273.15) errors.push(`Temperature: ${temp} °C is below absolute zero.`);
+  if (temp && c.analysis.extra.match(TEMP_LINE)) warnings.push(`The extra SPICE directives set a temperature too (.temp). The Temperature setting, ${temp} °C, is used.`);
+  const extra = temp ? c.analysis.extra.replace(TEMP_LINE, "").trim() : c.analysis.extra.trim();
 
   if (opts.analysis === "main") for (const [label, v] of analysisNumbers(c.analysis)) if (unreadable(v)) errors.push(unreadableMessage(label, v));
 
@@ -115,6 +130,13 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     if (inst.type === "voltmeter" && pinNets[1] === "0" && pinNets[0] !== "0") probes.push({ label: inst.name, vector: `v(${pinNets[0].toLowerCase()})` });
     if (!def.spice) continue;
     for (const q of def.params) if (q.unit !== undefined && !q.kind && unreadable(inst.params[q.key])) errors.push(unreadableMessage(`${inst.name} ${q.label.toLowerCase()}`, inst.params[q.key]));
+    if (inst.type === "loop_probe") {
+      const wrong = pinNets[0] === pinNets[1] ? "both its pins are on the same net" : pinNets.includes("0") ? "it is on ground" : null;
+      if (wrong) {
+        warnings.push(`${inst.name} measures nothing: ${wrong}. Put it in the feedback loop's wire, with one pin on each side.`);
+        if (pinNets[0] === pinNets[1]) continue;
+      }
+    }
     const primary = spiceName(inst, def.prefix);
     spiceNames.set(inst.id, primary);
     const ctx = {
@@ -124,6 +146,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       include: (f: string) => includes.add(f),
       error: (msg: string) => errors.push(msg),
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
+      loose: (net: string) => nets.dangling.has(net),
       analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,
     };
     let emitNets = pinNets;
@@ -151,6 +174,11 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       // ngspice can't write some device currents in every analysis (and then aborts), so only save safe ones
       const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
       if (cur.save && (kind === "op" || kind === "tran" || (kind === "dc" && inst.type !== "capacitor"))) saves.push(cur.save);
+      if (inst.type === "loop_probe" && opts.analysis === "main" && c.analysis.kind === "ac" && !pinNets.includes("0")) {
+        const vector = `loop(${inst.name.toLowerCase()})`;
+        loops.push({ name: inst.name, element: primary, node: `v(${emitNets[0].toLowerCase()})`, current: cur.vector, vector });
+        probes.push({ label: `Loop gain (${inst.name})`, vector });
+      }
       if (inst.type === "ammeter") probes.push({ label: inst.name, vector: cur.vector });
       if (inst.type === "wattmeter") probes.push({ label: `P(${inst.name})`, vector: `v(${powerNode(primary)})` });
     }
@@ -194,6 +222,8 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       );
   }
 
+  warnings.push(...flybackWarnings(c, nets));
+
   // mains: a fuse or breaker belongs in the live lead of anything that plugs in
   const mains = c.parts.filter((p) => p.type === "mains");
   if (mains.length && !c.parts.some((p) => p.type === "fuse" || p.type === "breaker" || p.type === "rcd"))
@@ -223,10 +253,11 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     // a tiny conductance from every node to ground keeps unconnected pins from making the matrix singular
     // (component pins are open ends too when a component's inside is simulated on its own)
     ...(nets.dangling.size || c.parts.some((p) => p.type === "port") ? [".options rshunt=1e12"] : []),
+    ...(temp ? [`.temp ${sv(temp)}`] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
     ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
     ...(opts.analysis === "main" ? [analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
-    ...(opts.analysis === "main" && c.analysis.extra.trim() ? [c.analysis.extra.trim()] : []),
+    ...(opts.analysis === "main" && extra ? [extra] : []),
     // definitions are needed by every run (live, sweeps), not only the main analysis
     ...(opts.analysis !== "main" ? definitions(c.analysis.extra) : []),
     ".end",
@@ -238,7 +269,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     for (const u of undefinedNames(text)) errors.push(undefinedMessage(u.name, u.inside ? `${u.at} (inside ${u.inside})` : (used.get(u.at.toUpperCase()) ?? u.at)));
 
   // without one, every signal is zero at every frequency: a flat line that looks like a result
-  if (opts.analysis === "main" && c.analysis.kind === "ac" && elements.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {
+  if (opts.analysis === "main" && c.analysis.kind === "ac" && elements.length && !loops.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {
     const sources = elements.filter((p) => getDef(p.type).params.some((q) => q.key === "ac")).map((p) => p.name);
     errors.push(
       sources.length
@@ -247,5 +278,5 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     );
   }
 
-  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors };
+  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors, loops };
 }

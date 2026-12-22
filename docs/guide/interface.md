@@ -72,6 +72,16 @@ Choose **Examples** in the toolbar. Search by name or part, read how the circuit
 
 ![The examples window, with a list on the left and an explanation of the chosen circuit on the right](images/examples.png)
 
+## Lessons
+
+Choose **Examples**, then the **Lessons** tab. A lesson puts a circuit on the board and a card beside it. It takes about five minutes and has three kinds of step:
+
+- **Read** what the circuit does.
+- **Guess** what will happen. A wrong guess is fine: you get the explanation either way.
+- **Your turn.** Change the circuit. The card says **Done** when the simulated values are right, whichever way you got there. **Show a hint** helps if you're stuck.
+
+Keep **Live** on, so that the lesson sees your changes. Finished lessons are ticked, in this browser only. Closing the card, or opening another circuit, ends the lesson.
+
 ## Phones and tablets
 
 On a narrow screen the side panels are hidden.

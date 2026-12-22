@@ -86,6 +86,8 @@ async function readCsv(page: Page, trigger: () => Promise<void>) {
 
 test.beforeEach(async ({ page }) => {
   page.on("pageerror", (e) => {
+    // not an error: WebKit's way of saying that a resize is handled in the next frame
+    if (/^ResizeObserver loop/.test(e.message)) return;
     throw e;
   });
   await page.goto("/app");
@@ -452,7 +454,7 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
 
 test("header links to the source code on GitHub in a new tab", async ({ page }) => {
   const link = page.getByRole("link", { name: /Source code on GitHub/ });
-  await expect(link).toHaveAttribute("href", "https://github.com/mcvnh/open-circuits");
+  await expect(link).toHaveAttribute("href", "https://github.com/mcvnh/mackdin");
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(link).toHaveAttribute("rel", /noopener/);
 });
@@ -461,7 +463,7 @@ test("Request feature opens a prefilled GitHub issue in a new tab", async ({ pag
   const link = page.getByRole("link", { name: /Request a feature/ });
   await expect(link).toHaveAttribute("target", "_blank");
   const url = new URL((await link.getAttribute("href"))!);
-  expect(url.origin + url.pathname).toBe("https://github.com/mcvnh/open-circuits/issues/new");
+  expect(url.origin + url.pathname).toBe("https://github.com/mcvnh/mackdin/issues/new");
   expect(url.searchParams.get("labels")).toBe("enhancement");
   expect(url.searchParams.get("title")).toBe("Feature request: ");
 });
@@ -538,7 +540,8 @@ test("New asks in an in-app dialog; Cancel and Escape keep the circuit", async (
   await expect(dlg).toHaveCount(0);
 });
 
-test("copy and paste go through the system clipboard, between tabs", async ({ page, context }) => {
+test("copy and paste go through the system clipboard, between tabs", async ({ page, context, browserName }) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test read and write the clipboard");
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await acceptConfirms(page);
   await page.getByRole("button", { name: "New" }).click();
@@ -582,7 +585,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(21);
+  await expect(options).toHaveCount(22);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();
@@ -696,8 +699,10 @@ test("a sweep of two values keeps its plot in view, with the worst-case table un
   await expect(table).toBeVisible();
   // the drawing area itself, inside its scrolling parent
   const shown = async () => {
-    const plot = (await page.locator(".plots .u-over").first().boundingBox())!;
-    const area = (await page.locator(".plots").boundingBox())!;
+    const plot = await page.locator(".plots .u-over").first().boundingBox();
+    const area = await page.locator(".plots").boundingBox();
+    // the plot is drawn anew when a run comes in
+    if (!plot || !area) return 0;
     return Math.min(plot.y + plot.height, area.y + area.height) - Math.max(plot.y, area.y);
   };
   await expect.poll(shown).toBeGreaterThan(60);
@@ -705,4 +710,113 @@ test("a sweep of two values keeps its plot in view, with the worst-case table un
   await page.getByRole("button", { name: "Measure once settled" }).click();
   await expect(page.locator(".cursor-table")).toBeAttached();
   await expect.poll(shown).toBeGreaterThan(60);
+});
+
+test("a guided lesson: predict, change the circuit, and the lesson sees that it's right", async ({ page }) => {
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("tab", { name: "Lessons" }).click();
+  await page.getByRole("button", { name: "Start the lesson Choose an LED's resistor" }).click();
+  const lesson = page.getByRole("region", { name: "Lesson: Choose an LED's resistor" });
+  await expect(lesson).toContainText("1 of 5");
+  await lesson.getByRole("button", { name: "Next" }).click();
+  // a wrong guess gets an explanation, and lets you go on
+  await expect(lesson.getByRole("button", { name: "Next" })).toBeDisabled();
+  await lesson.getByRole("button", { name: "About 19 mA" }).click();
+  await expect(lesson.getByRole("status")).toContainText("Not quite: about 15 mA.");
+  await lesson.getByRole("button", { name: "Next" }).click();
+
+  await expect(lesson.getByRole("button", { name: "Next" })).toBeDisabled();
+  await dblclickPart(page, page.locator('g.part[data-part="switch"]'));
+  await expect(lesson.getByRole("status")).toContainText("About 15 mA, as worked out.");
+  await lesson.getByRole("button", { name: "Next" }).click();
+  await expect(lesson.getByRole("button", { name: "Next" })).toBeDisabled();
+  const r1 = await centre(page.locator('g.part[data-part="resistor"]').first());
+  await page.mouse.click(r1.x, r1.y);
+  const value = page.locator(".inspector").getByLabel("Resistance").first();
+  await value.fill("1.5k");
+  await value.press("Enter");
+  await expect(lesson.getByRole("status")).toContainText("✓ Done.");
+  await lesson.getByRole("button", { name: "Next" }).click();
+  await lesson.getByRole("button", { name: "It drops by about 2 V ÷ R1" }).click();
+  await lesson.getByRole("button", { name: "Finish" }).click();
+  await expect(lesson).toContainText("Lesson finished.");
+  await lesson.getByRole("button", { name: "End the lesson" }).click();
+  await expect(lesson).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Examples" }).click();
+  await page.getByRole("tab", { name: "Lessons" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: "Choose an LED's resistor" })).toContainText("✓ Finished");
+});
+
+test("a lesson keeps its results back until you have guessed", async ({ page }) => {
+  await page.goto("/app?lesson=flyback");
+  const lesson = page.getByRole("region", { name: "Lesson: The missing diode" });
+  await expect(status(page)).toHaveText("Done");
+  await expect(page.getByText(/No flyback diode across K1's coil/)).toBeHidden();
+  await lesson.getByRole("button", { name: "Next" }).click();
+  await lesson.getByRole("button", { name: "To hundreds of volts" }).click();
+  await expect(lesson.getByRole("status")).toContainText("Right.");
+  await lesson.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/No flyback diode across K1's coil/).first()).toBeVisible();
+  await expect(page.locator(".bottom .uplot").first()).toBeVisible();
+});
+
+test("dialogs keep the keyboard to themselves and give it back", async ({ page }) => {
+  const opener = page.getByRole("button", { name: "Examples" });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const dlg = page.getByRole("dialog", { name: "Example circuits" });
+  await expect(dlg).toBeVisible();
+  const inside = () => page.evaluate(() => !!document.activeElement?.closest("[role=dialog]"));
+  for (const key of ["Shift+Tab", "Shift+Tab", ...Array(12).fill("Tab")]) {
+    await page.keyboard.press(key);
+    await expect.poll(inside).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test("a loop gain probe reads the phase margin, and the expression hint works as written", async ({ page }) => {
+  await page.goto("/app?example=phase-margin");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(status(page)).toHaveText("Done");
+  await expect(page.locator(".bottom")).toContainText(/Phase margin\s*21\.\d° \(barely stable/);
+  // the output has no AC on it here, so it isn't drawn as a flat line under the loop gain
+  await expect(page.locator(".bottom .uplot").first()).not.toContainText("out");
+  await page.getByRole("tab", { name: "Transient" }).click();
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(page.locator(".bottom")).toContainText("Transient");
+  const box = page.getByPlaceholder(/^Add expression/);
+  const hint = (await box.getAttribute("placeholder"))!.replace("Add expression: ", "");
+  await box.fill(hint);
+  await box.press("Enter");
+  await expect(page.locator(".bottom")).not.toContainText(/isn't a signal|Unknown|not found/i);
+  await expect(box).toHaveValue("");
+});
+
+test("a fuse that blows during a transient run is reported and drawn open in playback", async ({ page }) => {
+  await page.goto("/app?example=lamps-fuse");
+  await page.getByLabel("Live", { exact: true }).uncheck();
+  const f1 = await centre(page.locator('g.part[data-part="fuse"]').first());
+  await page.mouse.click(f1.x, f1.y);
+  const rating = page.locator(".inspector").getByLabel("Current rating").first();
+  await rating.fill("0.3");
+  await rating.press("Enter");
+  await page.getByRole("tab", { name: "Transient" }).click();
+  await page.getByLabel("Stop time").fill("1");
+  await page.getByLabel("Stop time").press("Enter");
+  await page.getByLabel("Max step").fill("1m");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(page.locator(".bottom")).toContainText(/F1 blew [\d.]+ ms into this run/);
+  const slider = page.getByLabel("Playback time");
+  await slider.focus();
+  await page.keyboard.press("Home");
+  const fuse = page.locator('g.part[data-part="fuse"]').first();
+  const intact = await fuse.innerHTML();
+  await page.keyboard.press("End");
+  await expect.poll(() => fuse.innerHTML()).not.toBe(intact);
+  await page.getByRole("button", { name: "Stop playback" }).click();
+  await expect(fuse).not.toHaveClass(/blown/);
 });

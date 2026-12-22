@@ -8,6 +8,7 @@ import { CircuitPreview } from "../editor/CircuitPreview";
 import { runMain } from "../sim/runner";
 import { fitView } from "./shortcuts";
 import { Modal } from "./Modals";
+import { LessonList } from "./LessonPanel";
 import type { AnalysisKind, Circuit } from "../model/types";
 
 const ANALYSIS: Record<AnalysisKind, string> = { op: "DC operating point", dc: "DC sweep", ac: "AC sweep", tran: "Transient" };
@@ -45,7 +46,24 @@ function search(list: Entry[], q: string): Entry[] {
   return hits.sort((a, b) => inTitle(b) - inTitle(a));
 }
 
-export function ExamplesModal() {
+/** Examples to open and lessons to work through, on two tabs. */
+export function ExamplesModal({ tab: first = "examples" }: { tab?: "examples" | "lessons" }) {
+  const [tab, setTab] = useState(first);
+  return (
+    <Modal title={tab === "examples" ? "Example circuits" : "Guided lessons"} className="examples-modal">
+      <div className="seg ex-tabs" role="tablist" aria-label="Examples or lessons">
+        {(["examples", "lessons"] as const).map((t) => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
+            {t === "examples" ? "Examples" : "Lessons"}
+          </button>
+        ))}
+      </div>
+      {tab === "examples" ? <ExampleList /> : <LessonList />}
+    </Modal>
+  );
+}
+
+function ExampleList() {
   const load = useStore((s) => s.loadCircuit);
   const set = useStore((s) => s.set);
   const current = useStore((s) => s.circuit.title);
@@ -80,7 +98,6 @@ export function ExamplesModal() {
   const sections = q.trim() ? [{ group: "", items: results }] : [...EXAMPLE_GROUPS, "More"].map((g) => ({ group: g, items: results.filter((e) => e.group === g) })).filter((s) => s.items.length);
 
   return (
-    <Modal title="Example circuits" className="examples-modal">
       <div className={`ex-layout${detail ? " show-detail" : ""}`}>
         <div className="ex-list-pane">
           <input
@@ -140,7 +157,6 @@ export function ExamplesModal() {
         </div>
         {chosen && <ExampleDetail e={chosen} onOpen={() => open(chosen)} onBack={() => setDetail(false)} />}
       </div>
-    </Modal>
   );
 }
 

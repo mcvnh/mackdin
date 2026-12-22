@@ -96,7 +96,7 @@ export function ImportSpiceModal({ edit }: { edit?: ComponentDef }) {
   };
 
   return (
-    <Modal title={edit ? `Edit model of “${edit.name}”` : "Import a SPICE model"} wide>
+    <Modal title={edit ? `Edit model of “${edit.name}”` : "Import a SPICE model"} wide keepTyped>
       <div className="comp-dialog">
         <div className="comp-form">
           <label className="lbl">

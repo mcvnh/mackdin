@@ -32,7 +32,7 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
   { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
-  { group: "File", keys: "Ctrl S", what: "Save to My circuits (this browser)" },
+  { group: "File", keys: "Ctrl S", what: "Save to My circuits (your account when signed in, else this browser)" },
   { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
   { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
   { group: "View", keys: "Shift T", what: "Switch theme: system, light, dark" },
@@ -54,10 +54,14 @@ function fit(labelRoom: number) {
   if (!bounds || !el) return;
   const b = { ...bounds, x2: bounds.x2 + labelRoom };
   const pad = labelRoom ? 36 : 60;
-  const W = el.clientWidth;
-  const H = el.clientHeight;
+  // a lesson's card lies over the board: use the part it leaves free, beside it or, on a phone, under it
+  const card = document.querySelector<HTMLElement>(".lesson:not(.folded)");
+  const beside = el.clientWidth >= 700;
+  const top = card && !beside ? Math.min(card.offsetHeight, el.clientHeight / 2) : 0;
+  const W = el.clientWidth - (card && beside ? card.offsetWidth : 0);
+  const H = el.clientHeight - top;
   const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));
-  st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: H / 2 - ((b.y1 + b.y2) / 2) * k } });
+  st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: top + H / 2 - ((b.y1 + b.y2) / 2) * k } });
 }
 
 export function zoomBy(f: number) {

@@ -43,6 +43,8 @@ export interface AnalysisConfig {
   ac: { sweep: "dec" | "oct" | "lin"; points: string; fstart: string; fstop: string };
   dc: { source: string; start: string; stop: string; step: string };
   extra: string;
+  /** ambient temperature in °C, for every run; absent or empty is SPICE's usual 27 °C */
+  temp?: string;
   /** rerun the analysis for each of several values of one part parameter */
   /**
    * Run once per value of a part parameter; `more` adds further parameters, and every combination

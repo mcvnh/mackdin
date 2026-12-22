@@ -161,7 +161,7 @@ export function EditSymbolModal({ def }: { def: ComponentDef }) {
   };
 
   return (
-    <Modal title={`Symbol of “${def.name}”`} wide>
+    <Modal title={`Symbol of “${def.name}”`} wide keepTyped>
       <div className="comp-dialog">
         <div className="comp-form">
           <SymbolEditor pins={pins} setPins={setPins} style={style} setStyle={setStyle} name={def.name} />

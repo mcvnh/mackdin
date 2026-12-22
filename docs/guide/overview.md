@@ -20,11 +20,12 @@ MackDin lets you draw an electronic circuit in your web browser and see how it b
 
 ## Main features
 
-- **A schematic editor** with 99 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
+- **A schematic editor** with 100 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
 - **Live simulation** that updates the drawing after every edit. See [Simulating a circuit](simulation.md).
 - **Four analyses:** operating point, DC sweep, frequency response and behavior over time.
 - **Plots** with cursors, measurements and playback on the schematic. See [Reading results](results.md).
-- **21 example circuits**, from a simple filter to a house's wiring. See [Example circuits](../reference/examples.md).
+- **22 example circuits**, from a simple filter to a house's wiring. See [Example circuits](../reference/examples.md).
+- **Six guided lessons** that ask you to predict, try and check. See [Lessons](interface.md#lessons).
 - **Your own parts**, from a circuit or a SPICE model. See [Your own components](components.md).
 - **Export to KiCad** to design a circuit board. See [Exporting for a PCB](pcb-export.md).
 - **An AI assistant** that uses your own API key. See [AI assistant](ai-assistant.md).

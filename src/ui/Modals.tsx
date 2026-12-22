@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { askConfirm } from "./ConfirmDialog";
 import { useStore } from "../store/store";
 import { SHORTCUTS } from "./shortcuts";
 import { getDef, searchParts, defaultParams, PART_MAP, matchModel, searchParams } from "../parts/library";
@@ -18,13 +19,61 @@ import { KicadModal } from "./KicadModal";
 import { getComponent } from "../io/components";
 import { componentId, componentOf } from "../parts/user";
 
-export function Modal({ title, children, wide, className }: { title: string; children: ReactNode; wide?: boolean; className?: string }) {
+/** The last control used outside a dialog, which is the one that opened it, and whether the keyboard was used last. */
+let opener: HTMLElement | null = null;
+let lastInput: "key" | "pointer" = "pointer";
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("keydown", () => (lastInput = "key"), true);
+  window.addEventListener("pointerdown", () => (lastInput = "pointer"), true);
+  // noted as it happens: a dialog's search field takes the focus before the dialog's own code runs.
+  // One dialog can lead to another (Share → Sign in), and the button that opened the first one counts
+  window.addEventListener(
+    "focusin",
+    (e) => {
+      const t = e.target;
+      if (t instanceof HTMLElement && t !== document.body && !document.querySelector("[role=dialog], [role=alertdialog]")) opener = t;
+    },
+    true,
+  );
+}
+
+export function Modal({ title, children, wide, className, keepTyped }: { title: string; children: ReactNode; wide?: boolean; className?: string; /** ask before Escape throws away what was typed */ keepTyped?: boolean }) {
   const set = useStore((s) => s.set);
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+  /** something was typed in it that closing would lose (a search doesn't count) */
+  const typed = useRef(false);
+  useEffect(() => {
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
+    // back to that button, for people using the keyboard. After a click it would only be in the way:
+    // Space, held to pan the canvas, would press it again
+    return () => void (lastInput === "key" && setTimeout(() => document.querySelector("[role=dialog]") || opener?.focus()));
+  }, []);
+  const onKeyDown = async (e: KeyboardEvent<HTMLDivElement>) => {
+    // a code editor inside used the key itself (Escape closes its suggestions, Tab indents)
+    if (e.defaultPrevented) return;
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      if (keepTyped && typed.current && !(await askConfirm({ title: "Close without finishing?", message: "What you typed here will be lost.", ok: "Close", danger: true }))) return;
+      set({ modal: null });
+    }
+    if (e.key === "Tab") {
+      const all = [...e.currentTarget.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [tabindex='0']")].filter((x) => x.getClientRects().length);
+      const [first, last] = [all[0], all[all.length - 1]];
+      const at = document.activeElement;
+      if (!first) e.preventDefault();
+      else if (e.shiftKey ? at === first || at === e.currentTarget : at === last) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else {
+        // Safari's Tab passes over buttons, so it can leave from the last text field
+        const [box, target] = [e.currentTarget, e.shiftKey ? last : first];
+        setTimeout(() => box.isConnected && !document.activeElement?.closest("[role=dialog], [role=alertdialog]") && target.focus());
+      }
+    }
+  };
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
-      <div className={`modal${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
+      <div className={`modal${wide ? " wide" : ""}${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} onKeyDown={onKeyDown} onInput={(e) => /^(text|url|email|number)$/.test((e.target as HTMLInputElement).type) || (e.target as HTMLElement).tagName === "TEXTAREA" ? (typed.current = true) : undefined}>
         <header>
           <h2>{title}</h2>
           <button className="icon-btn" aria-label="Close" onClick={() => set({ modal: null })}>
@@ -42,7 +91,7 @@ export function Modals() {
   if (!modal) return null;
   if (modal.kind === "shortcuts") return <ShortcutsModal />;
   if (modal.kind === "part") return PART_MAP[modal.type] ? <PartModal type={modal.type} /> : null;
-  if (modal.kind === "examples") return <ExamplesModal />;
+  if (modal.kind === "examples") return <ExamplesModal tab={modal.tab} />;
   if (modal.kind === "search") return <SearchPalette />;
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
@@ -74,8 +123,8 @@ function ShortcutsModal() {
                     {s.keys.split("  or  ").map((k, i) => (
                       <span key={k}>
                         {i > 0 && " or "}
-                        {k.split(/ (?=[A-Z/+−\d]|Enter|Esc|Delete|Space|scroll|drag|pinch|Ctrl|Shift)/).map((x) => (
-                          <kbd key={x}>{x}</kbd>
+                        {k.split(/ (?=[A-Z/+−\d]|Enter|Esc|Delete|Space|scroll|drag|pinch|Ctrl|Shift)/).map((x, j) => (
+                          <kbd key={j}>{x}</kbd>
                         ))}
                       </span>
                     ))}

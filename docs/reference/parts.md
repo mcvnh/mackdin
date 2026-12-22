@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 99 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 100 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
@@ -15,7 +15,7 @@ All 99 built-in parts, by the group they are in. In the app, **i** next to a par
 - [Controlled sources](#controlled-sources): 5
 - [ICs](#ics): 5
 - [Logic](#logic): 20
-- [Probes & wiring](#probes--wiring): 9
+- [Probes & wiring](#probes--wiring): 10
 
 ## Passive
 
@@ -68,7 +68,7 @@ Ideal inductor with optional series resistance.
 
 ### Potentiometer
 
-Three-terminal variable resistor. Drag the wiper slider in the inspector while live simulation is on to see the circuit respond.
+Three-terminal variable resistor. Drag the wiper slider in the properties panel while live simulation is on to see the circuit respond.
 
 **Type** `potentiometer` · **Pins** `A`, `B`, `W`
 
@@ -119,7 +119,7 @@ Incandescent lamp, modelled as its hot resistance R = V²/P from the rated volta
 
 ### Fuse
 
-Overcurrent protection. In live simulation the fuse blows (opens) when the DC operating-point current exceeds its rating. Double-click it, or use Replace fuse in the inspector, to put a new one in. It does not blow during a transient run.
+Overcurrent protection. In live simulation the fuse blows (opens) when the steady current exceeds its rating. In a transient run it heats up with the square of the current and blows when it gets too hot, sooner the bigger the overload: at ten times its rating a fast fuse takes about 5 ms and a slow one 0.1 s, so a slow fuse survives a motor's or a supply's start-up surge. A transient run always starts with a cold fuse and leaves the one on the schematic intact. Double-click a blown fuse, or use Replace fuse in the properties panel, to put a new one in.
 
 **Type** `fuse` · **Pins** `1`, `2`
 
@@ -127,6 +127,7 @@ Overcurrent protection. In live simulation the fuse blows (opens) when the DC op
 | --- | --- | --- | --- | --- |
 | Current rating | `rating` | `1` | A |  |
 | Resistance | `r` | `10m` | Ω |  |
+| Type | `speed` | `fast` |  | One of `fast` (Fast (F)), `slow` (Slow-blow (T)) |
 | State | `state` | `intact` |  | One of `intact` (Intact), `blown` (Blown) |
 
 ### DC motor
@@ -177,7 +178,7 @@ A car's windscreen wiper motor: a geared DC motor with LOW and HIGH speed brushe
 
 ### Buzzer (active)
 
-Active buzzer: it has its own oscillator, so it beeps whenever it gets enough DC voltage. Electrically it is a load drawing its rated current at its rated voltage. In live simulation it shows sound waves when it gets at least half its rated current, and can play a tone (turn Sound on in the inspector).
+Active buzzer: it has its own oscillator, so it beeps whenever it gets enough DC voltage. Electrically it is a load drawing its rated current at its rated voltage. In live simulation it shows sound waves when it gets at least half its rated current, and can play a tone (turn Sound on in the properties panel).
 
 **Type** `buzzer` · **Pins** `+`, `−`
 
@@ -281,26 +282,28 @@ Momentary push button, normally closed: it conducts until pressed. Press and hol
 
 ### Relay (SPDT)
 
-Electromechanical relay with one changeover contact. The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM switches from NC to NO. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.
+Electromechanical relay with one changeover contact. The coil has resistance and inductance; when its current (either polarity) reaches what the pull-in voltage drives through it, COM switches from NC to NO. Switch the coil off with a transistor and its inductance throws a spike of hundreds of volts, so put a flyback diode across it. In live simulation the contact on the symbol moves. In a transient run it releases at 90 % of that current. Contact bounce is not modelled.
 
 **Type** `relay` · **Pins** `A1`, `A2`, `NO`, `NC`, `COM`
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | Coil resistance | `rcoil` | `100` | Ω |  |
+| Coil inductance | `lcoil` | `100m` | H | 0 for a coil without inductance |
 | Pull-in voltage | `vpull` | `3.75` | V |  |
 | On resistance | `ron` | `10m` | Ω |  |
 | Off resistance | `roff` | `1G` | Ω |  |
 
 ### Relay (SPST)
 
-4-pin relay with one normally open contact, like an automotive or module relay (coil 85/86, contact 30/87). The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM connects to NO, otherwise the contact is open. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.
+4-pin relay with one normally open contact, like an automotive or module relay (coil 85/86, contact 30/87). The coil has resistance and inductance; when its current (either polarity) reaches what the pull-in voltage drives through it, COM connects to NO, otherwise the contact is open. Switch the coil off with a transistor and its inductance throws a spike of hundreds of volts, so put a flyback diode across it. In live simulation the contact on the symbol moves. In a transient run it releases at 90 % of that current. Contact bounce is not modelled.
 
 **Type** `relay_spst` · **Pins** `A1`, `A2`, `NO`, `COM`
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | Coil resistance | `rcoil` | `100` | Ω |  |
+| Coil inductance | `lcoil` | `100m` | H | 0 for a coil without inductance |
 | Pull-in voltage | `vpull` | `3.75` | V |  |
 | On resistance | `ron` | `10m` | Ω |  |
 | Off resistance | `roff` | `1G` | Ω |  |
@@ -492,7 +495,7 @@ Two equal supplies in series: + is V above COM and − is V below it. Connect CO
 
 ### Light-dependent resistor (LDR)
 
-Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10)^−γ, up to its dark resistance. Drag the light slider in the inspector with live simulation on to see the circuit respond.
+Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10)^−γ, up to its dark resistance. Drag the light slider in the properties panel with live simulation on to see the circuit respond.
 
 **Type** `ldr` · **Pins** `1`, `2`
 
@@ -505,7 +508,7 @@ Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10
 
 ### Thermistor (NTC)
 
-NTC thermistor: its resistance falls as it gets hotter, R = R₂₅ × e^(β(1/T − 1/298.15 K)). Drag the temperature slider in the inspector with live simulation on to see the circuit respond.
+NTC thermistor: its resistance falls as it gets hotter, R = R₂₅ × e^(β(1/T − 1/298.15 K)). Drag the temperature slider in the properties panel with live simulation on to see the circuit respond.
 
 **Type** `thermistor` · **Pins** `1`, `2`
 
@@ -1139,3 +1142,9 @@ Measures the resistance between its leads, like a multimeter on its Ω range: it
 Measures the power flowing through it, like a plug-in power meter: wire the supply's live to L in, the load to L out, and N to neutral. After a transient run it shows the real power (W) and the power factor, with the apparent (VA) and reactive (var) power when you hover. A heater has a power factor of 1; a motor's current lags the voltage, so it draws more current than its watts suggest. Live simulation can only show V × I.
 
 **Type** `wattmeter` · **Pins** `L in`, `L out`, `N`
+
+### Loop gain probe
+
+Measures a feedback loop's gain, to tell whether it is stable. Put it in series with the feedback path, where all of the loop's signal passes: between an op-amp's output and its feedback network, for example. It is a plain wire in every other analysis. An AC run plots the loop gain and reads off the crossover frequency, the phase margin and the gain margin. It works without breaking the loop, so the operating point stays as it is, and it can face either way. Sources need no AC magnitude for it.
+
+**Type** `loop_probe` · **Pins** `1`, `2`

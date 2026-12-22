@@ -31,6 +31,10 @@ Choose **+ Add a variable** to change a second part as well. MackDin runs every 
 
 For example, three supply voltages and three loads make nine runs.
 
+## Sweep the temperature
+
+Choose **Temperature** as the **Part**, at the end of the list. MackDin suggests `-40 27 85`, in °C.
+
 ## Read the worst case
 
 The table under the plot shows, for each plotted signal, the **Lowest** and **Highest** value and the **Widest swing**, each with the run it came from. For an AC run it shows the lowest and highest peak gain.

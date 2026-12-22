@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
+import { withLoopGains } from "../src/sim/loopGain";
 import { generateNetlist, TRAN_METHOD } from "../src/model/netlist";
 import { emptyCircuit } from "../src/model/types";
 import { EXAMPLES, CircuitBuilder } from "../src/io/examples";
@@ -91,7 +92,8 @@ describe("ngspice engine", () => {
   it.each(EXAMPLES.map((e) => [e.id, e] as const))("example %s simulates", async (_id, ex) => {
     const c = ex.build();
     const nl = generateNetlist(c);
-    const r = await runNetlist(nl.text);
+    // a loop probe's result is worked out from runs of its own, as the app does
+    const r = await withLoopGains(await runNetlist(nl.text), nl, runNetlist);
     expect(r.errors).toEqual([]);
     expect(r.ok).toBe(true);
     expect(r.kind).toBe(c.analysis.kind);

@@ -191,7 +191,7 @@ export function parseImport(text: string): SavedCircuit[] {
   let incoming: SavedCircuit[];
   if ((d?.format === LIBRARY_FORMAT || d?.format === LEGACY_LIBRARY_FORMAT) && Array.isArray(d.circuits)) incoming = d.circuits.flatMap((e) => normalize(e));
   else if (isCircuitFormat(d?.format) || Array.isArray((d as { parts?: unknown }).parts)) incoming = normalize({ circuit: data });
-  else throw new Error("Not an MackDin file.");
+  else throw new Error("Not a MackDin file.");
   if (!incoming.length) throw new Error("No circuits found in the file.");
   return incoming;
 }

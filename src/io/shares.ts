@@ -36,7 +36,7 @@ async function api<T>(path: string, method = "GET", body?: unknown, base = "/api
 }
 
 /** Parts that don't say what a circuit is (grounds, probes, labels…). */
-const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter", "ohmmeter", "logicprobe"]);
+const QUIET = new Set(["ground", "vprobe", "label", "port", "ammeter", "voltmeter", "ohmmeter", "logicprobe", "loop_probe"]);
 
 /** The circuit notes' first paragraph, cut at a word to fit a link preview. */
 function notesSummary(notes: string, max = 300): string {

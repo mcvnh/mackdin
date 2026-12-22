@@ -26,6 +26,7 @@ import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { Landing } from "./ui/Landing";
+import { LessonPanel, startLesson } from "./ui/LessonPanel";
 
 let booted = false;
 
@@ -116,19 +117,27 @@ async function openShortLink(id: string) {
 }
 
 /**
- * /app?example=<id> (the landing page's "Open in editor"): that example on a new board of its own. The
- * board that was open keeps its address and stays one undo away.
+ * /app?example=<id> (the landing page's "Open in editor") or /app?lesson=<id>: that example on a new
+ * board of its own. The board that was open keeps its address and stays one undo away.
  */
 function openExampleParam() {
   const q = new URLSearchParams(location.search);
   const id = q.get("example");
-  if (id === null) return;
+  const lesson = q.get("lesson");
+  if (id === null && lesson === null) return;
   q.delete("example");
+  q.delete("lesson");
   history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
   const ex = EXAMPLES.find((e) => e.id === id);
-  if (!ex) return;
-  useStore.getState().loadCircuit(ex.build(), { keepHistory: true });
-  useStore.setState({ traces: {} });
+  if (lesson !== null) {
+    startLesson(lesson);
+    // unknown, or one that keeps its results back until you have guessed
+    const st = useStore.getState();
+    if (!st.lesson || !st.bottomOpen) return;
+  } else if (ex) {
+    useStore.getState().loadCircuit(ex.build(), { keepHistory: true });
+    useStore.setState({ traces: {} });
+  } else return;
   // its results too (a transient's plot), as Examples does, once the engine is there
   if (useStore.getState().engineReady) void runMain();
   else {
@@ -297,6 +306,7 @@ function Editor() {
       {!viewing && <PartsPanel />}
       <main className="stage">
         <Canvas />
+        <LessonPanel />
         <div className="status-bar" aria-live="polite">
           {viewing && (
             <span>

@@ -635,6 +635,30 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "phase-margin",
+    title: "Op-amp stability: driving a capacitor",
+    blurb: "A TL072 follower with 10 nF on its output is barely stable. A loop gain probe reads its phase margin, and the resistor RISO sets it.",
+    build() {
+      const b = new CircuitBuilder("Op-amp stability: driving a capacitor");
+      const u = b.add("opamp_ic", 300, 200, { params: { model: "TL072" } });
+      const v = b.add("vpulse", 170, 240, { params: { v1: "0", v2: "0.1", delay: "1u", rise: "10n", fall: "10n", width: "10u", period: "20u" } });
+      const lp = b.add("loop_probe", 300, 100);
+      const riso = b.add("resistor", 410, 200, { name: "RISO", params: { R: "1" } });
+      const cl = b.add("capacitor", 490, 240, { rot: 1, name: "CL", params: { C: "10n" } });
+      b.wire([v, 0], [u, 1]).wire([lp, 0], [u, 0]).wire([lp, 1], [u, 2]).wire([u, 2], [riso, 0]).wire([riso, 1], [cl, 0]);
+      b.wire([v, 1], [b.add("ground", 170, 300), 0]).wire([cl, 1], [b.add("ground", 490, 300), 0]);
+      const rails = b.add("vsplit", 60, 220);
+      b.wire([rails, 1], [b.add("ground", 90, 300), 0]);
+      for (const [ref, net, rot] of [[[rails, 0], "V+", 3], [[rails, 2], "V-", 1], [[u, 3], "V+", 3], [[u, 4], "V-", 1]] as [PinRef, string, Rot][]) {
+        // a little away from the pins, clear of the parts' names
+        const at = b.pin(ref);
+        b.wire([b.add("label", at.x, at.y + (rot === 3 ? -20 : 20), { rot, params: { net } }), 0], ref);
+      }
+      b.add("vprobe", 490, 200, { name: "out" });
+      return b.analysis({ kind: "ac", ac: { sweep: "dec", points: "50", fstart: "10", fstop: "100Meg" }, tran: { step: "20n", stop: "20u", start: "0" } }).c;
+    },
+  },
+  {
     id: "bjt-amp",
     title: "Common-emitter amplifier",
     blurb: "A 2N3904 biased with a voltage divider, with emitter bypass. A 10 mV input is amplified roughly 100×.",

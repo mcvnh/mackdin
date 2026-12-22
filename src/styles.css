@@ -8,6 +8,9 @@
   --accent: #0f766e;
   --accent-2: #14b8a6;
   --accent-soft: #ccfbf1;
+  /* text on an accent background, and accent text on the soft one */
+  --on-accent: #fff;
+  --on-soft: #0f766e;
   --danger: #dc2626;
   --sel: #0ea5e9;
   --wire: #1f2937;
@@ -44,6 +47,8 @@
   --accent: #14b8a6;
   --accent-2: #2dd4bf;
   --accent-soft: #134e4a;
+  --on-accent: #042f2e;
+  --on-soft: #5eead4;
   --wire: #cbd5e1;
   --sym: #e2e8f0;
   --canvas: #11151b;
@@ -351,7 +356,7 @@ a.tbtn {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn.primary:hover:not(:disabled) {
@@ -977,7 +982,7 @@ a.tbtn {
 }
 .pill-done {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--on-soft);
 }
 .pill-error {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -1940,11 +1945,14 @@ a.tbtn {
   overflow: hidden;
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .ex-layout {
   display: grid;
   grid-template-columns: minmax(260px, 340px) 1fr;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 .ex-list-pane {
   display: flex;
@@ -2267,7 +2275,7 @@ a.tbtn {
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .account-dev-pw {
@@ -4083,4 +4091,124 @@ textarea.note-input {
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+/* ---------- dialogs on a phone ---------- */
+@media (max-width: 700px) {
+  .shortcut-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-row dt {
+    flex: none;
+    max-width: 55%;
+  }
+  .kicad-table td.mono {
+    overflow-wrap: anywhere;
+  }
+  .kicad-table th,
+  .kicad-table td {
+    padding: 3px 5px;
+  }
+}
+
+/* ---------- guided lessons ---------- */
+.ex-tabs {
+  align-self: flex-start;
+  margin: 12px 18px 0;
+}
+.lesson {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  right: 10px;
+  width: min(330px, calc(100% - 20px));
+  max-height: calc(100% - 50px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+}
+.lesson > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+}
+.lesson-title {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.lesson-body {
+  padding: 2px 12px 12px;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+.lesson-body p {
+  margin: 0 0 8px;
+}
+.lesson-body footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.lesson-options {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.lesson-option {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lesson-option:hover {
+  background: var(--panel-2);
+}
+.lesson-option.right {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.lesson-option.wrong {
+  border-color: var(--danger);
+}
+.lesson-ok {
+  color: var(--accent);
+}
+.lesson-list {
+  padding: 12px 18px 18px;
+  overflow-y: auto;
+}
+.lesson-list ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.lesson-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.lesson-list li p {
+  margin: 2px 0 0;
+}
+.lesson-list .chip {
+  margin-left: 8px;
 }

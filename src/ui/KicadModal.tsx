@@ -63,7 +63,7 @@ export function KicadModal() {
             SMD
           </button>
         </div>
-        <span className="muted small">A part's own footprint (Inspector → PCB) wins.</span>
+        <span className="muted small">A part's own footprint (properties panel → PCB) wins.</span>
       </div>
       {res.table.length > 0 && (
         <div className="kicad-table-wrap">

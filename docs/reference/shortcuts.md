@@ -54,7 +54,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 
 | Keys | What it does |
 | --- | --- |
-| Ctrl S | Save to My circuits (this browser) |
+| Ctrl S | Save to My circuits (your account when signed in, else this browser) |
 | Ctrl O | My circuits: open, rename, export all, import |
 | Ctrl Shift S | Download the circuit as a file |
 

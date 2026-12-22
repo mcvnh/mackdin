@@ -74,6 +74,45 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   return out;
 }
 
+/** What a phase margin means for the closed loop, in words. */
+const verdict = (pm: number) => (pm <= 0 ? "unstable: it oscillates" : pm < 30 ? "barely stable: rings for a long time" : pm < 45 ? "stable, but rings" : pm < 60 ? "stable, overshoots a little" : "stable, well damped");
+
+/**
+ * A loop gain's stability figures, from its magnitude in dB and its phase in degrees (0° at DC for
+ * negative feedback): the crossover frequency, the phase margin there and the gain margin where the
+ * phase reaches −180°. With several crossovers, the one with the least margin counts.
+ */
+export function loopMeasures(f: number[], db: number[], phase: number[]): Measure[] {
+  const n = Math.min(f.length, db.length, phase.length);
+  if (n < 3 || db.every((v) => v <= -200)) return [];
+  // a loop with two integrators starts near −180°, which can come out as +180°
+  const shift = phase[0] > 135 ? -360 : 0;
+  const ph = phase.slice(0, n).map((p) => p + shift);
+  const between = (y: number[], i: number, x: number) => y[i - 1] + ((y[i] - y[i - 1]) * Math.log(x / f[i - 1])) / Math.log(f[i] / f[i - 1]);
+  const out: Measure[] = [["Low-frequency loop gain", `${db[0].toFixed(1)} dB @ ${eng(f[0], "Hz", 3)}`]];
+  let worst: { f: number; pm: number } | null = null;
+  for (let i = 1; i < n; i++) {
+    if (!(db[i - 1] >= 0 && db[i] < 0) && !(db[i - 1] < 0 && db[i] >= 0)) continue;
+    const fc = cross(f, db, i, 0, true);
+    const pm = 180 + between(ph, i, fc);
+    if (!worst || pm < worst.pm) worst = { f: fc, pm };
+  }
+  if (!worst) {
+    out.push(["Crossover", db[0] < 0 ? "none: the loop gain stays below 0 dB, so the loop can't oscillate" : `not reached by ${eng(f[n - 1], "Hz", 3)}: raise the stop frequency`]);
+    return out;
+  }
+  out.push(["Crossover", eng(worst.f, "Hz", 4)], ["Phase margin", `${worst.pm.toFixed(1)}° (${verdict(worst.pm)})`]);
+  let gm: { f: number; db: number } | null = null;
+  for (let i = 1; i < n; i++) {
+    if ((ph[i - 1] + 180) * (ph[i] + 180) > 0 || ph[i - 1] === ph[i]) continue;
+    const at = cross(f, ph, i, -180, true);
+    const m = -between(db, i, at);
+    if (!gm || Math.abs(m) < Math.abs(gm.db)) gm = { f: at, db: m };
+  }
+  out.push(["Gain margin", gm ? `${gm.db.toFixed(1)} dB @ ${eng(gm.f, "Hz", 4)}` : `none needed: the phase stays above −180° up to ${eng(f[n - 1], "Hz", 3)}`]);
+  return out;
+}
+
 /** A swing this small beside the signal's level is the solver's noise (microvolts on a 5 V rail), not a waveform. */
 const NOISE = 1e-5;
 /** ngspice's relative tolerance: the shape of a swing smaller than this isn't to be trusted, only its size. */

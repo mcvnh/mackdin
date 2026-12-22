@@ -30,7 +30,7 @@ The editor is at <http://localhost:5173/app>. This runs everything except accoun
 Before the first `pnpm test:e2e`:
 
 ```bash
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 ```
 
 Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`. There is no CI to do it for you.
@@ -39,7 +39,7 @@ Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`.
 
 `tests/` runs in Node with the real ngspice engine, so a simulation test checks real numbers. Prefer comparing with a hand calculation over comparing with a stored result. The API tests run the Worker's handlers on SQLite with the real migrations.
 
-`e2e/` drives the app in Chromium. Use it for what needs a browser: dragging, dialogs, storage and links.
+`e2e/` drives the app in Chromium, Firefox and WebKit (Safari's engine). Add `--project=chromium` to run one. Use it for what needs a browser: dragging, dialogs, storage and links.
 
 ## Add a part
 
@@ -84,6 +84,10 @@ These places have per-part rules and may need an entry too:
 | Something that moves or lights up | `src/editor/Canvas.tsx` |
 
 The parts list, search, inspector, netlist and AI assistant pick the part up by themselves.
+
+## Add a lesson
+
+Add it to `LESSONS` in [`src/lessons/lessons.ts`](../../src/lessons/lessons.ts), and add how to do each task to `SOLVE` in `tests/lessons.test.ts`. The test checks that no task counts as done before it is solved, and that each does afterwards.
 
 ## Add an example
 
