@@ -91,7 +91,7 @@ export function Modals() {
   if (!modal) return null;
   if (modal.kind === "shortcuts") return <ShortcutsModal />;
   if (modal.kind === "part") return PART_MAP[modal.type] ? <PartModal type={modal.type} /> : null;
-  if (modal.kind === "examples") return <ExamplesModal />;
+  if (modal.kind === "examples") return <ExamplesModal tab={modal.tab} />;
   if (modal.kind === "search") return <SearchPalette />;
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;

@@ -135,7 +135,7 @@ interface State {
   hideSide: boolean;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" };
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**
@@ -155,6 +155,8 @@ interface State {
    * viewed keeps the address it was opened at.
    */
   cid: string;
+  /** The guided lesson being worked through (src/lessons), on the board it opened. */
+  lesson: { id: string; step: number; cid: string } | null;
   toast: string | null;
   themePref: ThemePref;
   theme: Theme;
@@ -285,6 +287,7 @@ export const useStore = create<Store>()((set, get) => ({
   viewing: null,
   doc: null,
   cid: newCircuitId(),
+  lesson: null,
   toast: null,
   themePref: loadPref(),
   theme: resolveTheme(loadPref()),

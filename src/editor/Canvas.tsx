@@ -678,6 +678,9 @@ function EmptyHint() {
       </p>
       <button className="btn primary" onClick={() => set({ modal: { kind: "examples" } })}>
         Open an example
+      </button>{" "}
+      <button className="btn" onClick={() => set({ modal: { kind: "examples", tab: "lessons" } })}>
+        Try a lesson
       </button>
     </div>
   );
