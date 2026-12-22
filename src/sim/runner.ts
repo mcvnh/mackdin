@@ -230,6 +230,12 @@ function wiringHint(nl: NetlistResult | null) {
   };
 }
 
+/**
+ * The user asked for a run and hasn't seen its results yet. A live run can overtake theirs; the run
+ * that finishes in its place then opens the results panel.
+ */
+let asked = false;
+
 /** Run the configured analysis (or the custom netlist). */
 export async function runMain(opts: { fromLive?: boolean } = {}) {
   const st = useStore.getState();
@@ -242,20 +248,25 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   } else {
     nl = generateNetlist(st.circuit, mainOptions(st.circuit));
     if (nl.errors.length) {
+      asked = false;
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
       useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null });
       return;
     }
     text = nl.text;
   }
+  if (!opts.fromLive) asked = true;
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
     const r = sweep ? await runSweep(st.circuit, sweep) : await simulateWithRetry(text);
     lastMainMs = performance.now() - t0;
-    if (my !== seq || replaced(st.circuit)) return;
+    if (my !== seq) return;
+    const byUser = asked;
+    asked = false;
+    if (replaced(st.circuit)) return;
     if (r.ok) updateTraces(r, nl);
-    const hint = !r.ok && opts.fromLive ? wiringHint(nl) : null;
+    const hint = !r.ok && !byUser ? wiringHint(nl) : null;
     if (hint) return void useStore.setState({ ...hint, resultNetlist: nl, engineReady: true });
     useStore.setState({
       result: r.ok ? r : useStore.getState().result,
@@ -265,11 +276,12 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
       engineReady: true,
       // with live on, live runs supply liveOp (they also measure pin currents)
       ...(r.ok && r.kind === "op" && nl && !useStore.getState().live ? { liveOp: toLiveOp(r, nl, st.circuit) } : {}),
-      ...(!opts.fromLive && !useStore.getState().bottomOpen ? { bottomOpen: true } : {}),
+      ...(byUser && !useStore.getState().bottomOpen ? { bottomOpen: true } : {}),
     });
-    if (r.ok && !opts.fromLive && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
+    if (r.ok && byUser && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
   } catch (e) {
     if (my !== seq) return;
+    asked = false;
     useStore.setState({ status: "error", simError: (e as Error).message });
   }
 }
