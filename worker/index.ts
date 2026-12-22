@@ -14,13 +14,14 @@
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { makeAuth, providers } from "./auth";
-import { handleCircuits, type DB } from "./circuits";
+import { STANDARD, handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
 import { handleShares, openShare, openShareImage, shareMeta, type Bucket, type ShareMeta } from "./shares";
 import { sharePage } from "./sharePage";
 import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitMeta, PUBLIC_MAX_AGE } from "./circuitShares";
 import { CIRCUIT_ID } from "../src/io/circuitId";
 import { googleCaptcha, handleRequests } from "./requests";
+import { UNLIMITED, isUnlimited } from "./unlimited";
 import type { Env } from "./env";
 
 const json = (data: unknown, status = 200) =>
@@ -116,10 +117,11 @@ export default {
           const { success } = await env.API_LIMITER.limit({ key: session.user.id });
           if (!success) return json({ error: "Too many requests. Wait a moment and try again." }, 429);
         }
-        if (area === "components") return handleComponents(req, url, db, session.user.id);
+        const limits = isUnlimited(session.user, env.UNLIMITED_EMAILS) ? UNLIMITED : STANDARD;
+        if (area === "components") return handleComponents(req, url, db, session.user.id, Date.now, limits);
         if (area === "requests") return handleRequests(req, url, db, session.user.id, env.RECAPTCHA_SECRET ? googleCaptcha(env.RECAPTCHA_SECRET) : null);
         if (area === "shares") {
-          const res = await handleShares(req, url, db, session.user.id, Date.now, images);
+          const res = await handleShares(req, url, db, session.user.id, Date.now, images, limits);
           // a deleted link stops at once here; other locations drop their copies within 5 minutes
           if (shareId && req.method === "DELETE" && edge)
             ctx.waitUntil(Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${url.origin}/api/shares/${encodeURIComponent(shareId)}${s}`)))));
@@ -130,7 +132,7 @@ export default {
           if (res.ok && edge) ctx.waitUntil(purgeCircuit(edge, url.origin, url.pathname.split("/")[3]));
           return res;
         }
-        const res = await handleCircuits(req, url, db, session.user.id, Date.now, images);
+        const res = await handleCircuits(req, url, db, session.user.id, Date.now, images, limits);
         // a save or delete shows up for others at once here; other locations within a minute
         const cid = url.pathname.split("/")[3];
         if (cid && req.method !== "GET" && res.ok && edge) ctx.waitUntil(purgeCircuit(edge, url.origin, cid));

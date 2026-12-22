@@ -34,6 +34,10 @@ export interface DB {
 export const MAX_BODY = 128 * 1024;
 const MAX_TITLE = 200;
 
+/** What one account can keep, and the largest request (`body`) read from it. */
+export type AccountLimits = Record<LimitCode | "body", number>;
+export const STANDARD: AccountLimits = { circuits: LIMITS.circuits, parts: LIMITS.parts, components: LIMITS.components, shares: LIMITS.shares, bytes: LIMITS.bytes, body: MAX_BODY };
+
 interface Row {
   id: string;
   title: string;
@@ -58,9 +62,9 @@ export const fail = (status: number, error: string) => json({ error }, status);
 export const overLimit = (code: LimitCode) => json({ error: limitMessage(code), limit: code }, 403);
 
 /** The limits every stored board (or share) must meet. */
-export function checkBoard(c: CircuitLike, body: string, parts = true): Response | null {
-  if (parts && c.parts.length > LIMITS.parts) return overLimit("parts");
-  if (body.length > LIMITS.bytes) return overLimit("bytes");
+export function checkBoard(c: CircuitLike, body: string, limits: AccountLimits, parts = true): Response | null {
+  if (parts && c.parts.length > limits.parts) return overLimit("parts");
+  if (body.length > limits.bytes) return overLimit("bytes");
   return null;
 }
 
@@ -76,11 +80,11 @@ export function readCircuit(c: unknown): CircuitLike | string {
   return { ...x, title: cleanTitle(x.title, "Untitled circuit") };
 }
 
-export async function readJson(req: Request): Promise<Record<string, unknown> | Response> {
-  const text = await req.text();
-  if (text.length > MAX_BODY) return fail(413, `The circuit is too large to save (over ${MAX_BODY / 1024} KB).`);
+export async function readJson(req: Request, max = MAX_BODY): Promise<Record<string, unknown> | Response> {
+  const bytes = await req.arrayBuffer();
+  if (bytes.byteLength > max) return fail(413, `The circuit is too large to save (over ${max / 1024} KB).`);
   try {
-    const d = JSON.parse(text);
+    const d = JSON.parse(new TextDecoder().decode(bytes));
     return d && typeof d === "object" ? d : fail(400, "Expected a JSON object.");
   } catch {
     return fail(400, "Not valid JSON.");
@@ -92,7 +96,7 @@ export interface ImageStore {
   delete(keys: string | string[]): Promise<void>;
 }
 
-export async function handleCircuits(req: Request, url: URL, db: DB, userId: string, now = Date.now, images?: ImageStore): Promise<Response> {
+export async function handleCircuits(req: Request, url: URL, db: DB, userId: string, now = Date.now, images?: ImageStore, limits = STANDARD): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, "").split("/").slice(3); // after /api/circuits
   const [id, action] = path;
   const method = req.method;
@@ -101,10 +105,10 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
 
   const insert = async (c: CircuitLike, title: string, created: number, newId: string = newCircuitId()) => {
     const body = JSON.stringify({ ...c, title });
-    const bad = checkBoard(c, body);
+    const bad = checkBoard(c, body, limits);
     if (bad) return bad;
     const count = await db.prepare(`select count(*) as n from circuits where user_id = ?`).bind(userId).first<{ n: number }>();
-    if ((count?.n ?? 0) >= LIMITS.circuits) return overLimit("circuits");
+    if ((count?.n ?? 0) >= limits.circuits) return overLimit("circuits");
     const t = now();
     const row: Row = { id: newId, title, body, parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
     // ids are global: one the browser picked may (very rarely) belong to someone else's circuit
@@ -126,7 +130,7 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
       return json({ circuits: withBody ? results.map(full) : results.map(info) });
     }
     if (method === "POST") {
-      const d = await readJson(req);
+      const d = await readJson(req, limits.body);
       if (d instanceof Response) return d;
       const c = readCircuit(d.circuit);
       if (typeof c === "string") return fail(400, c);
@@ -150,7 +154,7 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
   }
 
   if (method === "PUT") {
-    const d = await readJson(req);
+    const d = await readJson(req, limits.body);
     if (d instanceof Response) return d;
     const c = readCircuit(d.circuit);
     if (typeof c === "string") return fail(400, c);
@@ -162,7 +166,7 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
       return insert(c, c.title, now(), id);
     }
     if (d.create === true) return json({ error: "This circuit was changed somewhere else since you opened it.", current: info(r) }, 409);
-    const bad = checkBoard(c, JSON.stringify(c));
+    const bad = checkBoard(c, JSON.stringify(c), limits);
     if (bad) return bad;
     if (base !== null && base !== r.updated) return json({ error: "This circuit was changed somewhere else since you opened it.", current: info(r) }, 409);
     const updated = Math.max(now(), r.updated + 1);
@@ -179,7 +183,7 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
   }
 
   if (method === "PATCH") {
-    const d = await readJson(req);
+    const d = await readJson(req, limits.body);
     if (d instanceof Response) return d;
     const r = await get(id);
     if (!r) return fail(404, "Not found.");

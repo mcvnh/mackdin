@@ -9,8 +9,7 @@
  * Definitions are checked fully by the app (parseComponents) whenever it loads them; this only checks
  * their shape and size.
  */
-import { LIMITS } from "../src/io/limits";
-import { fail, json, overLimit, readJson, type DB } from "./circuits";
+import { STANDARD, fail, json, overLimit, readJson, type DB } from "./circuits";
 
 
 
@@ -22,7 +21,7 @@ interface Row {
 
 const ID = /^[\w-]{1,64}$/;
 
-export async function handleComponents(req: Request, url: URL, db: DB, userId: string, now = Date.now): Promise<Response> {
+export async function handleComponents(req: Request, url: URL, db: DB, userId: string, now = Date.now, limits = STANDARD): Promise<Response> {
   const [id, extra] = url.pathname.replace(/\/+$/, "").split("/").slice(3);
   const method = req.method;
   if (extra) return fail(404, "Not found.");
@@ -35,7 +34,7 @@ export async function handleComponents(req: Request, url: URL, db: DB, userId: s
   if (!ID.test(id)) return fail(404, "Not found.");
 
   if (method === "PUT") {
-    const d = await readJson(req);
+    const d = await readJson(req, limits.body);
     if (d instanceof Response) return d;
     const c = d.component as { id?: unknown; rev?: unknown; name?: unknown } | undefined;
     const rev = Number(c?.rev);
@@ -44,10 +43,10 @@ export async function handleComponents(req: Request, url: URL, db: DB, userId: s
     const cur = await db.prepare(`select id, rev, body from components where user_id = ? and id = ?`).bind(userId, id).first<Row>();
     if (cur && cur.rev > rev) return json({ component: JSON.parse(cur.body) });
     const body = JSON.stringify(c);
-    if (body.length > LIMITS.bytes) return overLimit("bytes");
+    if (body.length > limits.bytes) return overLimit("bytes");
     if (!cur) {
       const count = await db.prepare(`select count(*) as n from components where user_id = ?`).bind(userId).first<{ n: number }>();
-      if ((count?.n ?? 0) >= LIMITS.components) return overLimit("components");
+      if ((count?.n ?? 0) >= limits.components) return overLimit("components");
     }
     // only replace an older (or the same) version, even if another save lands in between
     await db

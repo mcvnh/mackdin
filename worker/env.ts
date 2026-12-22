@@ -18,6 +18,8 @@ export interface Env {
   /** optional: Google reCAPTCHA (v2 invisible) for new feature requests. Without both, requests aren't checked. */
   RECAPTCHA_SITE_KEY?: string;
   RECAPTCHA_SECRET?: string;
+  /** optional, set as a secret: emails of accounts without the account limits (worker/unlimited.ts) */
+  UNLIMITED_EMAILS?: string;
   /** "1" turns on email + password sign-in. For local testing only: never set it in production. */
   DEV_LOGIN?: string;
 }

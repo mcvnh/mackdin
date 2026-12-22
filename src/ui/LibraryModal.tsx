@@ -301,9 +301,9 @@ export function LibraryModal() {
       <p className="muted small lib-note">
         {where === "cloud" ? (
           <>
-            {n} of {LIMITS.circuits} boards · Saved in your account ({auth.user?.email}) and open on any device where you're signed in. Your account keeps {LIMITS.circuits} boards of up to{" "}
-            {LIMITS.parts} parts each.
-            {drive.available && (
+            {n > LIMITS.circuits ? n : `${n} of ${LIMITS.circuits}`} boards · Saved in your account ({auth.user?.email}) and open on any device where you're signed in.
+            {n <= LIMITS.circuits && ` Your account keeps ${LIMITS.circuits} boards of up to ${LIMITS.parts} parts each.`}
+            {n <= LIMITS.circuits && drive.available && (
               <>
                 {" "}
                 For more, use{" "}
