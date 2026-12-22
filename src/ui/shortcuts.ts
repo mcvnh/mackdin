@@ -40,12 +40,20 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Help", keys: "?", what: "This list" },
 ];
 
-export function fitView() {
+/** Labels sit to the right of their symbols, outside circuitBounds: room for them, in schematic units. */
+const LABEL_ROOM = 44;
+
+export const fitView = () => fit(0);
+/** Fit with the labels at the right edge in view too, for a canvas with nothing beside it to pan from. */
+export const fitWithLabels = () => fit(LABEL_ROOM);
+
+function fit(labelRoom: number) {
   const st = useStore.getState();
-  const b = circuitBounds(st.circuit);
+  const bounds = circuitBounds(st.circuit);
   const el = document.querySelector<SVGSVGElement>("svg.canvas");
-  if (!b || !el) return;
-  const pad = 60;
+  if (!bounds || !el) return;
+  const b = { ...bounds, x2: bounds.x2 + labelRoom };
+  const pad = labelRoom ? 36 : 60;
   const W = el.clientWidth;
   const H = el.clientHeight;
   const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));

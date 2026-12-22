@@ -17,10 +17,8 @@ const page = await browser.newPage({ viewport: { width: 640, height: 700 }, devi
 await page.addInitScript(() => localStorage.setItem("mackdin:theme", "light"));
 await page.goto(url);
 await page.locator(".lp-engine.ready").waitFor({ state: "attached", timeout: 60_000 });
-// the LED lit by a live simulation; the narrow window makes the whole circuit fit the shot
-await page.waitForTimeout(800);
-await page.getByRole("button", { name: "Fit to view" }).click();
-await page.waitForTimeout(200);
+// the LED lit by a live simulation; the demo fits the whole circuit in its frame by itself
+await page.waitForTimeout(1000);
 const shot = (await page.locator(".lp-demo-frame .stage").screenshot()).toString("base64");
 
 // the card itself at exactly 1200×630 (the demo shot above is 2× so it stays sharp when scaled down)

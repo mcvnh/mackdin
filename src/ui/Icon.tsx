@@ -24,6 +24,8 @@ const PATHS = {
   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Z M4 21a8 8 0 0 1 16 0",
   monitor: "M3 5h18v11H3zM8 20h8M12 16v4",
+  menu: "M4 7h16 M4 12h16 M4 17h16",
+  close: "M6 6l12 12 M18 6 6 18",
   up: "M6 15l6-6 6 6",
   down: "M6 9l6 6 6-6",
   panelLeft: "M4 5h16v14H4Z M9 5v14",

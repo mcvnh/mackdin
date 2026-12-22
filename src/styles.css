@@ -3092,50 +3092,96 @@ textarea.note-input {
 /* ---------- landing page (/) ---------- */
 /* the app's body never scrolls: the landing page is its own scroll container */
 .landing {
+  /* the gutter that lines every section up with the top bar */
+  --lp-gutter: max(20px, calc((100% - 1200px) / 2));
+  --lp-nav-h: 57px;
   height: 100%;
   overflow-y: auto;
-  scroll-behavior: smooth;
   font-size: 15px;
   line-height: 1.55;
-  background:
-    radial-gradient(1100px 520px at 50% -120px, color-mix(in srgb, var(--accent-2) 16%, transparent), transparent 70%),
-    var(--bg);
+  /* no background of its own: the page's shows through (a scroller's own can stay unpainted after a theme change) */
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing {
+    scroll-behavior: smooth;
+  }
 }
 .landing a {
   color: inherit;
 }
+.landing :is(a, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .landing h1,
 .landing h2,
 .landing h3 {
-  line-height: 1.15;
   margin: 0;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.landing h2 {
+  font-size: clamp(25px, 3vw, 34px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+.landing h3 {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
 }
 .landing .btn {
   text-decoration: none;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
 }
 .landing .btn.primary {
   color: #fff;
 }
-.lp-big {
-  padding: 11px 22px;
-  font-size: 15px;
-  border-radius: 9px;
+/* white on the dark theme's bright teal is too faint to read */
+:root[data-theme="dark"] .landing .btn.primary,
+:root[data-theme="dark"] .lp-chip.active {
+  color: #04231f;
 }
+.landing .lp-big {
+  padding: 11px 20px;
+  font-size: 15px;
+  border-radius: 8px;
+  max-width: 100%;
+}
+.lp-clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.landing .lp-link {
+  padding: 5px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.landing .lp-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .lp-nav {
   position: sticky;
   top: 0;
   z-index: 20;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px max(20px, calc((100% - 1160px) / 2));
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  gap: 10px;
+  height: var(--lp-nav-h);
+  padding: 0 var(--lp-gutter);
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
 }
 .lp-brand {
   display: inline-flex;
@@ -3152,6 +3198,7 @@ textarea.note-input {
   margin-right: 8px;
 }
 .lp-nav-links a {
+  padding: 6px 0;
   text-decoration: none;
   color: var(--muted);
   font-size: 14px;
@@ -3159,97 +3206,84 @@ textarea.note-input {
 .lp-nav-links a:hover {
   color: var(--text);
 }
+.landing .lp-menu-btn {
+  display: none;
+}
+
+/* the first screen: what it is, beside a circuit that's running */
 .lp-hero {
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 72px 20px 36px;
-  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  column-gap: 48px;
+  align-items: center;
+  padding: 64px var(--lp-gutter) 72px;
 }
-.lp-eyebrow {
-  display: inline-block;
-  margin: 0 0 18px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--accent-soft);
+.lp-intro h1 {
+  font-size: clamp(36px, 4vw, 54px);
+  font-weight: 750;
+  line-height: 1.06;
+  letter-spacing: -0.035em;
+}
+.lp-intro h1 span {
+  display: block;
   color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-}
-.lp-hero h1 {
-  font-size: clamp(36px, 6vw, 62px);
-  font-weight: 800;
-}
-.lp-hero h1 span {
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 .lp-lead {
-  margin: 22px auto 30px;
-  max-width: 640px;
+  margin: 20px 0 28px;
+  max-width: 40ch;
   font-size: 18px;
-  color: var(--muted);
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 .lp-cta {
   display: flex;
-  gap: 12px;
-  justify-content: center;
+  gap: 10px;
   flex-wrap: wrap;
+}
+.lp-demo-foot {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* a plotted example has no live current to explain */
+.lp-demo-frame.with-results + .lp-demo-foot {
+  display: none;
+}
+.lp-flow-key {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 3px;
+  border-radius: 50%;
+  background: var(--flow-dot);
 }
 
 /* the live demo */
 .lp-demo-wrap {
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 24px 20px 8px;
-  scroll-margin-top: 56px;
-}
-.lp-demo-tabs {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-bottom: 12px;
-}
-.lp-tab,
-.lp-chip {
-  border: 1px solid var(--border);
-  background: var(--panel);
-  border-radius: 999px;
-  padding: 6px 14px;
-  cursor: pointer;
-  font-size: 13px;
-}
-.lp-tab:hover,
-.lp-chip:hover {
-  border-color: var(--accent-2);
-}
-.lp-tab.active,
-.lp-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-  font-weight: 600;
+  min-width: 0;
+  outline: none;
+  scroll-margin-top: calc(var(--lp-nav-h) + 20px);
 }
 .lp-demo-frame {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) var(--bottom-h, 220px);
-  height: min(640px, 78vh);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 430px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 10px;
   overflow: hidden;
   background: var(--panel);
   font-size: 13px;
   line-height: normal;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.05),
-    0 24px 60px -20px rgb(15 118 110 / 0.35);
 }
-.lp-demo-frame.bottom-collapsed {
-  grid-template-rows: auto minmax(0, 1fr) 36px;
+/* an example with a plot (run from the gallery) gets the room for it */
+.lp-demo-frame.with-results {
+  grid-template-rows: auto minmax(0, 1fr) var(--bottom-h, 256px) auto;
+  height: 650px;
+}
+.lp-demo-frame.with-results.bottom-collapsed {
+  grid-template-rows: auto minmax(0, 1fr) 36px auto;
 }
 .lp-demo-frame .stage {
   grid-row: 2;
@@ -3258,169 +3292,121 @@ textarea.note-input {
 .lp-demo-frame .bottom {
   grid-row: 3;
 }
+/* the plot alone: the signal list, plot tools and other tabs are the editor's */
+.lp-demo-frame .bottom :is([role="tab"], .icon-btn, .resize-handle, .trace-list, .chart-toolbar, .measure-strip, .warn-strip) {
+  display: none;
+}
+.lp-demo-frame .bottom .pill {
+  pointer-events: none;
+}
+.lp-demo-frame .bottom .playback {
+  padding-top: 8px;
+}
+/* a finger moving up or down the circuit scrolls the page; sideways still pans it */
+.lp-demo-frame svg.canvas {
+  touch-action: pan-y;
+}
+.lp-demo-tabs {
+  position: relative;
+  display: flex;
+  padding: 0 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border);
+}
+.lp-tab {
+  flex: none;
+  padding: 12px 12px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.lp-tab:hover {
+  color: var(--text);
+}
+.lp-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+.landing .lp-tab:focus-visible {
+  outline-offset: -3px;
+}
 .lp-demo-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 12px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+  gap: 4px;
   min-width: 0;
-}
-.lp-demo-bar a.tbtn {
-  text-decoration: none;
+  padding: 8px 8px 8px 18px;
+  border-top: 1px solid var(--border);
 }
 .lp-hint {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text);
-}
-.lp-hint .icon-svg {
-  flex: none;
-  color: var(--accent);
+  margin-right: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 .lp-engine {
-  font-size: 12px;
+  padding: 0 8px;
   color: var(--muted);
+  font-size: 12px;
   white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--panel-2);
 }
+/* once it's ready the circuit itself shows it: only screen readers are told */
 .lp-engine.ready {
-  color: var(--accent);
-  background: var(--accent-soft);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 .lp-toast {
   position: absolute;
   bottom: auto;
-  top: 56px;
-}
-.lp-flow-key {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-right: 2px;
-  border-radius: 50%;
-  background: var(--flow-dot);
-  vertical-align: 1px;
-}
-.lp-demo-foot {
-  text-align: center;
-  font-size: 13px;
-  margin: 10px 0 0;
-}
-
-/* how it works */
-.lp-steps {
-  max-width: 1160px;
-  margin: 48px auto 0;
-  padding: 0 20px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-}
-.lp-step {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
-}
-.lp-step h3 {
-  font-size: 17px;
-  margin-bottom: 4px;
-}
-.lp-step p {
-  margin: 0;
-  color: var(--muted);
-}
-.lp-step-n {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 700;
+  top: 54px;
 }
 
 /* sections */
 .lp-section {
-  max-width: 1160px;
-  margin: 0 auto;
-  padding: 88px 20px 0;
-  scroll-margin-top: 40px;
+  padding: 84px var(--lp-gutter);
+  scroll-margin-top: 24px;
 }
-.lp-section > h2,
-.lp-final h2 {
-  font-size: clamp(26px, 3.6vw, 36px);
-  font-weight: 800;
-  text-align: center;
-}
-.lp-sub {
-  text-align: center;
-  color: var(--muted);
-  max-width: 640px;
-  margin: 12px auto 32px;
-}
-.lp-features {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-.lp-feature {
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+/* every other section on a lighter sheet, so each reads as its own */
+.lp-band {
   background: var(--panel);
+  border-block: 1px solid var(--border);
 }
-.lp-feature h3 {
-  font-size: 16px;
-  margin: 14px 0 6px;
+.lp-head {
+  max-width: 620px;
+  margin-bottom: 32px;
 }
-.lp-feature p {
-  margin: 0;
+.lp-head p {
+  margin: 12px 0 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 16px;
+  text-wrap: pretty;
 }
-.lp-feature-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--accent-soft);
-  color: var(--accent);
+.lp-head .btn {
+  margin-top: 20px;
 }
-
-.landing .lp-guide {
-  text-decoration: none;
-}
-.lp-guide:hover {
-  border-color: var(--accent);
-}
-.lp-more {
-  text-align: center;
-  margin: 28px 0 0;
+.lp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  column-gap: 56px;
+  align-items: start;
 }
 
 /* recorded videos */
 .lp-videos {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 20px;
-}
-.lp-video {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow: hidden;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
 }
 .lp-video video {
   display: block;
@@ -3428,22 +3414,47 @@ textarea.note-input {
   height: auto;
   aspect-ratio: 16 / 9;
   background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.lp-video h3 {
+  margin: 16px 0 4px;
+}
+.lp-video p {
+  margin: 0 0 6px;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* the datasheet */
+.lp-specs {
+  margin: 0;
+  border-top: 2px solid var(--text);
+}
+.lp-spec {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 16px;
+  padding: 15px 0;
   border-bottom: 1px solid var(--border);
 }
-.lp-video-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  flex: 1;
-  padding: 16px 18px 18px;
+.lp-spec dt {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 23px;
 }
-.lp-video-body h3 {
-  font-size: 16px;
-  margin: 0 0 6px;
+.lp-spec dd {
+  margin: 0;
 }
-.lp-video-body p {
-  flex: 1;
-  margin: 0 0 14px;
+.lp-spec strong,
+.lp-spec dd span {
+  display: block;
+}
+.lp-spec strong {
+  font-weight: 600;
+}
+.lp-spec dd span {
   color: var(--muted);
   font-size: 14px;
 }
@@ -3453,37 +3464,47 @@ textarea.note-input {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  justify-content: center;
-  margin-bottom: 22px;
+  margin-bottom: 20px;
+}
+.lp-chip {
+  flex: none;
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+  cursor: pointer;
+}
+.lp-chip:hover {
+  border-color: var(--accent);
+}
+.lp-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
 }
 .lp-gallery {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
+  gap: 28px 20px;
 }
 .lp-card {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  overflow: hidden;
-  transition:
-    transform 0.15s,
-    box-shadow 0.15s;
-}
-.lp-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 30px -16px rgb(0 0 0 / 0.35);
+  min-width: 0;
 }
 .lp-card-preview {
   display: block;
-  height: 170px;
+  height: 168px;
   padding: 10px;
-  border: none;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--canvas);
   cursor: pointer;
+}
+.lp-card-preview:hover {
+  border-color: var(--accent);
 }
 .lp-card-preview .circuit-preview {
   width: 100%;
@@ -3493,21 +3514,11 @@ textarea.note-input {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: 14px 16px 16px;
-}
-.lp-card-group {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--accent);
-}
-.lp-card h3 {
-  font-size: 15px;
-  margin: 4px 0 6px;
+  min-width: 0;
+  padding-top: 12px;
 }
 .lp-card p {
-  margin: 0 0 12px;
+  margin: 4px 0 6px;
   color: var(--muted);
   font-size: 13px;
   display: -webkit-box;
@@ -3516,40 +3527,183 @@ textarea.note-input {
   overflow: hidden;
 }
 .lp-card-actions {
-  margin-top: auto;
   display: flex;
-  justify-content: space-between;
-  font-size: 13px;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: auto;
 }
-.lp-card-actions a {
+.landing .lp-card-actions a.lp-link {
   color: var(--muted);
-  text-decoration: none;
 }
-.lp-card-actions a:hover {
-  color: var(--text);
+.landing .lp-all {
+  margin-top: 32px;
 }
 
+/* help */
+.lp-guides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lp-guides li {
+  border-top: 1px solid var(--border);
+}
+.lp-guides a {
+  display: block;
+  height: 100%;
+  padding: 15px 0 20px;
+  text-decoration: none;
+}
+.lp-guides strong,
+.lp-guides span {
+  display: block;
+}
+.lp-guides strong {
+  font-weight: 600;
+}
+.lp-guides a:hover strong {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lp-guides span {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* the closing sheet: always teal, in both themes */
 .lp-final {
-  max-width: 760px;
-  margin: 96px auto 0;
-  padding: 48px 20px;
-  text-align: center;
-  border-radius: 18px;
-  background: linear-gradient(135deg, var(--accent-soft), transparent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 48px;
+  padding: 64px var(--lp-gutter);
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.17) 1px, transparent 1.4px) 0 0 / 22px 22px,
+    #0b4f4a;
+  color: #fff;
+}
+.landing .lp-final h2 {
+  font-size: clamp(32px, 4.2vw, 52px);
+  line-height: 1.06;
+  letter-spacing: -0.035em;
 }
 .lp-final p {
-  color: var(--muted);
-  margin: 12px 0 24px;
+  margin: 18px 0 28px;
+  max-width: 42ch;
+  color: #cbe7e3;
+  font-size: 17px;
+}
+.landing .lp-final .btn {
+  border-color: #fff;
+  background: #fff;
+  color: #0b4f4a;
+  font-weight: 650;
+}
+.landing .lp-final .btn:hover {
+  background: #dff5f1;
+}
+.landing .lp-final .btn:focus-visible {
+  outline-color: #fff;
+}
+.lp-sketch {
+  display: block;
+  justify-self: end;
+  width: 100%;
+  max-width: 520px;
+}
+.lp-sketch path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linejoin: round;
+}
+.lp-sk-line {
+  stroke-dasharray: 1;
+}
+.lp-sketch .lp-sk-arm {
+  stroke-linecap: round;
+  transform-origin: 262px 50px;
+}
+.lp-sk-pin {
+  fill: #0b4f4a;
+  stroke: #fff;
+  stroke-width: 3;
+}
+/* round dots: zero-length dashes with round caps */
+.lp-sketch .lp-sk-flow {
+  stroke: #fbbf24;
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-dasharray: 0 24;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lp-sk-line {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+  .lp-sk-arm {
+    transform: rotate(-28deg);
+  }
+  .lp-sk-arm,
+  .lp-sk-pin,
+  .lp-sk-glow,
+  .lp-sk-flow {
+    opacity: 0;
+  }
+  .drawn .lp-sk-line {
+    animation: lp-draw 0.38s ease-in-out calc(var(--i) * 0.3s) forwards;
+  }
+  .drawn .lp-sk-pin {
+    animation: lp-appear 0.2s 0.9s forwards;
+  }
+  .drawn .lp-sk-arm {
+    animation:
+      lp-appear 0.2s 0.9s forwards,
+      lp-close 0.22s ease-in 2.4s forwards;
+  }
+  .drawn .lp-sk-glow {
+    animation: lp-appear 0.35s 2.62s forwards;
+  }
+  .drawn .lp-sk-flow {
+    animation:
+      lp-appear 0.2s 2.62s forwards,
+      lp-flow 0.9s linear 2.62s infinite;
+  }
+}
+@keyframes lp-draw {
+  1% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes lp-appear {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes lp-close {
+  to {
+    transform: none;
+  }
+}
+@keyframes lp-flow {
+  to {
+    stroke-dashoffset: -24;
+  }
 }
 .lp-footer {
-  max-width: 1160px;
-  margin: 72px auto 0;
-  padding: 24px 20px 40px;
+  padding: 24px var(--lp-gutter) 36px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 8px 18px;
   flex-wrap: wrap;
-  border-top: 1px solid var(--border);
   font-size: 13px;
 }
 .lp-footer-links {
@@ -3558,36 +3712,143 @@ textarea.note-input {
   gap: 16px;
 }
 .lp-footer-links a {
+  padding: 5px 0;
   text-decoration: none;
   color: var(--muted);
 }
+.lp-footer-links a:hover {
+  color: var(--text);
+}
 
-@media (max-width: 860px) {
-  .lp-features,
-  .lp-steps,
-  .lp-videos {
-    grid-template-columns: 1fr;
+@media (max-width: 960px) {
+  .lp-hero {
+    display: block;
+    padding-block: 40px 52px;
+  }
+  .lp-demo-wrap {
+    margin-top: 36px;
+  }
+  .lp-split {
+    display: block;
+  }
+  .landing .lp-menu-btn {
+    display: inline-flex;
+  }
+  .lp-nav .lp-brand {
+    margin-right: auto;
   }
   .lp-nav-links {
     display: none;
   }
-  .lp-nav .btn.primary {
-    margin-left: auto;
+  .lp-nav-links.open {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: grid;
+    gap: 0;
+    margin: 0;
+    padding: 6px 20px 12px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    box-shadow: 0 12px 24px -12px rgb(0 0 0 / 0.25);
   }
-  .lp-engine,
-  .lp-demo-bar a.tbtn {
-    display: none;
-  }
-  .lp-hero {
-    padding-top: 44px;
+  .lp-nav-links.open a {
+    padding: 11px 0;
+    color: var(--text);
+    font-size: 16px;
   }
 }
-@media (max-width: 520px) {
-  .lp-hint {
-    font-size: 12px;
+@media (max-width: 640px) {
+  .landing .tbtn.icon {
+    min-width: 36px;
+    min-height: 36px;
+    justify-content: center;
+  }
+  .lp-section {
+    padding-block: 60px;
+  }
+  .lp-final {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 52px 20px 36px;
+  }
+  .lp-head {
+    margin-bottom: 24px;
+  }
+  .lp-lead {
+    font-size: 17px;
+  }
+  .lp-videos,
+  .lp-guides {
+    grid-template-columns: minmax(0, 1fr);
   }
   .lp-demo-frame {
-    height: 72vh;
+    height: 380px;
+  }
+  .lp-demo-frame.with-results {
+    height: 600px;
+  }
+  /* two narrow plots: only the signals fit in the legend, not the readout of the x axis */
+  .lp-demo-frame .plots.paired .u-legend {
+    padding-left: 0;
+  }
+  .lp-demo-frame .plots.paired .u-legend .u-series:first-child {
+    display: none;
+  }
+  /* the hint gets a line of its own */
+  .lp-demo-bar {
+    flex-wrap: wrap;
+    padding: 10px 14px 6px;
+  }
+  .lp-hint {
+    flex: 1 0 100%;
+    margin: 0 0 2px;
+  }
+  .lp-demo-bar .tbtn {
+    padding: 9px 12px;
+  }
+  .lp-demo-bar button.tbtn {
+    margin-left: -12px;
+  }
+  .lp-spec {
+    grid-template-columns: 82px minmax(0, 1fr);
+    gap: 12px;
+  }
+  /* one swipeable row of groups, and small drawings beside their names */
+  .lp-chips {
+    flex-wrap: nowrap;
+    margin: 0 -20px 16px;
+    padding: 2px 20px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lp-gallery {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .lp-card {
+    flex-direction: row;
+    gap: 14px;
+  }
+  .lp-card-preview {
+    flex: none;
+    width: 124px;
+    height: 92px;
+    padding: 4px;
+  }
+  .lp-card-body {
+    padding: 0;
+  }
+  .lp-card p {
+    -webkit-line-clamp: 2;
+    margin-bottom: 2px;
+  }
+  .landing .lp-all {
+    width: 100%;
+  }
+  .lp-footer-links {
+    margin-left: 0;
   }
 }
 

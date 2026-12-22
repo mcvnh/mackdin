@@ -10,13 +10,19 @@ test("the home page is the landing page, with a live demo that opens in the edit
   await expect(demo.locator("g.part")).not.toHaveCount(0);
   await expect(page.locator(".lp-engine")).toHaveText("Simulator ready");
 
-  // a transient example runs by itself and shows its plot
-  await page.getByRole("tab", { name: "555 blinker" }).click();
-  await expect(demo.locator(".tabs-right")).toContainText("Transient");
-
-  // any gallery example can be tried in the demo
+  // a live circuit needs no results panel; any gallery example can be tried in the demo, and one with a
+  // transient runs by itself and shows its plot
+  await expect(demo.locator(".bottom")).toHaveCount(0);
   await page.getByRole("button", { name: "Try RC low-pass filter in the demo" }).click();
-  await expect(page.getByRole("tab", { name: "RC filter" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "RC low-pass filter" })).toHaveAttribute("aria-selected", "true");
+  await expect(demo.locator(".tabs-right")).toContainText("Transient");
+  await expect(demo.getByRole("button", { name: "Play back on the schematic" })).toBeVisible();
+
+  // so does one with a frequency response
+  await page.getByRole("button", { name: "Try Series RLC resonance in the demo" }).click();
+  await expect(demo.locator(".tabs-right")).toContainText("AC");
+  await expect(demo.locator(".plots canvas").first()).toBeVisible();
+  await page.getByRole("button", { name: "Try RC low-pass filter in the demo" }).click();
 
   await demo.getByRole("link", { name: /Open in editor/ }).click();
   await expect(page).toHaveURL(/\/c\/[\w-]+$/);
@@ -62,4 +68,88 @@ test("the fuse demo blows its fuse, and it can be replaced", async ({ page }) =>
   await dblclick("fuse");
   await expect(part("fuse")).not.toContainText("blown");
   await expect(lamps).toHaveCount(2);
+});
+
+test("the demo is on the first screen, and its tabs work from the keyboard", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".lp-demo-frame")).toBeInViewport({ ratio: 0.95 });
+  await page.getByRole("tab", { name: "LED and switch" }).focus();
+  await page.keyboard.press("ArrowRight");
+  const fuse = page.getByRole("tab", { name: "Blow a fuse" });
+  await expect(fuse).toBeFocused();
+  await expect(fuse).toHaveAttribute("aria-selected", "true");
+});
+
+test("the gallery starts short, shows the rest on request, and filters", async ({ page }) => {
+  await page.goto("/");
+  const cards = page.locator(".lp-card");
+  await expect(cards).toHaveCount(8);
+  await page.getByRole("button", { name: /^Show all \d+ examples$/ }).click();
+  await expect(cards).toHaveCount(21);
+  await expect(page.locator(".lp-card-preview").nth(8)).toBeFocused();
+  await page.getByRole("button", { name: "Sensors", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Night light (LDR)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "RC low-pass filter" })).toHaveCount(0);
+});
+
+test("a returning visitor is offered their own board by name", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Start building" })).toBeVisible();
+  await page.goto("/app?example=led-switch");
+  await expect(page.locator(".title-box")).toContainText("LED with a switch");
+  await page.waitForTimeout(600); // autosave is batched
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Continue “LED with a switch”" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Start building" })).toHaveCount(0);
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true, isMobile: true });
+
+  test("the menu reaches every section, and nothing is wider than the screen", async ({ page }) => {
+    await page.goto("/");
+    const landing = page.locator(".landing");
+    expect(await landing.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    const menu = page.getByRole("button", { name: "Menu" });
+    await menu.tap();
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await menu.tap();
+    await page.locator("#lp-menu").getByRole("link", { name: "Examples" }).tap();
+    await expect(menu).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#examples h2")).toBeInViewport();
+  });
+
+  test("swiping up on the circuit scrolls the page, and double-tapping works its switch", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator(".lp-hint")).toContainText("Double-tap");
+    const landing = page.locator(".landing");
+    await landing.evaluate((el) => {
+      el.style.scrollBehavior = "auto";
+      document.querySelector("#demo")!.scrollIntoView();
+    });
+    await expect(page.locator(".led-glow")).toHaveCount(1);
+    const sw = (await page.locator('.lp-demo-frame g.part[data-part="switch"]').boundingBox())!;
+    const [x, y] = [sw.x + sw.width / 2, sw.y + sw.height / 2];
+    await page.touchscreen.tap(x, y);
+    await page.touchscreen.tap(x, y);
+    await expect(page.locator(".led-glow")).toHaveCount(0);
+
+    const before = await landing.evaluate((el) => el.scrollTop);
+    const cdp = await page.context().newCDPSession(page);
+    const stage = (await page.locator(".lp-demo-frame .stage").boundingBox())!;
+    await cdp.send("Input.synthesizeScrollGesture", { x: stage.x + 40, y: stage.y + stage.height - 40, yDistance: -200, gestureSourceType: "touch" });
+    expect(await landing.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 100);
+  });
+});
+
+test("the closing section draws its circuit once it's in view, and opens the editor", async ({ page }) => {
+  await page.goto("/");
+  const finale = page.locator(".lp-final");
+  await expect(finale).not.toHaveClass(/drawn/);
+  await finale.scrollIntoViewIfNeeded();
+  await expect(finale).toHaveClass(/drawn/);
+  await expect(finale.locator(".lp-sk-glow")).toHaveCSS("opacity", "1");
+  await finale.getByRole("link", { name: "Open the editor" }).click();
+  await expect(page.getByTestId("canvas")).toBeVisible();
 });

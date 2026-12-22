@@ -8,7 +8,7 @@ import { EXAMPLES, type Example } from "../io/examples";
 import { EXAMPLE_GROUPS, EXAMPLE_INFO } from "../io/exampleInfo";
 import { loadAutosave } from "../io/persist";
 import { applyTheme, LABEL, NEXT, onSystemThemeChange, type ThemePref } from "./theme";
-import { fitView } from "./shortcuts";
+import { fitWithLabels } from "./shortcuts";
 import { Icon, type IconName } from "./Icon";
 
 const REPO_URL = "https://github.com/mcvnh/open-circuits";
@@ -19,42 +19,52 @@ export const exampleUrl = (id: string) => `${EDITOR_URL}?example=${encodeURIComp
 /** The landing demo's store marker: read-only like a share link, nothing saved. */
 const DEMO = "landing";
 
-/** The live demo's tabs: circuits that do something when you poke them. */
+/** The live demo's tabs: circuits that answer at once when you poke them. The rest run from the gallery. */
 const DEMOS: { id: string; label: string; hint: string }[] = [
   { id: "led-switch", label: "LED and switch", hint: "Double-click the switch to turn the LED on and off." },
   { id: "lamps-fuse", label: "Blow a fuse", hint: "Double-click the switch to add a third lamp. Too much current, and the fuse blows." },
   { id: "button-relay", label: "Relay", hint: "Press and hold the push button: the relay pulls in and the other lamp lights." },
-  { id: "555-blinker", label: "555 blinker", hint: "A 2-second transient run. Press Play on schematic in the results to watch the LED blink." },
-  { id: "rc-lowpass", label: "RC filter", hint: "A 1 kHz sine through a 159 Hz low-pass filter. Drag on the plot to zoom in." },
 ];
 
 const byId = (id: string) => EXAMPLES.find((e) => e.id === id);
-const isTran = (ex: Example) => ex.build().analysis.kind === "tran";
+const analysisOf = (ex: Example) => ex.build().analysis.kind;
 
-const FEATURES: { icon: IconName; title: string; text: string }[] = [
-  { icon: "run", title: "A real SPICE engine", text: "ngspice, compiled to WebAssembly, runs on your own machine. The results are the ones a desktop simulator gives, with nothing to install." },
-  { icon: "sparkle", title: "Live as you edit", text: "Voltages, glowing LEDs and lamps, spinning motors and dots of current flowing from + to − update as you change the circuit. Prefer electron flow? One click." },
-  { icon: "sliders", title: "Every analysis you need", text: "Operating point, DC sweep, AC (Bode) and transient runs, sweeps of any part's value, and a netlist editor for anything ngspice can do." },
-  { icon: "parts", title: "Real parts", text: "About 70 parts: vendor models of transistors, op-amps and diodes, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own components." },
-  { icon: "idea", title: "An AI assistant", text: "Describe a circuit and the assistant builds it, runs it and checks the result. Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
-  { icon: "share", title: "Save, share, embed", text: "Keep circuits in your browser, your account or Google Drive. Share a link anyone can open, or embed a working circuit in your own page." },
-];
-
-const STEPS = [
-  { title: "Draw", text: "Drag parts in and drag from pin to pin. Wires route themselves." },
-  { title: "Simulate", text: "It runs as you draw. Press Run for a transient, AC or sweep." },
-  { title: "Understand", text: "Read the plots, or play the run back on the schematic." },
+/** What the simulator does, set out like a part's datasheet. */
+const SPECS: { name: string; value: string; note: string }[] = [
+  { name: "Engine", value: "ngspice, on your own machine", note: "Compiled to WebAssembly, so results match a desktop simulator with nothing to install." },
+  { name: "Live view", value: "Updates as you edit", note: "Voltages, glowing LEDs and lamps, spinning motors, and dots of current. Conventional or electron flow." },
+  { name: "Analyses", value: "Operating point, DC sweep, AC, transient", note: "Sweep any part's value, or edit the netlist for anything else ngspice can do." },
+  { name: "Parts", value: "About 70, with vendor models", note: "Transistors, op-amps, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
+  { name: "Assistant", value: "Describe a circuit and it builds, runs and checks it", note: "Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
+  { name: "Saving", value: "Your browser, an account or Google Drive", note: "No account needed. Circuits stay in your browser unless you choose otherwise." },
+  { name: "Sharing", value: "A link anyone can open", note: "Or embed a working circuit in your own page. Making a link takes a free account; opening one does not." },
 ];
 
 /** Where to start in the help center (built from docs/guide by scripts/help-site.ts). */
-const GUIDES: { icon: IconName; href: string; title: string; text: string }[] = [
-  { icon: "run", href: "/help/getting-started", title: "Getting started", text: "Blow a fuse in two minutes, then build, measure and save a filter in ten." },
-  { icon: "parts", href: "/help/interface", title: "The editor window", text: "Every panel, button and icon, with numbered pictures." },
-  { icon: "sliders", href: "/help/workflows", title: "Common workflows", text: "Real tasks, step by step: an LED resistor, supply ripple, part tolerances, a PCB." },
-  { icon: "sparkle", href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the four analyses, and which one answers your question." },
-  { icon: "help", href: "/help/troubleshooting", title: "Troubleshooting", text: "What each message means and how to fix it." },
-  { icon: "idea", href: "/help/faq", title: "Questions and answers", text: "Accounts, limits, browsers, and where your circuits are kept." },
+const GUIDES: { href: string; title: string; text: string }[] = [
+  { href: "/help/getting-started", title: "Getting started", text: "Blow a fuse in two minutes, then build, measure and save a filter in ten." },
+  { href: "/help/interface", title: "The editor window", text: "Every panel, button and icon, with numbered pictures." },
+  { href: "/help/workflows", title: "Common workflows", text: "An LED resistor, supply ripple, part tolerances, a PCB." },
+  { href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the four analyses, and which one answers your question." },
+  { href: "/help/troubleshooting", title: "Troubleshooting", text: "What each message means and how to fix it." },
+  { href: "/help/faq", title: "Questions and answers", text: "Accounts, limits, browsers, and where your circuits are kept." },
 ];
+
+/** The page's sections, in the top bar and in the phone menu. */
+const SECTIONS: { href: string; label: string }[] = [
+  { href: "#videos", label: "Videos" },
+  { href: "#features", label: "Features" },
+  { href: "#examples", label: "Examples" },
+  { href: HELP_URL, label: "Help" },
+  { href: REPO_URL, label: "GitHub" },
+];
+
+/** Examples shown before "Show all". */
+const GALLERY_FIRST = 8;
+
+/** On a touch screen the hints say what a finger does. */
+const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+const forPointer = (hint: string) => (TOUCH ? hint.replace(/double-click/g, "double-tap").replace(/Double-click/g, "Double-tap") : hint);
 
 /** Short recordings of the editor (made by scripts/demo-house.mjs and scripts/demo-wipers.mjs). */
 const VIDEOS: { id: string; src: string; poster: string; title: string; text: string }[] = [
@@ -83,7 +93,7 @@ function bootLanding() {
   booted = true;
   const st = useStore.getState();
   // the demo shows the default current flow, whatever this browser chose in the editor (nothing is saved)
-  useStore.setState({ theme: applyTheme(st.themePref), bottomOpen: false, bottomH: 220, flow: DEFAULT_FLOW });
+  useStore.setState({ theme: applyTheme(st.themePref), bottomOpen: false, bottomH: 256, flow: DEFAULT_FLOW });
   onSystemThemeChange(() => {
     if (useStore.getState().themePref === "system") useStore.setState({ theme: applyTheme("system", true) });
   });
@@ -105,10 +115,46 @@ function Brand() {
   );
 }
 
-export function Landing() {
-  useEffect(bootLanding, []);
+function Nav() {
   const themePref = useStore((s) => s.themePref);
   const setTheme = useStore((s) => s.setTheme);
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenu(false);
+      menuButton.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
+  return (
+    <nav className="lp-nav" aria-label="Site">
+      <Brand />
+      <div id="lp-menu" className={`lp-nav-links${menu ? " open" : ""}`}>
+        {SECTIONS.map((l) => (
+          <a key={l.href} href={l.href} onClick={() => setMenu(false)} {...(l.href === REPO_URL ? { target: "_blank", rel: "noreferrer" } : {})}>
+            {l.label}
+          </a>
+        ))}
+      </div>
+      <button className="tbtn icon" title={`Theme: ${LABEL[themePref]}`} aria-label={`Theme: ${LABEL[themePref]}. Switch to ${LABEL[NEXT[themePref]]}`} onClick={() => setTheme(NEXT[themePref])}>
+        <Icon name={THEME_ICON[themePref]} />
+      </button>
+      <button ref={menuButton} className="tbtn icon lp-menu-btn" aria-label="Menu" aria-expanded={menu} aria-controls="lp-menu" onClick={() => setMenu((m) => !m)}>
+        <Icon name={menu ? "close" : "menu"} />
+      </button>
+      <a className="btn primary" href={EDITOR_URL}>
+        Open the editor
+      </a>
+    </nav>
+  );
+}
+
+export function Landing() {
+  useEffect(bootLanding, []);
   // someone who has been here before goes back to their own board
   const last = useMemo(() => loadAutosave(), []);
   const lastTitle = last && last.circuit.parts.length ? last.circuit.title || "your circuit" : null;
@@ -117,130 +163,95 @@ export function Landing() {
 
   const tryHere = (id: string) => {
     setDemo(id);
-    demoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // the page's own scroll-behavior decides whether this glides (not with reduced motion)
+    demoRef.current?.focus({ preventScroll: true });
+    demoRef.current?.scrollIntoView({ block: "start" });
   };
 
   return (
     <div className="landing">
-      <nav className="lp-nav">
-        <Brand />
-        <div className="lp-nav-links">
-          <a href="#demo">Demo</a>
-          <a href="#videos">Videos</a>
-          <a href="#features">Features</a>
-          <a href="#examples">Examples</a>
-          <a href={HELP_URL}>Help</a>
-          <a href={REPO_URL} target="_blank" rel="noreferrer">
-            GitHub
-          </a>
-        </div>
-        <button className="tbtn icon" title={`Theme: ${LABEL[themePref]}`} aria-label={`Theme: ${LABEL[themePref]}. Switch to ${LABEL[NEXT[themePref]]}`} onClick={() => setTheme(NEXT[themePref])}>
-          <Icon name={THEME_ICON[themePref]} />
-        </button>
-        <a className="btn primary" href={EDITOR_URL}>
-          Open the editor
-        </a>
-      </nav>
-
-      <header className="lp-hero">
-        <p className="lp-eyebrow">Free · open source · runs in your browser</p>
-        <h1>
-          Build a circuit.
-          <br />
-          <span>Watch it come alive.</span>
-        </h1>
-        <p className="lp-lead">
-          MackDin is a schematic editor with a real SPICE engine. Draw a circuit, flip a switch, and see current flow, LEDs glow and waveforms appear, all without an install or an
-          account.
-        </p>
-        <div className="lp-cta">
-          <a className="btn primary lp-big" href={EDITOR_URL}>
-            Start building
-          </a>
-          {lastTitle ? (
-            <a className="btn lp-big" href={EDITOR_URL}>
-              Continue “{lastTitle}”
-            </a>
-          ) : (
-            <a className="btn lp-big" href="#demo">
-              Try it below ↓
-            </a>
-          )}
-        </div>
-      </header>
-
-      <section id="demo" className="lp-demo-wrap" ref={demoRef} aria-label="Live demo">
-        <Demo id={demo} onPick={setDemo} />
-      </section>
-
-      <section className="lp-steps" aria-label="How it works">
-        {STEPS.map((s, i) => (
-          <div key={s.title} className="lp-step">
-            <span className="lp-step-n">{i + 1}</span>
-            <div>
-              <h3>{s.title}</h3>
-              <p>{s.text}</p>
+      <Nav />
+      <main>
+        <div className="lp-hero">
+          <header className="lp-intro">
+            <h1>
+              Build a circuit. <span>Watch it come alive.</span>
+            </h1>
+            <p className="lp-lead">A schematic editor with a real SPICE engine, in your browser. Free, with no install and no account.</p>
+            <div className="lp-cta">
+              {/* the editor reopens the last board, so a returning visitor is offered that by name */}
+              <a className="btn primary lp-big" href={EDITOR_URL}>
+                {lastTitle ? <span className="lp-clip">Continue “{lastTitle}”</span> : "Start building"}
+              </a>
+              <a className="btn lp-big" href="#examples">
+                Browse examples
+              </a>
             </div>
+          </header>
+          <section id="demo" className="lp-demo-wrap" ref={demoRef} tabIndex={-1} aria-label="Live demo">
+            <Demo id={demo} onPick={setDemo} />
+            <p className="lp-demo-foot">
+              <span className="lp-flow-key" aria-hidden /> The moving dots are current, flowing from + to −.
+            </p>
+          </section>
+        </div>
+
+        <section id="videos" className="lp-section lp-band">
+          <div className="lp-head">
+            <h2>From an empty sheet to a working circuit</h2>
+            <p>Two ten-second recordings of the editor: drawn from scratch, then simulated.</p>
           </div>
-        ))}
-      </section>
+          <Videos />
+        </section>
 
-      <section id="videos" className="lp-section">
-        <h2>See it in action</h2>
-        <p className="lp-sub">Ten seconds each, recorded in the editor: a circuit drawn from scratch, a note on each part of it, then a real simulation.</p>
-        <Videos />
-      </section>
+        <section id="features" className="lp-section lp-split">
+          <div className="lp-head">
+            <h2>Everything a bench has, in a tab</h2>
+            <p>For students learning Ohm's law, hobbyists checking a build before soldering, and engineers sketching an idea.</p>
+          </div>
+          <dl className="lp-specs">
+            {SPECS.map((f) => (
+              <div key={f.name} className="lp-spec">
+                <dt>{f.name}</dt>
+                <dd>
+                  <strong>{f.value}</strong>
+                  <span>{f.note}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-      <section id="features" className="lp-section">
-        <h2>Everything a bench has, in a tab</h2>
-        <p className="lp-sub">For students learning Ohm's law, hobbyists checking a build before soldering, and engineers sketching an idea.</p>
-        <div className="lp-features">
-          {FEATURES.map((f) => (
-            <article key={f.title} className="lp-feature">
-              <span className="lp-feature-icon">
-                <Icon name={f.icon} size={20} />
-              </span>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
-            </article>
-          ))}
-        </div>
-      </section>
+        <section id="examples" className="lp-section lp-band">
+          <div className="lp-head">
+            <h2>{EXAMPLES.length} working examples to start from</h2>
+            <p>From a first RC filter to a car's windscreen wipers. Run one in the demo above, or open it in the editor to change it.</p>
+          </div>
+          <Gallery onTry={tryHere} />
+        </section>
 
-      <section id="examples" className="lp-section">
-        <h2>{EXAMPLES.length} working examples to start from</h2>
-        <p className="lp-sub">From a first RC filter to a car's windscreen wipers and a house's wiring. Try any of them here, or open it in the editor to change it.</p>
-        <Gallery onTry={tryHere} />
-      </section>
-
-      <section id="help" className="lp-section">
-        <h2>Learn it step by step</h2>
-        <p className="lp-sub">A tutorial, a guide to every feature, and answers when something doesn't work. No SPICE knowledge needed.</p>
-        <div className="lp-features">
-          {GUIDES.map((g) => (
-            <a key={g.href} className="lp-feature lp-guide" href={g.href}>
-              <span className="lp-feature-icon">
-                <Icon name={g.icon} size={20} />
-              </span>
-              <h3>{g.title}</h3>
-              <p>{g.text}</p>
+        <section id="help" className="lp-section lp-split">
+          <div className="lp-head">
+            <h2>Learn it step by step</h2>
+            <p>No SPICE knowledge needed.</p>
+            <a className="btn" href={HELP_URL}>
+              Browse all help articles
             </a>
-          ))}
-        </div>
-        <p className="lp-more">
-          <a className="btn" href={HELP_URL}>
-            Browse all help articles
-          </a>
-        </p>
-      </section>
+          </div>
+          <ul className="lp-guides">
+            {GUIDES.map((g) => (
+              <li key={g.href}>
+                <a href={g.href}>
+                  <strong>{g.title}</strong>
+                  <span>{g.text}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      <section className="lp-final">
-        <h2>Your next circuit is one click away</h2>
-        <p>No sign-up. Your circuits stay in your browser unless you choose to save them to an account.</p>
-        <a className="btn primary lp-big" href={EDITOR_URL}>
-          Open the editor
-        </a>
-      </section>
+        <Finale />
+      </main>
 
       <footer className="lp-footer">
         <Brand />
@@ -267,77 +278,139 @@ function Demo({ id, onPick }: { id: string; onPick: (id: string) => void }) {
   const toast = useStore((s) => s.toast);
   const ex = byId(id) ?? EXAMPLES[0];
   const tab = DEMOS.find((d) => d.id === id);
-  const hint = tab?.hint ?? EXAMPLE_INFO[id]?.tryIt[0] ?? ex.blurb;
-  const tran = useMemo(() => isTran(ex), [ex]);
+  const kind = useMemo(() => analysisOf(ex), [ex]);
+  // anything but an operating point ends in a plot
+  const plotted = kind !== "op";
+  // most of an example's own suggestions are edits, which this read-only demo can't make
+  const operate = EXAMPLE_INFO[id]?.tryIt.find((t) => /^(Double-click|Press and hold) /.test(t));
+  const hint = forPointer(
+    tab?.hint ?? (kind === "tran" ? "Press Play on schematic to watch the run on the circuit." : plotted ? "Drag across the plot to zoom in." : (operate ?? "Open it in the editor to change its parts.")),
+  );
 
   // load the circuit (and again for Reset)
   const [gen, setGen] = useState(0);
   useEffect(() => {
     useStore.getState().loadCircuit(ex.build(), { viewing: DEMO });
-    useStore.setState({ traces: {}, bottomOpen: tran, bottomTab: "plot" });
-    requestAnimationFrame(fitView);
-  }, [ex, tran, gen]);
+    useStore.setState({ traces: {}, bottomOpen: plotted, bottomTab: "plot" });
+    requestAnimationFrame(fitWithLabels);
+  }, [ex, plotted, gen]);
 
-  // a transient example shows its plot as soon as the engine can run it
+  // an example with a plot shows it as soon as the engine can run it
   useEffect(() => {
-    if (engineReady && tran) void runMain();
-  }, [engineReady, tran, ex, gen]);
+    if (engineReady && plotted) void runMain();
+  }, [engineReady, plotted, ex, gen]);
 
   useEffect(() => {
-    const refit = () => fitView();
+    const refit = () => fitWithLabels();
     window.addEventListener("resize", refit);
     return () => window.removeEventListener("resize", refit);
   }, []);
 
+  const tabs = tab ? DEMOS : [...DEMOS, { id: ex.id, label: ex.title, hint }];
+  const tabList = useRef<HTMLDivElement>(null);
+  // the tab in use is always in sight when the row is wider than the screen
+  useEffect(() => {
+    const row = tabList.current;
+    const on = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+  }, [id]);
+  const onTabKey = (e: React.KeyboardEvent) => {
+    const at = tabs.findIndex((t) => t.id === id);
+    const to = { ArrowRight: (at + 1) % tabs.length, ArrowLeft: (at - 1 + tabs.length) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    onPick(tabs[to].id);
+    tabList.current?.querySelectorAll<HTMLElement>('[role="tab"]')[to]?.focus();
+  };
+
   return (
-    <div className="lp-demo">
-      <div className="lp-demo-tabs" role="tablist" aria-label="Demo circuits">
-        {DEMOS.map((d) => (
-          <button key={d.id} role="tab" aria-selected={d.id === id} className={`lp-tab${d.id === id ? " active" : ""}`} onClick={() => onPick(d.id)}>
+    <div className={`lp-demo-frame${plotted ? " with-results" : ""}${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
+      <div className="lp-demo-tabs" role="tablist" aria-label="Demo circuits" ref={tabList} onKeyDown={onTabKey}>
+        {tabs.map((d) => (
+          <button key={d.id} id={`lp-tab-${d.id}`} role="tab" aria-selected={d.id === id} aria-controls="lp-demo-panel" tabIndex={d.id === id ? 0 : -1} className="lp-tab" onClick={() => onPick(d.id)}>
             {d.label}
           </button>
         ))}
-        {!tab && (
-          <button role="tab" aria-selected className="lp-tab active">
-            {ex.title}
-          </button>
-        )}
       </div>
-      <div className={`lp-demo-frame${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
-        <div className="lp-demo-bar">
-          <span className="lp-hint">
-            <Icon name="help" size={15} /> {hint}
-          </span>
-          <span className={`lp-engine${engineReady ? " ready" : ""}`}>{engineReady ? "Simulator ready" : status === "error" ? "Simulator failed to load" : "Loading simulator…"}</span>
-          <button className="tbtn icon" title="Fit to view" aria-label="Fit to view" onClick={fitView}>
-            <Icon name="fit" />
-          </button>
-          <button className="tbtn labeled" title="Put the circuit back as it was" onClick={() => setGen((g) => g + 1)}>
-            Reset
-          </button>
-          <a className="tbtn labeled" href={exampleUrl(ex.id)}>
-            Open in editor ↗
-          </a>
-          <button className="btn primary" disabled={!engineReady} onClick={() => runMain()}>
-            <Icon name="run" size={14} filled />
-            Run
-          </button>
+      <div className="stage" id="lp-demo-panel" role="tabpanel" aria-labelledby={`lp-tab-${id}`}>
+        <Canvas pageScroll />
+      </div>
+      {plotted && <BottomPanel />}
+      <div className="lp-demo-bar">
+        <span className="lp-hint">{hint}</span>
+        <span className={`lp-engine${engineReady ? " ready" : ""}`} role="status">
+          {engineReady ? "Simulator ready" : status === "error" ? "Simulator failed to load" : "Loading simulator…"}
+        </span>
+        <button className="tbtn" title="Put the circuit back as it was" onClick={() => setGen((g) => g + 1)}>
+          Reset
+        </button>
+        <a className="tbtn" href={exampleUrl(ex.id)}>
+          Open in editor
+        </a>
+      </div>
+      {toast && (
+        <div className="toast lp-toast" role="status">
+          {toast}
         </div>
-        <main className="stage">
-          <Canvas pageScroll />
-        </main>
-        <BottomPanel />
-        {toast && (
-          <div className="toast lp-toast" role="status">
-            {toast}
-          </div>
-        )}
-      </div>
-      <p className="lp-demo-foot muted">
-        <span className="lp-flow-key" aria-hidden /> Moving dots show conventional current, from + to −. This is the real editor, read-only: drag to pan, Ctrl/⌘ + scroll to zoom, click
-        a part to see its values.
-      </p>
+      )}
     </div>
+  );
+}
+
+/** The closing section: a circuit draws itself on the sheet, its switch closes, and the LED lights. */
+function Finale() {
+  const ref = useRef<HTMLElement>(null);
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (!("IntersectionObserver" in window)) return setDrawn(true);
+    const io = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        setDrawn(true);
+        io.disconnect();
+      },
+      { threshold: 0.45 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return (
+    <section ref={ref} className={`lp-final${drawn ? " drawn" : ""}`}>
+      <div className="lp-final-text">
+        <h2>Now draw one of your own</h2>
+        <p>Drag parts in, then drag from pin to pin. Wires route themselves, and the circuit runs as you draw.</p>
+        <a className="btn lp-big" href={EDITOR_URL}>
+          Open the editor
+        </a>
+      </div>
+      <svg className="lp-sketch" viewBox="0 0 460 270" aria-hidden>
+        <defs>
+          <radialGradient id="lp-glow">
+            <stop offset="0" stopColor="#fbbf24" stopOpacity="0.85" />
+            <stop offset="1" stopColor="#fbbf24" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle className="lp-sk-glow" cx="390" cy="135" r="72" fill="url(#lp-glow)" />
+        {/* in drawing order; each path's --i is its turn */}
+        {[
+          "M36 122H84 M46 142H74",
+          "M60 122V50H130",
+          "M130 50l7-14 14 28 14-28 14 28 14-28 14 28 7-14H262",
+          "M314 50H390V114",
+          "M368 114H412L390 152Z M368 152H412",
+          "M390 152V226H60V142",
+          "M420 122L440 108M431 108H440V117 M424 142L444 128M435 128H444V137",
+        ].map((d, i) => (
+          <path key={d} className="lp-sk-line" style={{ ["--i" as string]: i }} pathLength={1} d={d} />
+        ))}
+        <path className="lp-sk-flow" d="M60 122V50H130l7-14 14 28 14-28 14 28 14-28 14 28 7-14H390V226H60V142" />
+        <path className="lp-sk-arm" d="M262 50H314" />
+        <circle className="lp-sk-pin" cx="262" cy="50" r="5" />
+        <circle className="lp-sk-pin" cx="314" cy="50" r="5" />
+      </svg>
+    </section>
   );
 }
 
@@ -381,7 +454,7 @@ function Videos() {
           <div className="lp-video-body">
             <h3>{v.title}</h3>
             <p>{v.text}</p>
-            <a className="btn small" href={exampleUrl(v.id)}>
+            <a className="lp-link" href={exampleUrl(v.id)}>
               Open this circuit in the editor
             </a>
           </div>
@@ -393,39 +466,53 @@ function Videos() {
 
 function Gallery({ onTry }: { onTry: (id: string) => void }) {
   const [group, setGroup] = useState<string>("All");
+  const [all, setAll] = useState(false);
+  const grid = useRef<HTMLDivElement>(null);
   // the drawings are built once; they don't change
   const items = useMemo(() => EXAMPLES.map((ex) => ({ ex, circuit: ex.build(), group: EXAMPLE_INFO[ex.id]?.group ?? "Basics" })), []);
   const groups = ["All", ...EXAMPLE_GROUPS.filter((g) => items.some((i) => i.group === g))];
-  const shown = group === "All" ? items : items.filter((i) => i.group === group);
+  const matching = group === "All" ? items : items.filter((i) => i.group === group);
+  const shown = all ? matching : matching.slice(0, GALLERY_FIRST);
+  const showAll = () => {
+    setAll(true);
+    // the button goes away: keyboard focus moves on to the first example it revealed
+    requestAnimationFrame(() => grid.current?.querySelectorAll<HTMLElement>(".lp-card-preview")[GALLERY_FIRST]?.focus({ preventScroll: true }));
+  };
   return (
     <>
-      <div className="lp-chips" role="tablist" aria-label="Example groups">
+      <div className="lp-chips" role="group" aria-label="Example groups">
         {groups.map((g) => (
-          <button key={g} role="tab" aria-selected={g === group} className={`lp-chip${g === group ? " active" : ""}`} onClick={() => setGroup(g)}>
+          <button key={g} aria-pressed={g === group} className={`lp-chip${g === group ? " active" : ""}`} onClick={() => setGroup(g)}>
             {g}
           </button>
         ))}
       </div>
-      <div className="lp-gallery">
-        {shown.map(({ ex, circuit, group: g }) => (
+      <div className="lp-gallery" ref={grid}>
+        {shown.map(({ ex, circuit }) => (
           <article key={ex.id} className="lp-card">
             <button className="lp-card-preview" onClick={() => onTry(ex.id)} aria-label={`Try ${ex.title} in the demo`}>
               <CircuitPreview circuit={circuit} />
             </button>
             <div className="lp-card-body">
-              <span className="lp-card-group">{g}</span>
               <h3>{ex.title}</h3>
               <p>{ex.blurb}</p>
               <div className="lp-card-actions">
-                <button className="link" onClick={() => onTry(ex.id)}>
-                  Try it here
+                <button className="lp-link" onClick={() => onTry(ex.id)} aria-label={`Run ${ex.title} in the demo`}>
+                  Run in demo
                 </button>
-                <a href={exampleUrl(ex.id)}>Open in editor ↗</a>
+                <a className="lp-link" href={exampleUrl(ex.id)} aria-label={`Open in editor: ${ex.title}`}>
+                  Open in editor
+                </a>
               </div>
             </div>
           </article>
         ))}
       </div>
+      {shown.length < matching.length && (
+        <button className="btn lp-big lp-all" onClick={showAll}>
+          Show all {matching.length} examples
+        </button>
+      )}
     </>
   );
 }
