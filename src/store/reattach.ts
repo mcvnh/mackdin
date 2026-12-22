@@ -30,14 +30,14 @@ const OPEN = 10;
 /** Said when reattachWires couldn't keep a connection. */
 export const LOST_CONNECTION = "This move changed a connection: there was no room for its wire. Undo it, or move the parts apart and wire it again.";
 
-const onWire = (q: Pt, pts: Pt[]) => pts.some((p, i) => i > 0 && onSegment(q, pts[i - 1], p));
+export const onWire = (q: Pt, pts: Pt[]) => pts.some((p, i) => i > 0 && onSegment(q, pts[i - 1], p));
 const isEnd = (q: Pt, pts: Pt[]) => eq(q, pts[0]) || eq(q, pts[pts.length - 1]);
 const inside = (q: Pt, pts: Pt[]) => !isEnd(q, pts) && onWire(q, pts);
 const shiftBy = (d: Pt) => (q: Pt): Pt => ({ x: q.x + d.x, y: q.y + d.y });
 const minus = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 const dist = (a: Pt, b: Pt) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 /** do these two wires join: a corner or end of one on the other? (Crossing doesn't join.) */
-const joins = (a: Pt[], b: Pt[]) => a.some((q) => onWire(q, b)) || b.some((q) => onWire(q, a));
+export const joins = (a: Pt[], b: Pt[]) => a.some((q) => onWire(q, b)) || b.some((q) => onWire(q, a));
 
 /** The grid points along a wire. */
 function gridPoints(pts: Pt[]): Pt[] {
@@ -398,4 +398,42 @@ function broken(cur: Circuit, was: Before, before: Map<string, Pt[]>, net: (n: s
     if (s && !s.has(is.get(p.id)![0])) n++;
   }
   return n;
+}
+
+/**
+ * Said when moving parts put a pin on another net: joining is what a drop does, but on a full board it
+ * may be an accident. Null when nothing was joined, or when it was plainly meant: a loose part, or
+ * a label, ground or probe on its own. `base` is the circuit before the move, `next` after it.
+ */
+export function joinMessage(base: Circuit, next: Circuit, movedIds: Iterable<string>): string | null {
+  const ids = new Set(movedIds);
+  if (!base.parts.some((p) => ids.has(p.id) && !MARKERS.has(p.type))) return null;
+  const was = extractNets(base);
+  const is = extractNets(next);
+  interface Pin { name: string; at: Pt; from: string; moved: boolean }
+  /** the real pins on each net, before and after */
+  const old = new Map<string, number>();
+  const now = new Map<string, Pin[]>();
+  for (const p of next.parts) {
+    const from = was.pinNets.get(p.id);
+    if (MARKERS.has(p.type) || !from) continue;
+    getDef(p.type).pins.forEach((pin, i) => {
+      old.set(from[i], (old.get(from[i]) ?? 0) + 1);
+      const n = is.pinNets.get(p.id)![i];
+      now.set(n, [...(now.get(n) ?? []), { name: `${p.name}.${pin.name}`, at: is.pinPos.get(p.id)![i], from: from[i], moved: ids.has(p.id) }]);
+    });
+  }
+  for (const pins of now.values()) {
+    // a net only one pin was on had nothing to disturb
+    const busy = pins.filter((p) => old.get(p.from)! > 1);
+    if (new Set(busy.map((p) => p.from)).size < 2) continue;
+    const others = base.wires.filter((w) => w.points.length > 1);
+    /** put on a wire or a staying pin of another net */
+    const landed = (p: Pin) =>
+      others.some((w) => was.wireNets.get(w.id) !== p.from && onWire(p.at, w.points)) || busy.some((o) => !o.moved && o.from !== p.from && eq(o.at, p.at));
+    const a = busy.find((p) => p.moved && landed(p)) ?? busy.find((p) => p.moved) ?? busy[0];
+    const b = busy.find((p) => !p.moved && p.from !== a.from) ?? busy.find((p) => p.from !== a.from)!;
+    return `${a.name} is now joined to ${b.name}. Undo to separate them.`;
+  }
+  return null;
 }

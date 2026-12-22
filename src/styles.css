@@ -4014,6 +4014,22 @@ textarea.note-input {
   color: #e0a100;
 }
 
+/* what is under the plot; a sweep's worst-case table makes it long, so it then scrolls as one and the plot keeps its half */
+.chart-below {
+  display: contents;
+}
+.chart-below.swept {
+  display: block;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.chart-below.swept > * {
+  max-height: none;
+}
+.chart-main:has(> .chart-below.swept) > .plots {
+  min-height: 50%;
+}
 /* a sweep's worst case per signal, with the run it came from */
 .corner-wrap {
   overflow-x: auto;

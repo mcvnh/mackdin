@@ -551,6 +551,8 @@ function Charts({ r }: { r: SimResult }) {
       : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
   );
 
+  const swept = visible.some((v) => splitSwept(v.name).run);
+
   return (
     <div className="charts">
       <aside className="trace-list" aria-label="Signals">
@@ -632,15 +634,17 @@ function Charts({ r }: { r: SimResult }) {
         </div>
         {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
         <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
-        {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
-          <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />
-        )}
-        {mode !== "spectrum" && visible.some((v) => splitSwept(v.name).run) && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
-        {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
-          <div className="cursor-wrap">
-            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
-          </div>
-        )}
+        <div className={`chart-below${swept ? " swept" : ""}`}>
+          {mode !== "spectrum" && swept && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
+          {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
+            <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />
+          )}
+          {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
+            <div className="cursor-wrap">
+              <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

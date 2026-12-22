@@ -45,7 +45,7 @@ To choose the path yourself, press `W`. Click to start, click at each bend, and 
 
 ### Moving a wired part
 
-Wires follow when you move, rotate or mirror a part, and find a new way if they would touch another pin or wire. The connections stay the same, unless you drop a pin on another pin or wire, which joins them.
+Wires follow when you move, rotate or mirror a part, and find a new way if they would touch another pin or wire. The connections stay the same, unless you drop a pin on another pin or wire, which joins them. If that connects two nets that were both in use, a message names the pins.
 
 - A label, ground symbol or probe on a part's pin goes along with the part.
 - When two parts touch pin to pin, moving one adds a wire between them. To separate them, delete that wire.
@@ -78,6 +78,8 @@ Two **net labels** (`L`) with the same name are connected, even with no wire bet
 | Pick one part inside a group | Double-click it, or `Alt`-click |
 | Ungroup | `Ctrl Shift G` |
 | Undo, redo | `Ctrl Z`, `Ctrl Shift Z`, up to 200 steps |
+
+A copy is placed where it touches nothing, so it is never joined to the original by accident. Only net labels with the same name, and grounds, still connect them.
 
 Opening another circuit is also an undo step, so you can go back to the one before.
 

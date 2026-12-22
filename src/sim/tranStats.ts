@@ -49,37 +49,50 @@ export interface TranStats {
 
 const PULSE_SOURCES = new Set(["vpulse", "ipulse"]);
 
-/**
- * The period to average over: the slowest source that repeats within `room`, or the shortest time in
- * which every one of them completes whole cycles when that fits too. Pulse sources count here, unlike
- * for the meters and the spectrum (acPeriod): a switching circuit's averages need whole cycles just
- * as much. A pulse with a long period is a single step, and one that hasn't started by then no use.
- */
-function cyclePeriod(c: Circuit, room: number, t1: number): number | undefined {
-  const fits = (T: number) => T > 0 && T <= room * (1 + 1e-6);
-  const periods = c.parts
-    .filter((p) => PULSE_SOURCES.has(p.type) && !((parseSpice(p.params.delay ?? "0") || 0) > t1 - room))
-    .map((p) => parseSpice(p.params.period ?? "1m"))
-    .concat(acPeriod(c) ?? [])
-    .filter(fits);
-  if (!periods.length) return undefined;
+/** Every source that repeats, with when it starts. */
+const repeating = (c: Circuit) =>
+  c.parts
+    .filter((p) => PULSE_SOURCES.has(p.type))
+    .map((p) => ({ T: parseSpice(p.params.period ?? "1m"), from: parseSpice(p.params.delay ?? "0") || 0 }))
+    .concat({ T: acPeriod(c) ?? 0, from: 0 })
+    .filter((s) => s.T > 0);
+
+/** The longest of these periods, or the shortest time in which all of them complete whole cycles when that fits in `room` too. */
+function commonPeriod(periods: number[], room: number): number {
   const slowest = Math.max(...periods);
   const whole = (T: number) => periods.every((q) => Math.abs(T / q - Math.round(T / q)) < 1e-3);
-  for (let k = 1; k <= 100 && fits(k * slowest); k++) if (whole(k * slowest)) return k * slowest;
+  for (let k = 1; k <= 100 && k * slowest <= room * (1 + 1e-6); k++) if (whole(k * slowest)) return k * slowest;
   return slowest;
 }
 
 /**
  * The part of a run where the circuit has settled: the second half, trimmed to whole cycles of the
  * AC and pulse sources when there are any (so the average of a rectifier's ripple isn't biased).
+ * When the slowest source completes a cycle in the run but not in half of it, that is the last whole
+ * cycle: half of one could be all "on" or all "off".
+ *
+ * Pulse sources count here, unlike for the meters and the spectrum (acPeriod): a switching circuit's
+ * averages need whole cycles just as much. A pulse with a period longer than the run is a single step.
  */
 export function settledWindow(x: number[], c: Circuit): [number, number] {
   const t1 = x[x.length - 1];
   const span = t1 - x[0];
   const half = span / 2;
-  const T = cyclePeriod(c, half, t1);
-  if (T && half >= T * (1 - 1e-6)) return [t1 - Math.floor(half / T + 1e-6) * T, t1];
-  return [t1 - half, t1];
+  const tol = 1 + 1e-6;
+  const sources = repeating(c);
+
+  const cycled = sources.filter((s) => s.T <= span * tol && s.from + s.T <= t1 * tol);
+  if (cycled.some((s) => s.T > half * tol)) {
+    // all of them must have started by the window's start
+    const room = Math.min(span, t1 - Math.max(...cycled.map((s) => s.from)));
+    return [Math.max(x[0], t1 - commonPeriod(cycled.map((s) => s.T), room)), t1];
+  }
+
+  // one that starts within the last half is no use for averages over it
+  const periods = sources.filter((s) => s.T <= half * tol && s.from <= t1 - half).map((s) => s.T);
+  if (!periods.length) return [t1 - half, t1];
+  const T = commonPeriod(periods, half);
+  return [t1 - Math.floor(half / T + 1e-6) * T, t1];
 }
 
 /**
@@ -259,9 +272,9 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
   return { t0: x[i0], t1: x[i1], basis: cursors ? "cursors" : "settled", parts };
 }
 
-/** "over 150 ms–300 ms of the run" */
+/** "once settled, 150 ms–300 ms". A run of a single period is judged whole, start-up included. */
 export const windowText = (s: TranStats) =>
-  `${s.basis === "cursors" ? "between the cursors" : "once settled"}, ${eng(s.t0, "s", 3)}–${eng(s.t1, "s", 3)}${s.runs ? `, worst of ${s.runs} sweep runs` : ""}`;
+  `${s.basis === "cursors" ? "between the cursors" : s.t0 === 0 ? "over the whole run" : "once settled"}, ${eng(s.t0, "s", 3)}–${eng(s.t1, "s", 3)}${s.runs ? `, worst of ${s.runs} sweep runs` : ""}`;
 
 /**
  * Parts over their rating during the run: average power against a power rating (heat), RMS current
@@ -275,7 +288,7 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     if (!st) continue;
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
-    const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v) : null, st.stress ? stressOverload(p, st.stress) : null);
+    const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iPeak) : null, st.stress ? stressOverload(p, st.stress) : null);
     if (o) out.set(p.id, { ...o, message: `${o.message} (Transient run, ${windowText(s)}.)` });
   }
   return out;

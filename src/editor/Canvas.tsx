@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
-import { useStore, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
+import { useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
@@ -427,7 +427,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         kept = reattachWires(d as Circuit, g.before, sw, delta);
       });
       st.set({ circuit: next, past: [...st.past, g.base].slice(-200), future: [] });
-      if (!kept) st.showToast(LOST_CONNECTION);
+      const note = kept ? joinMessage(g.base, next, sp) : LOST_CONNECTION;
+      if (note) st.showToast(note);
       return;
     }
     if (g.kind === "marquee") {

@@ -6,7 +6,7 @@ import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel } from "../parts/library";
-import { POWER_MOS } from "../parts/models";
+import { BJT_MAX, POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
 export function partPower(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined, i: number | undefined): number | undefined {
@@ -156,8 +156,36 @@ export interface Stress {
 /** Repetitive peak reverse voltage (VRRM) of the built-in diode models. */
 export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N5819: 40 };
 
-/** The small-signal MOSFETs' limits (the power ones are with their models). */
-const SMALL_MOS: Record<string, { vds: number; vgs: number }> = { M2N7000: { vds: 60, vgs: 20 }, MBS250: { vds: 45, vgs: 20 } };
+/** The small-signal MOSFETs' limits (the power ones are with their models). Makers rate the BS250 at 180 to 230 mA: the lower one. */
+const SMALL_MOS: Record<string, { vds: number; vgs: number; idCont: number }> = { M2N7000: { vds: 60, vgs: 20, idCont: 0.2 }, MBS250: { vds: 45, vgs: 20, idCont: 0.18 } };
+
+/** A transistor model's name on its datasheet: Q2N3904 → 2N3904, MBS250 → BS250. */
+const transistorName = (model: string) => model.replace(/^[QM](?=2N|BS)/, "");
+
+/**
+ * The most a transistor's collector or drain may carry, for the models whose datasheet says (a generic
+ * one has no limit). A bipolar's is judged on its peak. A MOSFET's is for a continuous current, which
+ * is a matter of heat, so its RMS counts: short pulses may go well over it.
+ */
+function transistorLimit(p: PartInstance): { max: number; pin: string; peak: boolean } | null {
+  const model = p.params.model ?? "";
+  const bjt = p.type === "npn" || p.type === "pnp" ? BJT_MAX[model] : undefined;
+  if (bjt) return { max: bjt.ic, pin: "collector", peak: true };
+  const mos = p.type === "nmos" || p.type === "pmos" ? (POWER_MOS[model] ?? SMALL_MOS[model]) : undefined;
+  return mos ? { max: mos.idCont, pin: "drain", peak: false } : null;
+}
+
+function transistorOverload(p: PartInstance, iRms: number | undefined, iPeak: number | undefined): Overload | null {
+  const lim = transistorLimit(p);
+  const i = Math.abs((lim?.peak ? iPeak : iRms) ?? 0);
+  if (!lim || !(i > lim.max)) return null;
+  const max = eng(lim.max, "A");
+  return {
+    actual: eng(i, "A"),
+    limit: `${max} maximum ${lim.pin} current`,
+    message: `${p.name}'s ${lim.pin} carries ${eng(i, "A", 3)}, over the ${max} a ${transistorName(p.params.model)} is rated for: use a bigger transistor, or draw less current.`.replace(/ a (?=IR|AO)/, " an "),
+  };
+}
 
 /** An output this far under its rated voltage is out of regulation (datasheets allow it 1 to 2 %, all told). */
 const REG_LOW = 0.98;
@@ -185,7 +213,7 @@ export function stressesOf(p: PartInstance): Stress[] {
   if ((p.type === "nmos" || p.type === "pmos") && mos) {
     // pins D, G, S; a P-channel's voltages are the other way round
     const [a, b] = p.type === "nmos" ? [0, 2] : [2, 0];
-    const name = model.replace(/^M(?=2N|BS)/, "");
+    const name = transistorName(model);
     const gate = { max: mos.vgs, what: "between its gate and source", advice: `the ${name}'s gate takes ±${mos.vgs} V: clamp it with a Zener, or drive it with less.` };
     return [
       { pins: [a, b], max: mos.vds, what: "between its drain and source", advice: `the ${name} is rated for ${mos.vds} V: clamp the voltage, or use a higher-voltage MOSFET.` },
@@ -193,6 +221,17 @@ export function stressesOf(p: PartInstance): Stress[] {
       { pins: [2, 1], ...gate },
     ];
   }
+  const bjt = BJT_MAX[model];
+  if ((p.type === "npn" || p.type === "pnp") && bjt)
+    // pins C, B, E; a PNP's voltage is the other way round
+    return [
+      {
+        pins: p.type === "npn" ? [0, 2] : [2, 0],
+        max: bjt.vceo,
+        what: "between its collector and emitter",
+        advice: `the ${transistorName(model)} is rated for ${bjt.vceo} V. If it switches a coil, put a flyback diode across the coil. Otherwise use a higher-voltage transistor.`,
+      },
+    ];
   if (p.type === "bridge" && vrrm)
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (isRegulator(p)) {
@@ -288,7 +327,12 @@ export function partVoltage(pinNets: string[] | undefined, nodeV: Record<string,
 /** an electrolytic tolerates about a volt of reverse bias before its oxide layer breaks down */
 const REVERSE_OK = 1;
 
-export function overloadOf(p: PartInstance, power: number | undefined, i: number | undefined, v?: number): Overload | null {
+/** What a part is over, from its power, its current (RMS; a diode's average), its voltage and, over a run, its peak current. */
+export function overloadOf(p: PartInstance, power: number | undefined, i: number | undefined, v?: number, iPeak = i): Overload | null {
+  return mergeOverloads(ratingOverload(p, power, i, v), transistorOverload(p, i, iPeak));
+}
+
+function ratingOverload(p: PartInstance, power: number | undefined, i: number | undefined, v?: number): Overload | null {
   const r = ratingOf(p);
   if (!r) return null;
   if (r.kind === "voltage") {

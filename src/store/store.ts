@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
-import { LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
+import { joinMessage, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
+import { pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
@@ -212,7 +213,7 @@ interface Actions {
   setFlow(mode: FlowMode): void;
 }
 
-export { LOST_CONNECTION, pinPositions, reattachWires };
+export { joinMessage, LOST_CONNECTION, pinPositions, reattachWires };
 
 export type Store = State & Actions;
 
@@ -550,7 +551,8 @@ export const useStore = create<Store>()((set, get) => ({
       }
       kept = reattachWires(d as Circuit, before, new Set(), null);
     });
-    if (!kept) get().showToast(LOST_CONNECTION);
+    const note = kept ? joinMessage(circuit, get().circuit, selParts) : LOST_CONNECTION;
+    if (note) get().showToast(note);
   },
   mirrorSelection() {
     const { selParts, circuit, tool } = get();
@@ -570,7 +572,8 @@ export const useStore = create<Store>()((set, get) => ({
       }
       kept = reattachWires(d as Circuit, before, new Set(), null);
     });
-    if (!kept) get().showToast(LOST_CONNECTION);
+    const note = kept ? joinMessage(circuit, get().circuit, selParts) : LOST_CONNECTION;
+    if (note) get().showToast(note);
   },
   copy() {
     const { selParts, selWires, circuit } = get();
@@ -594,9 +597,10 @@ export const useStore = create<Store>()((set, get) => ({
     get().deleteSelection();
   },
   paste() {
-    const { clipboard } = get();
+    const { clipboard, circuit } = get();
     if (!clipboard) return;
-    const off = 40;
+    const off = pasteOffset(circuit, clipboard);
+    const by = (q: Pt): Pt => ({ x: q.x + off.x, y: q.y + off.y });
     const partIds: string[] = [];
     const wireIds: string[] = [];
     const newId = new Map<string, string>();
@@ -605,13 +609,13 @@ export const useStore = create<Store>()((set, get) => ({
         const id = uid("p");
         partIds.push(id);
         newId.set(p.id, id);
-        d.parts.push({ ...structuredClone(p), id, x: p.x + off, y: p.y + off, name: nextName(d as Circuit, p.type) });
+        d.parts.push({ ...structuredClone(p), id, ...by(p), name: nextName(d as Circuit, p.type) });
       }
       for (const w of clipboard.wires) {
         const id = uid("w");
         wireIds.push(id);
         newId.set(w.id, id);
-        d.wires.push({ id, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) });
+        d.wires.push({ id, points: w.points.map(by) });
       }
       // the copies keep their groups (with the new ids); tidyGroups drops any member that wasn't pasted
       const pasted = (clipboard.groups ?? []).map((g) => ({
@@ -628,10 +632,11 @@ export const useStore = create<Store>()((set, get) => ({
       selWires: wireIds,
       clipboard: {
         ...clipboard,
-        parts: clipboard.parts.map((p) => ({ ...p, x: p.x + off, y: p.y + off })),
-        wires: clipboard.wires.map((w) => ({ ...w, points: w.points.map((q) => ({ x: q.x + off, y: q.y + off })) })),
+        parts: clipboard.parts.map((p) => ({ ...p, ...by(p) })),
+        wires: clipboard.wires.map((w) => ({ ...w, points: w.points.map(by) })),
       },
     });
+    if (off.beside && !get().viewing) get().showToast("There was no free room nearby, so the copy is to the right of the circuit.");
   },
   duplicate() {
     const saved = get().clipboard;

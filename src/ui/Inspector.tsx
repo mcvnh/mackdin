@@ -691,7 +691,7 @@ function PartInspector({ partId }: { partId: string }) {
       )}
       {ps && (ps.pAvg !== undefined || ps.iRms !== undefined) && stats && (
         <dl className="kv live-vals tran-vals" aria-label="Over the transient run">
-          <dt className="kv-head" title="Plot cursors A and B set the window; without them, the second half of the run">
+          <dt className="kv-head" title="Plot cursors A and B set the window; without them, the whole periods in the second half of the run, or its last whole period">
             Transient, {windowText(stats)}
           </dt>
           <dd />

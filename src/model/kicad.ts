@@ -314,6 +314,9 @@ export const W_PINOUT = "Check the pinout against your part's datasheet (it diff
 export const W_GENERIC = "Generic simulation model: choose a real part and check its pinout";
 export const W_PICK = "No standard footprint: placed as a pin header, swap in the real footprint in KiCad";
 export const W_INDUCTOR = "Inductor sized by its current alone: pick a real one for its inductance, saturation current and footprint";
+/** Above about this inductance (H), no choke in the standard footprints reaches it, whatever its current. */
+const L_STANDARD = 10e-3;
+export const W_INDUCTOR_BIG = "No standard footprint fits an inductor over about 10 mH: the one placed is only a stand-in, so pick a real part and its footprint";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
@@ -344,7 +347,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       const rated = parseSpice(p.irated ?? "") || 0;
       const i = Math.max(rated, st?.iRms ?? 0);
       const l = inductorFor(i);
-      return { fp: l.tht, smdFp: l.smd, sym: "Device:L", value: `${p.L}${rated ? ` ${eng(rated, "A")}` : ""}`, warn: l.small ? undefined : W_INDUCTOR };
+      // "0.5" alone on a coil says nothing: its value is written with the unit
+      return { fp: l.tht, smdFp: l.smd, sym: "Device:L", value: `${bomValueOf(inst) ?? p.L}${rated ? ` ${eng(rated, "A")}` : ""}`, warn: (parseSpice(p.L ?? "") || 0) > L_STANDARD ? W_INDUCTOR_BIG : l.small ? undefined : W_INDUCTOR };
     }
     case "potentiometer":
       // A, B are the track ends, W the wiper: pad 2 is the wiper
@@ -582,7 +586,8 @@ const subst = (v: string, params: Record<string, string>) => v.replace(/\{\s*([A
 
 /**
  * A passive's value with its unit, for the BOM: "10 kΩ", "2.2 mF" reads as "2200 µF" to a buyer, so
- * capacitors stay in µF/nF/pF. The KiCad netlist keeps the short form ("10k"), as KiCad does.
+ * capacitors stay in µF/nF/pF. The KiCad netlist keeps the short form ("10k"), as KiCad does, except
+ * for inductors.
  */
 export function bomValueOf(inst: PartInstance): string | undefined {
   const p = inst.params;
