@@ -12,9 +12,16 @@ const SUFFIX: [RegExp, number][] = [
   [/^f/i, 1e-15],
 ];
 
+/** Schematic notation, where the prefix (or R, V) stands for the decimal point: 4k7, 2R2, 3V3, 4n7. */
+const INFIX = /^([+-]?\d+)(meg|[tgkmunpfµμrv])(\d+)/i;
+
+/** "4k7" -> "4.7k", "2R2" -> "2.2"; anything else comes back as it was. */
+const expandInfix = (s: string) => s.replace(INFIX, (_, a, p, b) => `${a}.${b}${/^[rv]$/i.test(p) ? "" : p}`);
+
 /**
- * Parse a SPICE-style number like "4.7k", "1Meg", "10uF", "2.2e-3", or a simple ratio of two of
- * them ("12/230" for a turns ratio). Returns NaN if invalid.
+ * Parse a SPICE-style number like "4.7k", "4k7", "1Meg", "10uF", "2.2e-3", or a simple ratio of two
+ * of them ("12/230" for a turns ratio). Returns NaN unless all of it is understood: reading only the
+ * start of "4,7k" would quietly give 4.
  */
 export function parseSpice(input: string): number {
   const ratio = /^([^/]+)\/([^/]+)$/.exec(input.trim());
@@ -23,11 +30,13 @@ export function parseSpice(input: string): number {
     const b = parseSpice(ratio[2]);
     return b ? a / b : NaN;
   }
-  const s = input.trim().replace(/Ω|ohms?$/i, "");
+  const s = expandInfix(input.trim().replace(/\s*(Ω|ohms?)$/i, ""));
   const m = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(.*)$/i.exec(s);
   if (!m) return NaN;
   let v = parseFloat(m[1]);
-  const rest = m[2];
+  // what follows is a prefix and a unit: letters only ("k", " uF", "Vrms", "%")
+  const rest = m[2].trim();
+  if (!/^[a-zµμΩ°%]*$/i.test(rest)) return NaN;
   for (const [re, mul] of SUFFIX) {
     if (re.test(rest)) {
       v *= mul;
@@ -39,7 +48,10 @@ export function parseSpice(input: string): number {
 
 /** Make a user-typed value safe to paste into a SPICE line. */
 export function spiceValue(input: string, unit?: string): string {
-  let s = (input ?? "").trim().replace(/[µμ]/g, "u").replace(/Ω/g, "").replace(/\s+/g, "");
+  const raw = (input ?? "").trim().replace(/[µμ]/g, "u");
+  // not a number as typed ("10k 5"): closing the gap could turn it into one, so leave it for SPICE to refuse
+  if (/^[+-]?(\d|\.\d)/.test(raw) && Number.isNaN(parseSpice(raw))) return `{${raw}}`;
+  let s = expandInfix(raw.replace(/Ω/g, "").replace(/\s+/g, ""));
   if (!s) return "0";
   if (unit && unit !== "%") {
     // strip a trailing unit symbol ("10uF" -> "10u"; "5V" -> "5"), but keep "1f" (femto)
