@@ -40,14 +40,32 @@ export const PNP: DeviceModel[] = [
 export const NMOS: DeviceModel[] = [
   { value: "MNMOS", label: "Generic NMOS (level 1)", text: ".model MNMOS NMOS(Level=1 Vto=1 Kp=20m Lambda=0.01)" },
   { value: "M2N7000", label: "2N7000 (level-1 approx.)", text: ".model M2N7000 NMOS(Level=1 Vto=2.1 Kp=0.1 Lambda=0.01 Rd=1 Rs=0.5 Cgso=20p Cgdo=5p)" },
+  { value: "IRLZ44N", label: "IRLZ44N logic-level, 55 V (approx.)", text: ".model IRLZ44N VDMOS(Vto=1.5 Kp=56 Rd=14m Rs=6m Rg=2 Cgdmax=1.2n Cgdmin=150p Cgs=1.55n Cjo=1.45n M=0.5 Vj=0.75 Is=10p Rb=5m Bv=55 Tt=80n)" },
+  { value: "IRF540N", label: "IRF540N, 100 V (approx.)", text: ".model IRF540N VDMOS(Vto=3 Kp=25 Rd=20m Rs=7m Rg=2 Cgdmax=1n Cgdmin=100p Cgs=1.12n Cjo=1.15n M=0.5 Vj=0.75 Is=10p Rb=5m Bv=100 Tt=110n)" },
+  { value: "AO3400A", label: "AO3400A logic-level, 30 V SOT-23 (approx.)", text: ".model AO3400A VDMOS(Vto=1.05 Kp=96 Rd=13.8m Rs=3m Rg=3 Cgdmax=300p Cgdmin=50p Cgs=580p Cjo=115p M=0.5 Vj=0.75 Is=10p Rb=20m Bv=30 Tt=8n)" },
   { value: "N90", label: "90 nm NMOS (BSIM4)", text: "", include: "modelcard.CMOS90" },
 ];
 
 export const PMOS: DeviceModel[] = [
   { value: "MPMOS", label: "Generic PMOS (level 1)", text: ".model MPMOS PMOS(Level=1 Vto=-1 Kp=20m Lambda=0.01)" },
   { value: "MBS250", label: "BS250 (level-1 approx.)", text: ".model MBS250 PMOS(Level=1 Vto=-2.5 Kp=0.05 Lambda=0.01 Rd=2 Rs=1)" },
+  { value: "IRF9540N", label: "IRF9540N, −100 V (approx.)", text: ".model IRF9540N VDMOS(pchan Vto=-3 Kp=4 Rd=65m Rs=16m Rg=2 Cgdmax=1.5n Cgdmin=240p Cgs=1.06n Cjo=940p M=0.5 Vj=0.75 Is=10p Rb=10m Bv=100 Tt=150n)" },
+  { value: "AO3401A", label: "AO3401A logic-level, −30 V SOT-23 (approx.)", text: ".model AO3401A VDMOS(pchan Vto=-0.9 Kp=27 Rd=31m Rs=6m Rg=8 Cgdmax=300p Cgdmin=55p Cgs=590p Cjo=115p M=0.5 Vj=0.75 Is=10p Rb=30m Bv=30 Tt=11n)" },
   { value: "P90", label: "90 nm PMOS (BSIM4)", text: "", include: "modelcard.CMOS90" },
 ];
+
+/**
+ * The power MOSFETs above: models fitted to the datasheets' threshold, on-resistance and
+ * capacitances (typical where given), with their limits and package. idCont: continuous drain
+ * current with the case or board kept cool.
+ */
+export const POWER_MOS: Record<string, { vds: number; vgs: number; idCont: number; pkg: "TO-220" | "SOT-23" }> = {
+  IRLZ44N: { vds: 55, vgs: 16, idCont: 47, pkg: "TO-220" },
+  IRF540N: { vds: 100, vgs: 20, idCont: 33, pkg: "TO-220" },
+  AO3400A: { vds: 30, vgs: 12, idCont: 5.7, pkg: "SOT-23" },
+  IRF9540N: { vds: 100, vgs: 20, idCont: 23, pkg: "TO-220" },
+  AO3401A: { vds: 30, vgs: 12, idCont: 4, pkg: "SOT-23" },
+};
 
 /* JFETs: level-1 (Shichman-Hodges) approximations of the vendor models. As in SPICE, Vto is the
  * pinch-off voltage and is negative for both channel types (depletion mode). */

@@ -101,7 +101,8 @@ export interface ComponentDef {
 }
 
 export interface SymbolStyle {
-  shape?: "box" | "triangle";
+  /** nmos, pmos: a MOSFET's symbol, for three pins named D, G and S (a box otherwise) */
+  shape?: "box" | "triangle" | "nmos" | "pmos";
   /** extra width and height, in 20 px grid steps */
   w?: number;
   h?: number;

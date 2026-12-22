@@ -2,8 +2,8 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
 import { emptyCircuit, uid, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
-import { parseSpice, pinName, renameSpice } from "../parts/spiceImport";
-import { validateComponent } from "../parts/user";
+import { mosfetShape, parseSpice, pinName, renameSpice, wrapModels } from "../parts/spiceImport";
+import { mosfetPins, validateComponent } from "../parts/user";
 import { saveComponent } from "../io/components";
 import { Modal } from "./Modals";
 import { Preview, SymbolEditor, cleanStyle, toPorts, type PinRow } from "./SymbolEditor";
@@ -25,7 +25,9 @@ function pinsFor(nodes: string[]): PinRow[] {
 
 export function ImportSpiceModal({ edit }: { edit?: ComponentDef }) {
   const { set, showToast } = useStore();
-  const [text, setText] = useState(edit?.spice ?? "");
+  const [typed, setText] = useState(edit?.spice ?? "");
+  // a bare .model line becomes a subcircuit around that one device
+  const text = useMemo(() => wrapModels(typed), [typed]);
   const parsed = useMemo(() => parseSpice(text), [text]);
   const [pick, setPick] = useState(0);
   const sub = parsed.subckts[Math.min(pick, parsed.subckts.length - 1)];
@@ -43,7 +45,10 @@ export function ImportSpiceModal({ edit }: { edit?: ComponentDef }) {
     setForSub(sub.name);
     setPins(pinsFor(sub.nodes));
     setParams(Object.fromEntries(sub.params.map((p) => [p.key, p.default])));
-    if (!edit) setName(sub.name);
+    if (!edit) {
+      setName(sub.name);
+      setStyle({ shape: mosfetPins(sub.nodes) ? mosfetShape(text, sub.name) : undefined });
+    }
   }
 
   const draft = useMemo<ComponentDef | null>(() => {
@@ -77,7 +82,7 @@ export function ImportSpiceModal({ edit }: { edit?: ComponentDef }) {
   };
 
   const save = () => {
-    if (!draft) return setErrors(parsed.errors.length ? parsed.errors : ["Paste a .subckt model first."]);
+    if (!draft) return setErrors(parsed.errors.length ? parsed.errors : ["Paste a model first."]);
     const errs = [...parsed.errors, ...validateComponent(draft)];
     setErrors([...new Set(errs)]);
     if (errs.length) return;
@@ -96,9 +101,9 @@ export function ImportSpiceModal({ edit }: { edit?: ComponentDef }) {
         <div className="comp-form">
           <label className="lbl">
             <span>
-              Model <span className="muted">(a .subckt, as in a manufacturer's .lib file: paste it or load the file)</span>
+              Model <span className="muted">(a .subckt, or a transistor's or diode's .model line, as in a manufacturer's .lib file: paste it or load the file)</span>
             </span>
-            <textarea className="input mono spice-text" rows={8} spellCheck={false} value={text} placeholder={".subckt MYAMP inp inn out\n...\n.ends MYAMP"} onChange={(e) => setText(e.target.value)} />
+            <textarea className="input mono spice-text" rows={8} spellCheck={false} value={typed} placeholder={".subckt MYAMP inp inn out\n...\n.ends MYAMP"} onChange={(e) => setText(e.target.value)} />
           </label>
           <div className="btn-row">
             <button type="button" className="btn small" onClick={loadFile}>

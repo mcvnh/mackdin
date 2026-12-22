@@ -1,5 +1,5 @@
 import type { EmitCtx, PartDef, ParamDef, Symbol } from "./types";
-import { DIODES, LED_COLORS, NJF, NMOS, NPN, PJF, PMOS, PNP, SCHOTTKY, opts, type DeviceModel } from "./models";
+import { DIODES, LED_COLORS, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS, SCHOTTKY, opts, type DeviceModel } from "./models";
 import { parseSpice, spiceValue as sv, eng } from "../model/units";
 
 const H2 = [
@@ -26,11 +26,29 @@ export const softMin = (a: string, b: string, eps: number) => `(0.5*((${a})+(${b
 const softClamp0 = (u: string, hi: number, eps: number) => `(${hi}-${softRamp(`${hi}-${softRamp(u, eps)}`, eps)})`;
 
 /**
- * A linear regulator's pass element: current from IN to OUT that holds OUT at vset above REF while
- * IN is more than drop above OUT, up to ilim. Smooth, so a rectifier feeding it converges.
+ * A linear regulator's pass element: holds OUT at vset above REF while IN is more than drop above
+ * OUT, up to ilim. An error amplifier (gm amperes of output per volt of error, one pole at 16 kHz
+ * with a zero that keeps it stable into any output capacitor) charges node x, one volt per ampere;
+ * junction diodes clamp it at the current limit and stop it going negative, and the current through
+ * the last one is copied to the output. The solver steps diodes carefully, so unlike a hard corner in
+ * a formula this converges from no load to a short.
  */
-const regPass = (vin: string, vout: string, ref: string, vset: number, drop: number, ilim: number) =>
-  `I=${softClamp0(`50*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`, ilim, 1e-3)}`;
+const regPass = (b: string, vin: string, vout: string, ref: string, vset: string, drop: string, ilim: string, gm: number): string[] => [
+  `${b}_e 0 ${b}_x I=${gm}*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`,
+  `R${b}_x ${b}_x 0 1`,
+  `C${b}_x ${b}_x ${b}_z 62.5u`,
+  `R${b}_z ${b}_z 0 8m`,
+  `D${b}_h ${b}_x ${b}_h OC_REG`,
+  `V${b}_h ${b}_h 0 ${ilim}`,
+  `D${b}_l 0 ${b}_x OC_REG`,
+  `D${b}_p ${b}_x ${b}_y OC_REG`,
+  `R${b}_y ${b}_y ${b}_s 1`,
+  `V${b}_s ${b}_s 0 0`,
+  `F${b}_p ${vin} ${vout} V${b}_s 1`,
+];
+const REG_DIODE = ".model OC_REG D(Is=1n N=0.05 Rs=1m)";
+/** gm for a 0.1 % output change over 1.5 A (LM317, 78xx datasheets: 0.1 % typical, 0.5 % at most). */
+const regGm = (vset: number) => 1250 / vset;
 /** a regulator's own supply current: iq once IN is a few volts above GND, smooth */
 const regQ = (vin: string, g: string, iq: number, vfull: number) => `I=${iq}*${softClamp0(`(V(${vin})-V(${g}))/${vfull}`, 1, 0.01)}`;
 
@@ -108,7 +126,7 @@ const inductor: PartDef = {
   pins: H2,
   box: { x: -30, y: -6, w: 60, h: 12 },
   symbol: { paths: ["M-30 0H-20 A5 5 0 0 1 -10 0 A5 5 0 0 1 0 0 A5 5 0 0 1 10 0 A5 5 0 0 1 20 0 H30"] },
-  params: [p("L", "Inductance", "1m", "H"), p("rser", "Series resistance", "", "Ω")],
+  params: [p("L", "Inductance", "1m", "H"), p("rser", "Series resistance", "", "Ω"), p("irated", "Current rating", "", "A", { help: "RMS current it is rated for. Leave empty to skip the check." })],
   summary: (v) => withUnit(v.L, "H"),
   spice: (i, n, c) => {
     const r = i.params.rser?.trim();
@@ -1472,12 +1490,13 @@ const ipulse: PartDef = {
     p("fall", "Fall time", "1u", "s"),
     p("width", "Pulse width", "0.5m", "s"),
     p("period", "Period", "1m", "s"),
+    p("ac", "AC magnitude", "", "A"),
   ],
   summary: (v) => `${withUnit(v.i1, "A")}→${withUnit(v.i2, "A")}`,
   spice: (i, n, c) => {
     const q = i.params;
     return [
-      `${c.name("I")} ${n[1]} ${n[0]} DC ${sv(q.i1, "A")} PULSE(${sv(q.i1, "A")} ${sv(q.i2, "A")} ${sv(q.delay, "s")} ${sv(q.rise, "s")} ${sv(q.fall, "s")} ${sv(q.width, "s")} ${sv(q.period, "s")})`,
+      `${c.name("I")} ${n[1]} ${n[0]} DC ${sv(q.i1, "A")}${acPart(q.ac)} PULSE(${sv(q.i1, "A")} ${sv(q.i2, "A")} ${sv(q.delay, "s")} ${sv(q.rise, "s")} ${sv(q.fall, "s")} ${sv(q.width, "s")} ${sv(q.period, "s")})`,
     ];
   },
 };
@@ -1492,11 +1511,11 @@ const ipwl: PartDef = {
   pins: idc.pins,
   box: SRC_BOX,
   symbol: { paths: [SRC_LEADS, ARROW_UP, "M4 6L6 1L9 4L12 -1"], circles: [{ cx: 0, cy: 0, r: 14 }] },
-  params: [p("points", "Time / value pairs", "0 0 1m 10m 2m 10m 3m 0")],
+  params: [p("points", "Time / value pairs", "0 0 1m 10m 2m 10m 3m 0"), p("ac", "AC magnitude", "", "A")],
   summary: () => "PWL",
   spice: (i, n, c) => {
     const pts = (i.params.points || "0 0").trim().split(/[\s,]+/).map((x) => sv(x)).join(" ");
-    return [`${c.name("I")} ${n[1]} ${n[0]} PWL(${pts})`];
+    return [`${c.name("I")} ${n[1]} ${n[0]}${acPart(i.params.ac)} PWL(${pts})`];
   },
 };
 
@@ -1759,7 +1778,7 @@ const zener: PartDef = {
   pins: DIODE_PINS,
   box: DIODE_BOX,
   symbol: { paths: [DIODE_BODY, "M4 -12 L8 -9 V9 L12 12"], fills: [DIODE_TRI] },
-  params: [p("bv", "Zener voltage", "5.1", "V"), p("rs", "Series resistance", "2", "Ω")],
+  params: [p("bv", "Zener voltage", "5.1", "V"), p("rs", "Series resistance", "2", "Ω"), p("prated", "Power rating", "500m", "W")],
   summary: (v) => withUnit(v.bv, "V"),
   spice: (i, n, c) => {
     const bv = sv(i.params.bv, "V");
@@ -1819,7 +1838,7 @@ const led: PartDef = {
 };
 
 const BJT_PATHS = "M-20 0H-6 M-6 -12V12 M-6 -5L10 -15V-30 M-6 5L10 15V30";
-const TRANSISTOR_BOX = { x: -20, y: -30, w: 30, h: 60 };
+export const TRANSISTOR_BOX = { x: -20, y: -30, w: 30, h: 60 };
 
 const npn: PartDef = {
   type: "npn",
@@ -1865,6 +1884,8 @@ const MOS_PATHS = "M-20 0H-8 M-8 -12V12 M-3 -14V-8 M-3 -3V3 M-3 8V14";
 
 const mosSpice = (models: DeviceModel[]): PartDef["spice"] => (i, n, c) => {
   const m = useModel(models, i.params.model, c);
+  // a power MOSFET: three terminals, and its size is part of the model
+  if (POWER_MOS[m]) return [`${c.name("M")} ${n[0]} ${n[1]} ${n[2]} ${m}`];
   const bsim = m === "N90" || m === "P90";
   const w = i.params.W?.trim() || (bsim ? "1u" : "");
   const l = i.params.L?.trim() || (bsim ? "0.1u" : "");
@@ -1872,12 +1893,12 @@ const mosSpice = (models: DeviceModel[]): PartDef["spice"] => (i, n, c) => {
   return [`${c.name("M")} ${n[0]} ${n[1]} ${n[2]} ${n[2]} ${m}${geo}`];
 };
 
-const nmos: PartDef = {
+export const nmos: PartDef = {
   type: "nmos",
   title: "N-channel MOSFET",
   category: "Semiconductors",
   prefix: "M",
-  keywords: ["mosfet", "fet", "2n7000", "transistor", "cmos"],
+  keywords: ["mosfet", "fet", "2n7000", "irlz44n", "irf540n", "ao3400a", "logic level", "power mosfet", "transistor", "cmos"],
   description: "Enhancement-mode N-channel MOSFET with the body tied to the source. Drain on top, source at the bottom.",
   pins: [
     { name: "D", x: 10, y: -30 },
@@ -1892,12 +1913,12 @@ const nmos: PartDef = {
   current: (s) => ({ save: `@${s.toLowerCase()}[id]`, vector: `i(@${s.toLowerCase()}[id])` }),
 };
 
-const pmos: PartDef = {
+export const pmos: PartDef = {
   type: "pmos",
   title: "P-channel MOSFET",
   category: "Semiconductors",
   prefix: "M",
-  keywords: ["mosfet", "fet", "bs250", "transistor", "cmos"],
+  keywords: ["mosfet", "fet", "bs250", "irf9540n", "ao3401a", "logic level", "power mosfet", "transistor", "cmos"],
   description: "Enhancement-mode P-channel MOSFET with the body tied to the source. Source on top, drain at the bottom.",
   pins: [
     { name: "D", x: 10, y: 30 },
@@ -2522,8 +2543,9 @@ const reg78: PartDef = {
     const ilim = parseSpice(i.params.ilim) || 1.5;
     const b = c.name("B");
     const [vin, vout, g] = n;
+    c.model(REG_DIODE);
     return [
-      `${b}_p ${vin} ${vout} ${regPass(vin, vout, g, vset, 2, ilim)}`,
+      ...regPass(b, vin, vout, g, `${vset}`, "2", `${ilim}`, regGm(vset)),
       `${b}_q ${vin} ${g} ${regQ(vin, g, 0.005, 3)}`,
       `R${b}_l ${vout} ${g} 1Meg`,
     ];
@@ -2561,8 +2583,9 @@ const ldo: PartDef = {
     const drop = Number.isFinite(vdo) && vdo >= 0 ? vdo : 1.1;
     const b = c.name("B");
     const [vin, vout, g] = n;
+    c.model(REG_DIODE);
     return [
-      `${b}_p ${vin} ${vout} ${regPass(vin, vout, g, vset, drop, ilim)}`,
+      ...regPass(b, vin, vout, g, `${vset}`, `${drop}`, `${ilim}`, regGm(vset)),
       `${b}_q ${vin} ${g} ${regQ(vin, g, 0.005, 2)}`,
       `R${b}_l ${vout} ${g} 1Meg`,
     ];
@@ -2609,7 +2632,7 @@ const lm317: PartDef = {
   prefix: "B",
   keywords: ["lm317", "adjustable regulator", "linear regulator", "power supply"],
   description:
-    "Adjustable linear regulator: it keeps OUT 1.25 V above ADJ, so with R1 from OUT to ADJ and R2 from ADJ to ground, Vout = 1.25 V × (1 + R2/R1) + 50 µA × R2. It needs IN at least 1.5 V above OUT, and limits the output current.",
+    "Adjustable linear regulator: it keeps OUT 1.25 V above ADJ, so with R1 from OUT to ADJ and R2 from ADJ to ground, Vout = 1.25 V × (1 + R2/R1) + 50 µA × R2. It needs IN at least 1.5 V above OUT, and limits the output current. The model has the typical load regulation (0.1 % over 1.5 A) and a finite response to load steps; it leaves out thermal shutdown, the lower current limit above 15 V from IN to OUT, and the 3.5 to 10 mA minimum load the real part needs.",
   pins: [
     { name: "IN", x: -40, y: 0 },
     { name: "OUT", x: 40, y: 0 },
@@ -2617,13 +2640,17 @@ const lm317: PartDef = {
   ],
   box: { x: -40, y: -20, w: 80, h: 50 },
   symbol: regBox("LM317", "ADJ"),
-  params: [p("ilim", "Current limit", "1.5", "A")],
+  params: [
+    p("vref", "Reference voltage", "1.25", "V", { help: "OUT − ADJ: 1.20 to 1.30 V over the LM317's full range. Sweep it (1.25 ±4%) to see the output's spread." }),
+    p("ilim", "Current limit", "1.5", "A"),
+  ],
   spice: (i, n, c) => {
     const ilim = parseSpice(i.params.ilim) || 1.5;
     const b = c.name("B");
     const [vin, vout, adj] = n;
+    c.model(REG_DIODE);
     return [
-      `${b}_p ${vin} ${vout} ${regPass(vin, vout, adj, 1.25, 1.5, ilim)}`,
+      ...regPass(b, vin, vout, adj, sv(i.params.vref?.trim() || "1.25", "V"), "1.5", `${ilim}`, regGm(1.25)),
       `I${b}_a ${vin} ${adj} 50u`,
       `R${b}_l ${vout} ${adj} 1Meg`,
     ];

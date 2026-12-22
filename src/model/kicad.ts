@@ -1,4 +1,5 @@
 import { getDef, transformerModel } from "../parts/library";
+import { POWER_MOS } from "../parts/models";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
 import type { Circuit, PartInstance } from "./types";
@@ -42,10 +43,12 @@ export interface BomRow {
 
 /**
  * What the simulation found a part has to take, for picking a big enough package: its average
- * power and its highest voltage (from the transient run once settled, or the operating point).
+ * power, RMS current and highest voltage (from the transient run once settled, or the operating point).
  */
 export interface PartStress {
   pAvg?: number;
+  /** RMS current: what an inductor's wire has to carry */
+  iRms?: number;
   vMax?: number;
 }
 
@@ -84,6 +87,22 @@ export function electrolyticFp(c: number, v: number): string {
   return `Capacitor_THT:CP_Radial_${sizes.find(([m]) => cv <= m)![1]}`;
 }
 
+/**
+ * An inductor by the current its wire carries: a resistor-sized axial choke up to about 0.3 A, a
+ * radial drum up to 1 A, a bigger one up to 3 A, then a toroid. A first pick to size the board by:
+ * the inductance and the maker decide the rest.
+ */
+export function inductorFor(i: number | undefined): { tht: string; smd: string; small: boolean } {
+  const sizes: [number, string, string][] = [
+    [0.3, "Inductor_THT:L_Axial_L5.3mm_D2.2mm_P10.16mm_Horizontal_Vishay_IM-1", "Inductor_SMD:L_1206_3216Metric"],
+    [1, "Inductor_THT:L_Radial_D10.0mm_P5.00mm_Fastron_07P", "Inductor_SMD:L_Bourns-SRN6028"],
+    [3, "Inductor_THT:L_Radial_D12.0mm_P5.00mm_Fastron_11P", "Inductor_SMD:L_12x12mm_H8mm"],
+    [Infinity, "Inductor_THT:L_Toroid_Horizontal_D21.8mm_P19.10mm_Bourns_2100", "Inductor_SMD:L_Bourns_SRP1770TA_16.9x16.9mm"],
+  ];
+  const [max, tht, smd] = sizes.find(([m]) => (i ?? 0) <= m)!;
+  return { tht, smd, small: max === 0.3 };
+}
+
 /** A ceramic's voltage rating to buy: the next standard one above 1.5× what it sees, at least 50 V. */
 export function ceramicVoltage(vMax: number | undefined): number {
   const need = 1.5 * Math.abs(vMax ?? 0);
@@ -111,7 +130,12 @@ export const PCB_MPN = "mpn";
 export type Mount = "tht" | "smd";
 
 const SOT23 = "Package_TO_SOT_SMD:SOT-23";
+const SOT23_5 = "Package_TO_SOT_SMD:SOT-23-5";
 const SOIC8 = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm";
+const SOIC14 = "Package_SO:SOIC-14_3.9x8.7mm_P1.27mm";
+const MSOP8 = "Package_SO:MSOP-8_3x3mm_P0.65mm";
+const DIP8 = "Package_DIP:DIP-8_W7.62mm";
+const DIP14 = "Package_DIP:DIP-14_W7.62mm";
 
 /**
  * The surface-mount version of a through-hole footprint, with the pad order it needs: SOT-23 is
@@ -131,7 +155,7 @@ function smdOf(type: string, spec: Spec): Spec | null {
     case "electrolytic":
       return { ...spec, fp: "Capacitor_SMD:CP_Elec_5x5.4" };
     case "inductor":
-      return { ...spec, fp: "Inductor_SMD:L_1206_3216Metric" };
+      return { ...spec, fp: spec.smdFp ?? "Inductor_SMD:L_1206_3216Metric" };
     case "led":
       return { ...spec, fp: "LED_SMD:LED_0805_2012Metric" };
     case "photodiode":
@@ -142,8 +166,8 @@ function smdOf(type: string, spec: Spec): Spec | null {
       return { ...spec, fp: SOT23, pads: ["3", "1", "2"] };
     case "nmos":
     case "pmos":
-      // pins D, G, S -> SOT-23 pads 3, 1, 2
-      return { ...spec, fp: SOT23, pads: ["3", "1", "2"] };
+      // pins D, G, S -> SOT-23 pads 3, 1, 2; a TO-220 power MOSFET has no SOT-23 version
+      return fp === TO220 ? null : { ...spec, fp: SOT23, pads: ["3", "1", "2"] };
   }
   if (fp === DO35) return { ...spec, fp: "Diode_SMD:D_SOD-123" };
   if (fp === DO41) return { ...spec, fp: "Diode_SMD:D_SMA" };
@@ -160,13 +184,71 @@ export const FOOTPRINT_PRESETS: Record<string, string[]> = {
   diode: ["Diode_SMD:D_SOD-123", "Diode_SMD:D_SOD-323", "Diode_SMD:D_SMA", "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal", "Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal"],
   npn: [SOT23, "Package_TO_SOT_THT:TO-92_Inline", "Package_TO_SOT_THT:TO-220-3_Vertical"],
   nmos: [SOT23, "Package_TO_SOT_THT:TO-92_Inline", "Package_TO_SOT_THT:TO-220-3_Vertical"],
-  opamp_ic: [SOIC8, "Package_SO:MSOP-8_3x3mm_P0.65mm", "Package_DIP:DIP-8_W7.62mm"],
+  opamp_ic: [SOIC8, MSOP8, DIP8],
 };
 FOOTPRINT_PRESETS.pnp = FOOTPRINT_PRESETS.npn;
 FOOTPRINT_PRESETS.pmos = FOOTPRINT_PRESETS.nmos;
 FOOTPRINT_PRESETS.schottky = FOOTPRINT_PRESETS.zener = FOOTPRINT_PRESETS.diode;
 FOOTPRINT_PRESETS.ne555 = FOOTPRINT_PRESETS.comparator = FOOTPRINT_PRESETS.opamp_ic;
 
+/** The footprints to offer for a part: an op-amp only gets packages its model is made in. */
+export function presetsFor(inst: PartInstance): string[] {
+  // a power MOSFET is only made in its own package
+  const mos = POWER_MOS[inst.params.model ?? ""];
+  if (mos && (inst.type === "nmos" || inst.type === "pmos")) return [mos.pkg === "SOT-23" ? SOT23 : TO220];
+  if (inst.type !== "opamp_ic") return FOOTPRINT_PRESETS[inst.type] ?? [];
+  const own = opampPackages(inst.params.model).map((k) => k.fp);
+  return own.includes(DIP8) ? FOOTPRINT_PRESETS.opamp_ic : own;
+}
+
+/** One way an op-amp model is packaged: its amplifiers' −, +, out pads, then the supply pads. */
+interface OpampPackage {
+  fp: string;
+  smd: boolean;
+  units: [string, string, string][];
+  vp: string;
+  vn: string;
+}
+
+const SINGLE8 = { units: [["2", "3", "6"]], vp: "7", vn: "4" } satisfies Partial<OpampPackage>;
+const DUAL8 = { units: [["2", "3", "1"], ["6", "5", "7"]], vp: "8", vn: "4" } satisfies Partial<OpampPackage>;
+const QUAD14 = { units: [["2", "3", "1"], ["6", "5", "7"], ["9", "10", "8"], ["13", "12", "14"]], vp: "4", vn: "11" } satisfies Partial<OpampPackage>;
+const SINGLE5 = { units: [["4", "3", "1"]], vp: "5", vn: "2" } satisfies Partial<OpampPackage>;
+
+/**
+ * The packages each op-amp model is made in, from the makers' datasheets, preferred one first for
+ * each mounting style. Models not listed are 8-pin duals (LM358, TL072, MCP6002, NE5532, OPA2134).
+ */
+const OPAMP_PACKAGES: Record<string, OpampPackage[]> = {
+  LM741: [{ fp: DIP8, smd: false, ...SINGLE8 }, { fp: SOIC8, smd: true, ...SINGLE8 }],
+  LM324: [{ fp: DIP14, smd: false, ...QUAD14 }, { fp: SOIC14, smd: true, ...QUAD14 }],
+  LMV358: [{ fp: SOIC8, smd: true, ...DUAL8 }, { fp: MSOP8, smd: true, ...DUAL8 }],
+  OPA333: [{ fp: SOIC8, smd: true, ...SINGLE8 }, { fp: SOT23_5, smd: true, ...SINGLE5 }],
+  OPA356: [{ fp: SOIC8, smd: true, ...SINGLE8 }, { fp: SOT23_5, smd: true, ...SINGLE5 }],
+  AD8605: [{ fp: SOT23_5, smd: true, ...SINGLE5 }],
+};
+const DUAL_PACKAGES: OpampPackage[] = [{ fp: DIP8, smd: false, ...DUAL8 }, { fp: SOIC8, smd: true, ...DUAL8 }];
+const opampPackages = (model: string | undefined) => OPAMP_PACKAGES[model ?? ""] ?? DUAL_PACKAGES;
+
+/** KiCad has no AD8605 symbol; the AD8603 is its low-power sibling with the same pins. */
+const OPAMP_SYMBOLS: Record<string, string> = { LM741: "LM741", LM324: "LM324", LMV358: "LMV358", OPA333: "OPA333xxD", OPA356: "OPA356xxD", AD8605: "AD8603" };
+
+function opampSpec(model: string, own: string | undefined, mount: Mount): Spec {
+  const packs = opampPackages(model);
+  const pack = packs.find((k) => k.fp === own) ?? packs.find((k) => k.smd === (mount === "smd")) ?? packs[0];
+  const known = !own || pack.fp === own;
+  return {
+    fp: own || pack.fp,
+    sym: `Amplifier_Operational:${OPAMP_SYMBOLS[model] ?? "LM358"}`,
+    // MackDin pins: −, +, out, V+, V−
+    pads: [...pack.units[0], pack.vp, pack.vn],
+    units: known ? pack.units : undefined,
+    value: model,
+    warn: !known ? W_CUSTOM_FP : !own && mount === "tht" && pack.smd ? W_SMD_ONLY : undefined,
+  };
+}
+
+export const W_SMD_ONLY = "Only made in surface-mount packages: placed as one on this through-hole board";
 export const W_CUSTOM_FP = "Footprint chosen by hand: check its pad numbers match the pins";
 
 /**
@@ -181,8 +263,11 @@ export function footprintOf(inst: PartInstance, mount: Mount = "tht", st?: PartS
 }
 
 function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
-  const smd = smdOf(inst.type, rule);
+  let smd = smdOf(inst.type, rule);
+  // a part only made as SMD belongs on an SMD board: no warning there
+  if (smd && rule.warn === W_SMD_ONLY) smd = { ...smd, warn: undefined };
   const own = inst.params[PCB_FP]?.trim();
+  if (inst.type === "opamp_ic") return opampSpec(rule.value!, own, mount);
   if (own) {
     if (own === rule.fp) return rule;
     if (smd && own === smd.fp) return smd;
@@ -194,6 +279,8 @@ function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
 }
 
 interface Spec {
+  /** the surface-mount footprint, where it depends on more than the type */
+  smdFp?: string;
   /** the power a resistor must be rated for (twice what it dissipates) */
   pNeed?: number;
   /** BOM columns: what to buy beyond the value */
@@ -205,6 +292,8 @@ interface Spec {
   sym: string;
   /** footprint pad number for each MackDin pin, in pin order (default "1", "2", …) */
   pads?: string[];
+  /** the −, +, out pads of each amplifier in the package, when several parts can share it */
+  units?: [string, string, string][];
   value?: string;
   /** a warning this part adds (grouped by text) */
   warn?: string;
@@ -216,7 +305,6 @@ const DO35 = "Diode_THT:D_DO-35_SOD27_P7.62mm_Horizontal";
 const DO41 = "Diode_THT:D_DO-41_SOD81_P10.16mm_Horizontal";
 const TO92 = "Package_TO_SOT_THT:TO-92_Inline";
 const TO220 = "Package_TO_SOT_THT:TO-220-3_Vertical";
-const DIP8 = "Package_DIP:DIP-8_W7.62mm";
 const LED5 = "LED_THT:LED_D5.0mm";
 
 /** diode footprints: pad 1 is the cathode */
@@ -225,6 +313,7 @@ const AK = ["2", "1"];
 export const W_PINOUT = "Check the pinout against your part's datasheet (it differs between makers)";
 export const W_GENERIC = "Generic simulation model: choose a real part and check its pinout";
 export const W_PICK = "No standard footprint: placed as a pin header, swap in the real footprint in KiCad";
+export const W_INDUCTOR = "Inductor sized by its current alone: pick a real one for its inductance, saturation current and footprint";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
@@ -251,8 +340,12 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       const vr = parseSpice(p.vrated ?? "25") || 25;
       return { fp: electrolyticFp(parseSpice(p.C ?? "") || 0, vr), sym: "Device:C_Polarized", value: `${p.C}${p.vrated ? ` ${p.vrated}V` : ""}`, voltage: `${vr} V`, tolerance: "20%" };
     }
-    case "inductor":
-      return { fp: "Inductor_THT:L_Axial_L5.3mm_D2.2mm_P10.16mm_Horizontal_Vishay_IM-1", sym: "Device:L", value: p.L };
+    case "inductor": {
+      const rated = parseSpice(p.irated ?? "") || 0;
+      const i = Math.max(rated, st?.iRms ?? 0);
+      const l = inductorFor(i);
+      return { fp: l.tht, smdFp: l.smd, sym: "Device:L", value: `${p.L}${rated ? ` ${eng(rated, "A")}` : ""}`, warn: l.small ? undefined : W_INDUCTOR };
+    }
     case "potentiometer":
       // A, B are the track ends, W the wiper: pad 2 is the wiper
       return { fp: "Potentiometer_THT:Potentiometer_Bourns_3386P_Vertical", sym: "Device:R_Potentiometer", pads: ["1", "3", "2"], value: p.R };
@@ -272,8 +365,11 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     }
     case "schottky":
       return { fp: DO41, sym: "Device:D_Schottky", pads: AK, value: strip(p.model || "D1N5819", "D") };
-    case "zener":
-      return { fp: DO35, sym: "Device:D_Zener", pads: AK, value: `${p.bv}V Zener` };
+    case "zener": {
+      // DO-35 Zeners stop at 500 mW, DO-41 ones at 1.3 W; the 5 W ones (1N53xx) are bigger still
+      const w = parseSpice(p.prated ?? "500m") || 0.5;
+      return { fp: w <= 0.5 ? DO35 : w <= 1.3 ? DO41 : "Diode_THT:D_DO-201AD_P15.24mm_Horizontal", sym: "Device:D_Zener", pads: AK, value: `${p.bv}V ${eng(w, "W")} Zener`, power: eng(w, "W") };
+    }
     case "diac":
       return { fp: DO35, sym: "Device:DIAC", value: "DB3" };
     case "led":
@@ -290,6 +386,12 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "nmos":
     case "pmos": {
       const m = p.model || (inst.type === "nmos" ? "MNMOS" : "MPMOS");
+      const power = POWER_MOS[m];
+      // pins D, G, S: a TO-220 is G-D-S, a SOT-23 G-S-D
+      if (power) {
+        const smd = power.pkg === "SOT-23";
+        return { fp: smd ? SOT23 : TO220, sym: `Transistor_FET:${m}`, pads: smd ? ["3", "1", "2"] : ["2", "1", "3"], value: m, warn: smd ? W_SMD_ONLY : undefined };
+      }
       // TO-92 S-G-D (2N7000): pins D, G, S. N90/P90 are 90 nm chip transistors: generic here
       const generic = ["MNMOS", "MPMOS", "N90", "P90"].includes(m);
       return {
@@ -329,12 +431,9 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       // PC817: 1 anode, 2 cathode, 3 emitter, 4 collector; pins A, K, C, E
       return { fp: "Package_DIP:DIP-4_W7.62mm", sym: "Isolator:PC817", pads: ["1", "2", "4", "3"], value: "PC817" };
     case "opamp_ic":
-    case "opamp5": {
-      const m = inst.type === "opamp_ic" ? p.model || "LM358" : "";
-      // pins −, +, out, V+, V−. Single (741): 2, 3, 6, 7, 4. Dual (358, 072, 6002), unit A: 2, 3, 1, 8, 4
-      if (m === "LM741" || !m) return { fp: DIP8, sym: "Amplifier_Operational:LM741", pads: ["2", "3", "6", "7", "4"], value: m || "Op-amp", warn: m ? undefined : W_GENERIC };
-      return { fp: DIP8, sym: "Amplifier_Operational:LM358", pads: ["2", "3", "1", "8", "4"], value: m };
-    }
+      return opampSpec(p.model || "LM358", undefined, "tht");
+    case "opamp5":
+      return { fp: DIP8, sym: "Amplifier_Operational:LM741", pads: ["2", "3", "6", "7", "4"], value: "Op-amp", warn: W_GENERIC };
     case "comparator":
       // LM393 unit A: pins −, +, out, V+, V− -> 2, 3, 1, 8, 4
       return { fp: DIP8, sym: "Comparator:LM393", pads: ["2", "3", "1", "8", "4"], value: "LM393" };
@@ -453,7 +552,7 @@ interface Comp {
   pins: { pad: string; name: string; key: string }[];
   /** the value as a buyer reads it ("10 kΩ", "2200 µF"), when it differs from the KiCad value */
   bomValue?: string;
-  /** the schematic parts packed into this one (U1, U2 as units A and B of one dual op-amp) */
+  /** the schematic parts packed into this one (U1, U2 as units A and B of one op-amp package) */
   units?: string[];
 }
 
@@ -602,24 +701,30 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
   };
   walk(c, "", "", {}, 0);
 
-  // dual op-amps (LM358, TL072, …): two of the same model share one 8-pin package as units A and B
-  const B_PADS = ["6", "5", "7", "8", "4"];
-  const byModel = new Map<string, Comp[]>();
+  // dual and quad op-amps: parts of the same model and footprint share one package as units A, B, …
+  const byPackage = new Map<string, Comp[]>();
   for (const comp of comps)
-    if (comp.type === "opamp_ic" && comp.spec.sym === "Amplifier_Operational:LM358" && comp.spec.fp === DIP8) byModel.set(comp.value, [...(byModel.get(comp.value) ?? []), comp]);
-  // two units can share a package only if they run from the same supply nets
+    if ((comp.spec.units?.length ?? 0) > 1) {
+      const k = `${comp.value}|${comp.spec.fp}`;
+      byPackage.set(k, [...(byPackage.get(k) ?? []), comp]);
+    }
+  // units can share a package only if they run from the same supply nets
   const supplies = (cp: Comp) => [3, 4].map((k) => (cp.pins[k]?.key ? dsu.find(cp.pins[k].key) : "?")).join("|");
-  for (const group of byModel.values()) {
-    const left = [...group];
+  for (const left of byPackage.values()) {
     while (left.length > 1) {
       const a = left.shift()!;
-      const j = left.findIndex((b) => supplies(b) === supplies(a));
-      if (j < 0) continue;
-      const [b] = left.splice(j, 1);
-      // unit B's −, +, out on pads 6, 5, 7; V+ (8) and V− (4) are already the same nets as unit A's
-      a.pins.push(...b.pins.map((pin, i) => ({ ...pin, pad: B_PADS[i] })).filter((pin) => pin.pad !== "8" && pin.pad !== "4"));
-      a.units = [a.ref, b.ref];
-      comps.splice(comps.indexOf(b), 1);
+      const sup = supplies(a);
+      const units = [a.ref];
+      for (const pads of a.spec.units!.slice(1)) {
+        const j = left.findIndex((b) => supplies(b) === sup);
+        if (j < 0) break;
+        const [b] = left.splice(j, 1);
+        // the unit's own −, +, out pads; the supply pads are already on the same nets as unit A's
+        a.pins.push(...pads.map((pad, i) => ({ ...b.pins[i], pad })));
+        units.push(b.ref);
+        comps.splice(comps.indexOf(b), 1);
+      }
+      if (units.length > 1) a.units = units;
     }
   }
 
@@ -688,7 +793,11 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
   L.push(`)`);
 
   for (const comp of comps)
-    if (comp.units) warn.set(`${comp.units[0]} and ${comp.units[1]} share one dual ${comp.value} as units A and B, placed as ${comp.ref}`, [comp.ref]);
+    if (comp.units) {
+      const and = (xs: string[]) => `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+      const kind = comp.spec.units!.length === 4 ? "quad" : "dual";
+      warn.set(`${and(comp.units)} share one ${kind} ${comp.value} as units ${and(comp.units.map((_, i) => "ABCD"[i]))}, placed as ${comp.ref}`, [comp.ref]);
+    }
   const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
   if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
   const table: BomRow[] = comps.map((comp) => ({

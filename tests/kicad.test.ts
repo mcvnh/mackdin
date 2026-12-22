@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CircuitBuilder, EXAMPLES } from "../src/io/examples";
-import { kicadNetlist, W_IDEAL, W_MAINS, W_PICK } from "../src/model/kicad";
+import { footprintOf, kicadNetlist, W_CUSTOM_FP, W_IDEAL, W_MAINS, W_PICK, W_SMD_ONLY } from "../src/model/kicad";
 import type { Circuit, ComponentDef } from "../src/model/types";
 import { componentType, registerComponent } from "../src/parts/user";
 
@@ -210,5 +210,43 @@ describe("footprints and BOM", () => {
     expect(ops).toHaveLength(1);
     expect(res.text).toMatch(/\(pin "7"\) \(pinfunction "out"\)/);
     expect(res.warnings.some((w) => /share one dual TL072/.test(w))).toBe(true);
+  });
+
+  it("gives each op-amp model its own package and pads", () => {
+    const spec = (model: string, mount: "tht" | "smd", fp = "") => {
+      const b = new CircuitBuilder("op");
+      const id = b.add("opamp_ic", 0, 0, { params: { model, pcb_fp: fp } });
+      const s = footprintOf(b.c.parts.find((p) => p.id === id)!, mount)!;
+      return { fp: s.fp.split(":")[1].split("_")[0], pads: s.pads!.join(" "), warn: s.warn };
+    };
+    // pads for −, +, out, V+, V−
+    expect(spec("LM741", "tht")).toEqual({ fp: "DIP-8", pads: "2 3 6 7 4", warn: undefined });
+    expect(spec("LM358", "tht")).toEqual({ fp: "DIP-8", pads: "2 3 1 8 4", warn: undefined });
+    expect(spec("TL072", "smd")).toEqual({ fp: "SOIC-8", pads: "2 3 1 8 4", warn: undefined });
+    expect(spec("LM324", "tht")).toEqual({ fp: "DIP-14", pads: "2 3 1 4 11", warn: undefined });
+    expect(spec("LM324", "smd")).toEqual({ fp: "SOIC-14", pads: "2 3 1 4 11", warn: undefined });
+    for (const m of ["OPA333", "OPA356"]) {
+      expect(spec(m, "smd")).toEqual({ fp: "SOIC-8", pads: "2 3 6 7 4", warn: undefined });
+      expect(spec(m, "smd", "Package_TO_SOT_SMD:SOT-23-5")).toEqual({ fp: "SOT-23-5", pads: "4 3 1 5 2", warn: undefined });
+    }
+    expect(spec("AD8605", "smd")).toEqual({ fp: "SOT-23-5", pads: "4 3 1 5 2", warn: undefined });
+    // no through-hole version exists, and a package it isn't made in needs a check
+    expect(spec("AD8605", "tht")).toMatchObject({ fp: "SOT-23-5", warn: W_SMD_ONLY });
+    expect(spec("AD8605", "smd", "Package_DIP:DIP-8_W7.62mm")).toMatchObject({ fp: "DIP-8", warn: W_CUSTOM_FP });
+  });
+
+  it("packs five LM324 amplifiers into two quads, and never packs singles", () => {
+    const build = (model: string, n: number) => {
+      const b = new CircuitBuilder("quad");
+      const u = Array.from({ length: n }, (_, i) => b.add("opamp_ic", i * 200, 0, { params: { model } }));
+      for (let i = 1; i < n; i++) b.wire([u[i - 1], 3], [u[i], 3]).wire([u[i - 1], 4], [u[i], 4]);
+      return kicadNetlist(b.c, { mount: "smd" });
+    };
+    const quad = build("LM324", 5);
+    expect(quad.table).toHaveLength(2);
+    expect(quad.warnings.some((w) => /share one quad LM324 as units A, B, C and D/.test(w))).toBe(true);
+    const pads = [...quad.text.matchAll(/\(ref "U1"\) \(pin "(\d+)"\)/g)].map((m) => +m[1]).sort((a, b) => a - b);
+    expect(pads).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(build("OPA333", 2).table).toHaveLength(2);
   });
 });

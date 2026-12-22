@@ -49,7 +49,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
 | Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, current sources, batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider |
-| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models |
+| Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models (including the IRLZ44N, IRF540N, AO3400A, IRF9540N and AO3401A power MOSFETs) |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
 | ICs | 555 timer, 78xx and LM317 regulators |
 | Logic | NOT, AND, NAND, OR, NOR, XOR, XNOR, Schmitt-trigger inverter, D flip-flop, 4017 decade counter |
@@ -178,7 +178,7 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 #### Importing SPICE models
 
-**+ Import a SPICE model…** (under My components) makes a component from a manufacturer's model, such as an op-amp's `.subckt` from a `.lib` file. Paste the model or load the file. If it has several subcircuits, pick one.
+**+ Import a SPICE model…** (under My components) makes a component from a manufacturer's model, such as an op-amp's `.subckt` from a `.lib` file. Paste the model or load the file. If it has several subcircuits, pick one. A transistor's or diode's bare `.model` line works too, and a MOSFET gets the MOSFET symbol.
 
 - Pins come from the `.subckt` line, and parameters from its `params:` section, which become the component's settings. Common names get a starting side: supplies on top and bottom, outputs on the right.
 - Comments, `+` continuation lines and helper `.model` lines are understood. Model names are made unique, so two imported models can't clash.

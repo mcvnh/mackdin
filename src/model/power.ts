@@ -6,6 +6,7 @@ import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
 import { transformerModel } from "../parts/library";
+import { POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
 export function partPower(pinNets: string[] | undefined, nodeV: Record<string, number> | undefined, i: number | undefined): number | undefined {
@@ -43,11 +44,18 @@ export function dissipation(pinNets: string[] | undefined, nodeV: Record<string,
  * Parts that are limited by heat in their package: what the usual package sheds in free air with no
  * heatsink, at 25 °C ambient and Tj(max) 125–150 °C. Model names pick a power package.
  */
-const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number }> = {
+const mosPackage = (p: PartInstance) => {
+  const pkg = POWER_MOS[p.params.model ?? ""]?.pkg;
+  // the AO34xx SOT-23s: 1 W at the datasheet's 125 °C/W, on a board with some copper
+  if (pkg === "SOT-23") return { pkg, max: 1, thetaJa: 125 };
+  return pkg ? { pkg, max: 2 } : { pkg: "TO-92", max: 0.4 };
+};
+
+const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number; thetaJa?: number }> = {
   npn: (p) => (/TIP|BD1|2N3055|D44/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
   pnp: (p) => (/TIP|BD1|MJ2955|D45/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
-  nmos: (p) => (/IRF|IRL|STP|FQP/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.4 }),
-  pmos: (p) => (/IRF|IRL|STP|FQP/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.4 }),
+  nmos: mosPackage,
+  pmos: mosPackage,
   reg78: () => ({ pkg: "TO-220", max: 2 }),
   lm317: () => ({ pkg: "TO-220", max: 2 }),
   ldo: () => ({ pkg: "SOT-223", max: 1 }),
@@ -57,7 +65,7 @@ const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number }
 };
 
 /** The package a heat-limited part comes in, and the power it sheds without a heatsink. */
-export function packageOf(p: PartInstance): { pkg: string; max: number } | null {
+export function packageOf(p: PartInstance): { pkg: string; max: number; thetaJa?: number } | null {
   return PACKAGES[p.type]?.(p) ?? null;
 }
 
@@ -70,11 +78,29 @@ export interface Overload {
   message: string;
 }
 
-/** The part's limit, when it has one: max power (resistor, lamp) or max current (LED). */
+/**
+ * Average forward current of the built-in diodes, from their datasheets (the 1N4148's differs by
+ * maker, 150 to 200 mA: the lower one).
+ */
+export const DIODE_IAV: Record<string, number> = { D1N4148: 0.15, D1N4001: 1, D1N5819: 1 };
+
+/** Diodes are rated for their average current: a rectifier's RMS is far higher, and fine. */
+export const ratedByAverage = (p: PartInstance) => p.type === "diode" || p.type === "schottky";
+
+/** The part's limit, when it has one: max power (resistor, lamp, Zener) or max current (LED, diode, inductor). */
 export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltage"; max: number } | null {
   if (p.type === "resistor") return { kind: "power", max: parseSpice(p.params.prated ?? "250m") || 0.25 };
   // a lamp tolerates a little over-voltage; 20% over its wattage shortens its life a lot
   if (p.type === "lamp") return { kind: "power", max: 1.2 * (parseSpice(p.params.P ?? "5") || 5) };
+  if (p.type === "zener") return { kind: "power", max: parseSpice(p.params.prated ?? "500m") || 0.5 };
+  if (ratedByAverage(p)) {
+    const i = DIODE_IAV[p.params.model ?? ""];
+    return i ? { kind: "current", max: i } : null;
+  }
+  if (p.type === "inductor") {
+    const i = parseSpice(p.params.irated ?? "");
+    return i > 0 ? { kind: "current", max: i } : null;
+  }
   if (p.type === "led") return { kind: "current", max: parseSpice(p.params.imax ?? "30m") || 0.03 };
   if (p.type === "optocoupler") return { kind: "current", max: parseSpice(p.params.ifmax ?? "50m") || 0.05 };
   if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
@@ -106,6 +132,9 @@ export interface Stress {
 /** Repetitive peak reverse voltage (VRRM) of the built-in diode models. */
 export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N5819: 40 };
 
+/** The small-signal MOSFETs' limits (the power ones are with their models). */
+const SMALL_MOS: Record<string, { vds: number; vgs: number }> = { M2N7000: { vds: 60, vgs: 20 }, MBS250: { vds: 45, vgs: 20 } };
+
 const REG_DROPOUT: Record<string, number> = { reg78: 2, lm317: 1.5 };
 
 /** The voltages a part must stay within. */
@@ -114,6 +143,18 @@ export function stressesOf(p: PartInstance): Stress[] {
   const vrrm = VRRM[model];
   if ((p.type === "diode" || p.type === "schottky") && vrrm)
     return [{ pins: [1, 0], max: vrrm, what: "reverse voltage", advice: `a ${model.replace(/^D/, "")} is rated for ${vrrm} V: use a higher-voltage diode (a 1N4004 takes 400 V).` }];
+  const mos = POWER_MOS[model] ?? SMALL_MOS[model];
+  if ((p.type === "nmos" || p.type === "pmos") && mos) {
+    // pins D, G, S; a P-channel's voltages are the other way round
+    const [a, b] = p.type === "nmos" ? [0, 2] : [2, 0];
+    const name = model.replace(/^M(?=2N|BS)/, "");
+    const gate = { max: mos.vgs, what: "between its gate and source", advice: `the ${name}'s gate takes ±${mos.vgs} V: clamp it with a Zener, or drive it with less.` };
+    return [
+      { pins: [a, b], max: mos.vds, what: "between its drain and source", advice: `the ${name} is rated for ${mos.vds} V: clamp the voltage, or use a higher-voltage MOSFET.` },
+      { pins: [1, 2], ...gate },
+      { pins: [2, 1], ...gate },
+    ];
+  }
   if (p.type === "bridge" && vrrm)
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (p.type === "reg78" || p.type === "ldo") {
@@ -204,6 +245,8 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
       const limit = `the ~${eng(pk.max, "W")} a ${pk.pkg} sheds without a heatsink`;
       return { actual: eng(power, "W"), limit, message: `${p.name} dissipates ${eng(power, "W")}, over ${limit}: it would overheat. Add a heatsink, or drop less voltage across it.` };
     }
+    if (p.type === "zener")
+      return { actual: eng(power, "W"), limit: `${eng(r.max, "W")} rating`, message: `${p.name} dissipates ${eng(power, "W")}, over its ${eng(r.max, "W")} rating: it would overheat. Use a bigger Zener, or put less current through it.` };
     const rated = p.type === "lamp" ? `${eng(r.max / 1.2, "W")} lamp` : `${eng(r.max, "W")} rating`;
     return { actual: eng(power, "W"), limit: rated, message: `${p.name} takes ${eng(power, "W")}, over its ${rated}: it would overheat${p.type === "lamp" ? " and burn out" : ""}.` };
   }
@@ -214,6 +257,10 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
       limit: `${eng(r.max, "A")} rated secondary current`,
       message: `${p.name}'s secondary carries ${eng(Math.abs(i), "A")} RMS, over the ${eng(r.max, "A")} its ${eng(transformerModel(p.params).va, "VA")} rating allows: it would overheat. Use a bigger transformer, or draw less current.`,
     };
+  if (ratedByAverage(p))
+    return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} average rating`, message: `${p.name} carries ${eng(Math.abs(i), "A")} on average, over the ${eng(r.max, "A")} a ${(p.params.model ?? "").replace(/^D/, "")} is rated for: use a bigger diode.` };
+  if (p.type === "inductor")
+    return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} rating`, message: `${p.name} carries ${eng(Math.abs(i), "A")}, over its ${eng(r.max, "A")} rating: it would overheat, or saturate and lose inductance. Use a bigger one.` };
   return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} maximum`, message: `${p.name} carries ${eng(Math.abs(i), "A")}, over its ${eng(r.max, "A")} maximum: add or increase its series resistor.` };
 }
 

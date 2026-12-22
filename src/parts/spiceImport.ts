@@ -60,6 +60,56 @@ function headerParts(tokens: string[]): { nodes: string[]; params: { key: string
   return { nodes, params };
 }
 
+/** Terminals of the device types a bare .model can describe, in the element's order, with its letter. */
+const DEVICES: Record<string, { el: string; nodes: string[]; tail?: string }> = {
+  vdmos: { el: "M", nodes: ["D", "G", "S"] },
+  nmos: { el: "M", nodes: ["D", "G", "S"], tail: "S" },
+  pmos: { el: "M", nodes: ["D", "G", "S"], tail: "S" },
+  npn: { el: "Q", nodes: ["C", "B", "E"] },
+  pnp: { el: "Q", nodes: ["C", "B", "E"] },
+  njf: { el: "J", nodes: ["D", "G", "S"] },
+  pjf: { el: "J", nodes: ["D", "G", "S"] },
+  d: { el: "D", nodes: ["A", "K"] },
+};
+
+const modelLine = (l: string) => /^\.model\s+(\S+)\s+([a-z]+)\s*(.*)$/i.exec(l);
+
+/**
+ * Makers often give a transistor or diode as one bare .model line. Put each in a subcircuit of its
+ * own, so it imports like any other model. Text that has a .subckt already is left as it is.
+ */
+export function wrapModels(text: string): string {
+  const lines = spiceLines(text);
+  if (text.length > MAX_SPICE || lines.some((l) => /^\.subckt\b/i.test(l))) return text;
+  if (!lines.length || !lines.every((l) => /^\.end$/i.test(l) || DEVICES[modelLine(l)?.[2].toLowerCase() ?? ""])) return text;
+  return lines
+    .flatMap((l) => {
+      const m = modelLine(l);
+      if (!m) return [];
+      const d = DEVICES[m[2].toLowerCase()];
+      return [`.subckt ${m[1]} ${d.nodes.join(" ")}`, `${d.el}1 ${d.nodes.join(" ")}${d.tail ? ` ${d.tail}` : ""} ${m[1]}`, l, `.ends ${m[1]}`];
+    })
+    .join("\n");
+}
+
+/** The transistor symbol for a subcircuit that is just one MOSFET, or undefined. */
+export function mosfetShape(text: string, sub: string): "nmos" | "pmos" | undefined {
+  let inside = false;
+  let found: "nmos" | "pmos" | undefined;
+  for (const l of spiceLines(text)) {
+    const w = l.split(/\s+/);
+    if (/^\.subckt$/i.test(w[0])) inside = w[1]?.toLowerCase() === sub.toLowerCase();
+    else if (/^\.ends$/i.test(w[0])) inside = false;
+    else if (inside && /^\.model$/i.test(w[0])) {
+      const m = modelLine(l);
+      const kind = m?.[2].toLowerCase();
+      if (kind === "vdmos") found = /\bpchan\b/i.test(m![3]) ? "pmos" : "nmos";
+      else if (kind === "nmos" || kind === "pmos") found = kind;
+    }
+  }
+  return found;
+}
+
 export function parseSpice(text: string): ParsedSpice {
   const errors: string[] = [];
   if (text.length > MAX_SPICE) return { subckts: [], errors: [`The model is too large (over ${MAX_SPICE / 1000} KB).`] };
@@ -90,7 +140,7 @@ export function parseSpice(text: string): ParsedSpice {
     }
   }
   if (depth > 0) errors.push("A .subckt has no matching .ends.");
-  if (!subckts.length && !errors.length) errors.push("No .subckt found. Paste a subcircuit model (from .subckt to .ends).");
+  if (!subckts.length && !errors.length) errors.push("No model found. Paste a subcircuit (from .subckt to .ends), or the .model line of a MOSFET, transistor or diode.");
   for (const s of subckts) if (!s.nodes.length) errors.push(`Subcircuit ${s.name} has no pins.`);
   return { subckts, errors: [...new Set(errors)] };
 }

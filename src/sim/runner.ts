@@ -4,7 +4,7 @@ import { simulate, warm } from "./client";
 import type { SimResult } from "./engine";
 import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
-import { getDef, motorNode, powerNode } from "../parts/library";
+import { getDef, isUserType, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
@@ -18,7 +18,7 @@ import type { NetlistOptions } from "../model/netlist";
  */
 export function mainOptions(c: Circuit): NetlistOptions {
   return c.analysis.kind === "tran"
-    ? { analysis: "main", saveCurrents: true, pinCurrents: (p) => getDef(p.type).pins.length > 2 && !!packageOf(p) }
+    ? { analysis: "main", saveCurrents: true, pinCurrents: (p) => isUserType(p.type) || (getDef(p.type).pins.length > 2 && !!packageOf(p)) }
     : { analysis: "main", saveCurrents: true };
 }
 
@@ -49,6 +49,18 @@ async function simulateWithRetry(text: string): Promise<SimResult> {
   if (!r2.ok || (r2.stoppedAt !== undefined && r2.stoppedAt <= r.stoppedAt)) return r;
   const note = `The first run stopped early at ${eng(r.stoppedAt, "s")}, so MackDin ran it again with looser tolerances (reltol 0.3%, more iterations per step)${r2.stoppedAt === undefined ? ", and it finished" : ""}. Values are slightly less precise.`;
   return { ...r2, warnings: [...(r2.stoppedAt !== undefined ? r2.warnings.slice(0, 1) : []), ...(r2.stoppedAt !== undefined ? r2.warnings.slice(1) : r2.warnings)], ms: r.ms + r2.ms, retried: note };
+}
+
+/**
+ * Everything a run's results depend on, as text: the netlist (moving or renaming nothing electrical
+ * leaves it alone) and the sweep, or the custom netlist.
+ */
+export function runSignature(circuit: Circuit, mode: string, custom: string): string {
+  if (mode === "custom") return `custom\n${custom}`;
+  const nl = generateNetlist(circuit, mainOptions(circuit));
+  const sweep = sweepTarget(circuit)?.dims.map((d) => `${d.part.name}.${d.param.key}=${d.values.join(" ")}`);
+  // the first line is the circuit's title
+  return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...(sweep ?? [])].join("\n");
 }
 
 let seq = 0;
@@ -270,6 +282,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     if (hint) return void useStore.setState({ ...hint, resultNetlist: nl, engineReady: true });
     useStore.setState({
       result: r.ok ? r : useStore.getState().result,
+      ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode, st.customNetlist) } : {}),
       resultNetlist: nl,
       status: r.ok ? "done" : "error",
       simError: r.ok ? null : r.errors.join("\n"),
@@ -344,7 +357,12 @@ async function runLive() {
     if (my === liveSeq) useStore.setState({ liveOp: null });
   }
   // keep plots live too, unless the analysis is slow
-  if (kind === "op" || lastMainMs < 1500) await runMain({ fromLive: true });
+  if (kind === "op" || lastMainMs < 1500) return runMain({ fromLive: true });
+  // a slow analysis isn't re-run, but an error about a value the user has since fixed must still go
+  const now = useStore.getState();
+  if (now.status !== "error" || !now.resultNetlist?.errors.length) return;
+  const main = generateNetlist(now.circuit, mainOptions(now.circuit));
+  useStore.setState({ ...(main.errors.length ? setupState(main.errors) : { status: "idle" as const, simError: null, simHint: null }), resultNetlist: main });
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;

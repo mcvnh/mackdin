@@ -7,9 +7,9 @@ import type { Circuit } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
-import { mergeOverloads, overloadOf, powered, ratingOf, stressesOf, stressOverload, type Overload } from "../model/power";
+import { mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, stressesOf, stressOverload, type Overload } from "../model/power";
 import { eng } from "../model/units";
-import { getDef } from "../parts/library";
+import { getDef, isUserType } from "../parts/library";
 import { splitSwept } from "./sweep";
 
 export interface PartStats {
@@ -21,6 +21,10 @@ export interface PartStats {
   iRms?: number;
   /** highest |current| (A) */
   iPeak?: number;
+  /** average current, without its sign (A): what a diode is rated for */
+  iAvg?: number;
+  /** a component of the user's: the current at each pin (A) */
+  pins?: { rms: number; peak: number }[];
   /** highest and lowest voltage from the first pin to the second */
   vMax?: number;
   vMin?: number;
@@ -76,7 +80,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
       const mx = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
       const mn = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.min(a, b));
       const stress = (st.stress ?? []).map((r, k) => ({ max: Math.max(r.max, prev.stress?.[k]?.max ?? -Infinity), min: Math.min(r.min, prev.stress?.[k]?.min ?? Infinity) }));
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
@@ -119,6 +123,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     const s: PartStats = {};
     let pInt = 0;
     let iSq = 0;
+    let iInt = 0;
     let pPk = 0;
     let iPk = 0;
     let vMax = -Infinity;
@@ -134,6 +139,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       if (k > i0) {
         const dt = x[k] - x[k - 1];
         if (power) pInt += ((power(k) + power(k - 1)) / 2) * dt;
+        if (iArr) iInt += ((iArr[k] + iArr[k - 1]) / 2) * dt;
         if (iArr) iSq += ((iArr[k] ** 2 + iArr[k - 1] ** 2) / 2) * dt;
       }
     }
@@ -181,7 +187,18 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     if (iArr) {
       s.iRms = Math.sqrt(iSq / dur);
       s.iPeak = iPk;
+      s.iAvg = Math.abs(iInt / dur);
     }
+    if (isUserType(p.type) && pinVecs?.every(Boolean))
+      s.pins = pinVecs.map((arr) => {
+        let sq = 0;
+        let peak = Math.abs(arr![i0]);
+        for (let k = i0 + 1; k <= i1; k++) {
+          sq += ((arr![k] ** 2 + arr![k - 1] ** 2) / 2) * (x[k] - x[k - 1]);
+          peak = Math.max(peak, Math.abs(arr![k]));
+        }
+        return { rms: Math.sqrt(sq / dur), peak };
+      });
     if (pins.length >= 2 && Number.isFinite(vMax)) {
       s.vMax = vMax;
       s.vMin = vMin;
@@ -197,7 +214,7 @@ export const windowText = (s: TranStats) =>
 
 /**
  * Parts over their rating during the run: average power against a power rating (heat), RMS current
- * against a current rating, and the extremes of the voltage against a capacitor's rating.
+ * against a current rating (a diode's average current), and the extremes of the voltage against a capacitor's rating.
  */
 export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Overload> {
   const out = new Map<string, Overload>();
@@ -207,7 +224,7 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     if (!st) continue;
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
-    const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, st.iRms, v) : null, st.stress ? stressOverload(p, st.stress) : null);
+    const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v) : null, st.stress ? stressOverload(p, st.stress) : null);
     if (o) out.set(p.id, { ...o, message: `${o.message} (Transient run, ${windowText(s)}.)` });
   }
   return out;

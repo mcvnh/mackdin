@@ -3787,3 +3787,12 @@ textarea.note-input {
 .trace-rename-input {
   width: 90px;
 }
+/* KiCad's footprint names are long and have no spaces: break them instead of widening the panel */
+.pcb-section > summary {
+  overflow-wrap: anywhere;
+}
+.fp-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+}

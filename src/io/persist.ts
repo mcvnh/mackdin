@@ -27,7 +27,7 @@ const str = (v: unknown, max: number, fallback = "") => (typeof v === "string" ?
 function parseSymbol(raw: SymbolStyle): SymbolStyle {
   const steps = (v: unknown) => Math.max(0, Math.min(20, Math.round(Number(v) || 0)));
   const out: SymbolStyle = {};
-  if (raw.shape === "triangle") out.shape = "triangle";
+  if (raw.shape === "triangle" || raw.shape === "nmos" || raw.shape === "pmos") out.shape = raw.shape;
   if (raw.w) out.w = steps(raw.w);
   if (raw.h) out.h = steps(raw.h);
   if (raw.pinNames === false) out.pinNames = false;

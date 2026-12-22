@@ -1,7 +1,7 @@
 /** The symbol editor: pin order and sides, shape, size, pin names and label. */
 import { useMemo, useState } from "react";
 import type { ComponentDef, PortSide, SymbolStyle } from "../model/types";
-import { previewDef, validateComponent } from "../parts/user";
+import { mosfetPins, previewDef, validateComponent } from "../parts/user";
 import { getComponent, saveComponent } from "../io/components";
 import { useStore } from "../store/store";
 import { Modal } from "./Modals";
@@ -93,9 +93,15 @@ export function SymbolEditor({
         <div className="sym-controls">
           <label>
             Shape
-            <select className="input small" value={style.shape ?? "box"} onChange={(e) => setStyle({ ...style, shape: e.target.value === "triangle" ? "triangle" : undefined })}>
+            <select className="input small" value={style.shape ?? "box"} onChange={(e) => setStyle({ ...style, shape: e.target.value === "box" ? undefined : (e.target.value as SymbolStyle["shape"]) })}>
               <option value="box">Box</option>
               <option value="triangle">Triangle (amplifier)</option>
+              {(mosfetPins(pins.map((p) => p.name)) || style.shape === "nmos" || style.shape === "pmos") && (
+                <>
+                  <option value="nmos">N-channel MOSFET</option>
+                  <option value="pmos">P-channel MOSFET</option>
+                </>
+              )}
             </select>
           </label>
           <label>

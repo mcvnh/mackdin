@@ -1,7 +1,7 @@
 import { getDef, powerNode } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
-import { spiceValue as sv } from "./units";
+import { parseSpice, spiceValue as sv } from "./units";
 
 export interface NetlistResult {
   text: string;
@@ -66,6 +66,18 @@ const USER_METHOD = /^\s*\.options?\b.*\bmethod\s*=/im;
 /** Statements refused in extra directives: control scripts and file access. */
 export const UNSAFE = /^\s*\.(control|endc|include|inc|lib|shell|exec)\b/i;
 
+/** A typed number that can't be read ("4,7k", "10k 5"). ngspice can hang on one, so it must never get that far. */
+const unreadable = (v: string | undefined) => !!v && /^\s*[+-]?\.?\d/.test(v) && Number.isNaN(parseSpice(v));
+const unreadableMessage = (where: string, v: string) => `${where}: can't read "${v}" as a number. Write it like 4.7k or 4k7, with a point for decimals.`;
+
+/** The number fields the chosen analysis uses, by the name the Simulation panel gives them. */
+function analysisNumbers(a: AnalysisConfig): [string, string][] {
+  if (a.kind === "tran") return [["Stop time", a.tran.stop], ["Max step", a.tran.step], ["Start saving at", a.tran.start]];
+  if (a.kind === "ac") return [["Points", a.ac.points], ["Start", a.ac.fstart], ["Stop", a.ac.fstop]];
+  if (a.kind === "dc") return [["Start", a.dc.start], ["Stop", a.dc.stop], ["Step", a.dc.step]];
+  return [];
+}
+
 export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "main", saveCurrents: true }): NetlistResult {
   const nets = extractNets(c);
   const errors: string[] = [];
@@ -85,6 +97,10 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const elements = c.parts.filter((p) => getDef(p.type).spice);
   if (!elements.length) errors.push("The circuit is empty: add some components.");
   if (!c.parts.some((p) => p.type === "ground")) errors.push("No ground: add a ground symbol (G) so voltages have a reference.");
+  // a ground symbol that touches nothing is no reference either, and ngspice hangs on a circuit without node 0
+  else if (elements.length && !elements.some((p) => nets.pinNets.get(p.id)?.includes("0"))) errors.push("No ground connected: wire the ground symbol to the circuit so voltages have a reference.");
+
+  if (opts.analysis === "main") for (const [label, v] of analysisNumbers(c.analysis)) if (unreadable(v)) errors.push(unreadableMessage(label, v));
 
   for (const inst of c.parts) {
     const def = getDef(inst.type);
@@ -97,6 +113,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     // a voltmeter to ground also marks its node for plotting, like a voltage probe
     if (inst.type === "voltmeter" && pinNets[1] === "0" && pinNets[0] !== "0") probes.push({ label: inst.name, vector: `v(${pinNets[0].toLowerCase()})` });
     if (!def.spice) continue;
+    for (const q of def.params) if (q.unit !== undefined && !q.kind && unreadable(inst.params[q.key])) errors.push(unreadableMessage(`${inst.name} ${q.label.toLowerCase()}`, inst.params[q.key]));
     const primary = spiceName(inst, def.prefix);
     spiceNames.set(inst.id, primary);
     const ctx = {
@@ -207,6 +224,16 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ...(opts.analysis !== "main" ? c.analysis.extra.split("\n").filter((l) => /^\s*\.param\s/i.test(l)).map((l) => l.trim()) : []),
     ".end",
   ].join("\n");
+
+  // without one, every signal is zero at every frequency: a flat line that looks like a result
+  if (opts.analysis === "main" && c.analysis.kind === "ac" && elements.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {
+    const sources = elements.filter((p) => getDef(p.type).params.some((q) => q.key === "ac")).map((p) => p.name);
+    errors.push(
+      sources.length
+        ? `No source has an AC magnitude, so there is nothing to measure a frequency response of. Select the source that drives the input (${sources.slice(0, 4).join(", ")}${sources.length > 4 ? "…" : ""}) and set its AC magnitude, usually to 1.`
+        : "A frequency response needs a source with an AC magnitude: add a voltage or current source at the input and set its AC magnitude, usually to 1.",
+    );
+  }
 
   return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors };
 }

@@ -108,6 +108,8 @@ interface State {
   status: SimStatus;
   result: SimResult | null;
   resultNetlist: NetlistResult | null;
+  /** what the result was simulated from (runSignature): differs from the circuit's once that is edited */
+  resultSig: string | null;
   simError: string | null;
   /** Not an error yet: the circuit is still being drawn (empty, or no ground). */
   simHint: string | null;
@@ -349,6 +351,7 @@ export const useStore = create<Store>()((set, get) => ({
   status: "idle",
   result: null,
   resultNetlist: null,
+  resultSig: null,
   simError: null,
   simHint: null,
   live: true,
@@ -432,6 +435,7 @@ export const useStore = create<Store>()((set, get) => ({
       selWires: [],
       result: null,
       resultNetlist: null,
+      resultSig: null,
       liveOp: null,
       playT: null,
       playing: false,

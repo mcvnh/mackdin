@@ -13,6 +13,16 @@ describe("parameter sweep", () => {
     expect(sweepValues(Array.from({ length: 20 }, (_, i) => String(i + 1)).join(" "))).toHaveLength(12);
   });
 
+  it("keeps tolerance limits exact, so tight tolerances still spread", () => {
+    expect(sweepValues("240 ±1%")).toEqual(["237.6", "240", "242.4"]);
+    expect(sweepValues("2k ±0.1%")).toEqual(["1.998k", "2k", "2.002k"]);
+    expect(sweepValues("1Meg ±0.1%")).toEqual(["999k", "1Meg", "1.001Meg"]);
+    expect(sweepValues("4k7 ±1%").map(parseSpice)).toEqual([4653, 4700, 4747]);
+    expect(new Set(sweepValues("10k ±0.1% mc 8")).size).toBe(8);
+    expect(sweepValues("lin 1k..1.004k 5")).toEqual(["1k", "1.001k", "1.002k", "1.003k", "1.004k"]);
+    expect(new Set(sweepValues("log 1k..1.004k 5")).size).toBe(5);
+  });
+
   it("is off for DC op, a missing part or no values", () => {
     const c = EXAMPLES.find((e) => e.id === "rc-lowpass")!.build();
     const r1 = c.parts.find((p) => p.type === "resistor")!;

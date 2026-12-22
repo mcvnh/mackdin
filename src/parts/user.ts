@@ -6,7 +6,7 @@ import { toWorld, uid, type Circuit, type ComponentDef, type PortSide, type Pt, 
 import { parseSpice, renameSpice } from "./spiceImport";
 import { generateNetlist } from "../model/netlist";
 import { spiceValue as sv } from "../model/units";
-import { getDef, isUserType, registerUserDef, userDef } from "./library";
+import { getDef, isUserType, nmos, pmos, registerUserDef, userDef } from "./library";
 import type { PartDef, Symbol } from "./types";
 
 const COMPONENTS = new Map<string, ComponentDef>();
@@ -209,8 +209,17 @@ function modelOrder(d: ComponentDef, nets: string[]): string[] {
 /** The part a draft would become, without making it known (for previews). */
 export const previewDef = (d: ComponentDef) => buildPartDef(d);
 
+/** Which of D, G and S each of three pins is, by its name's first letter; null when it isn't a MOSFET's three. */
+export function mosfetPins(names: string[]): number[] | null {
+  const at = names.map((n) => "dgs".indexOf(n[0]?.toLowerCase() ?? " "));
+  return names.length === 3 && new Set(at).size === 3 && !at.includes(-1) ? at : null;
+}
+
 function buildPartDef(d: ComponentDef): PartDef {
-  const lay = layoutPorts(d.ports, d.name, d.symbol);
+  const shape = d.symbol?.shape;
+  const roles = shape === "nmos" || shape === "pmos" ? mosfetPins(d.ports.map((p) => p.name)) : null;
+  const mos = roles ? (shape === "nmos" ? nmos : pmos) : null;
+  const lay = mos ? { pins: d.ports.map((p, i) => ({ ...mos.pins[roles![i]], name: p.name })), body: mos.box } : layoutPorts(d.ports, d.name, d.symbol);
   const { body: b } = lay;
   const ext = lay.pins.reduce((a, p) => ({ x1: Math.min(a.x1, p.x), y1: Math.min(a.y1, p.y), x2: Math.max(a.x2, p.x), y2: Math.max(a.y2, p.y) }), { x1: b.x, y1: b.y, x2: b.x + b.w, y2: b.y + b.h });
   let block: ReturnType<typeof subckt> | null = null;
@@ -223,9 +232,10 @@ function buildPartDef(d: ComponentDef): PartDef {
     keywords: ["custom", "component", "subcircuit", ...d.ports.map((p) => p.name)],
     pins: lay.pins,
     box: { x: ext.x1, y: ext.y1, w: ext.x2 - ext.x1, h: ext.y2 - ext.y1 },
-    symbol: symbolOf(d, lay),
+    symbol: mos ? mos.symbol : symbolOf(d, lay),
     params: d.params.map((p) => ({ key: p.key, label: p.key, default: p.default })),
-    summary: d.params.length ? (v) => d.params.map((p) => `${p.key}=${v[p.key] ?? p.default}`).join(" ") : undefined,
+    // a transistor's symbol has no room for the name: it goes beside it, as a built-in's model does
+    summary: mos ? () => labelOf(d.name, d.symbol) : d.params.length ? (v) => d.params.map((p) => `${p.key}=${v[p.key] ?? p.default}`).join(" ") : undefined,
     spice(inst, nets, ctx) {
       block ??= subckt(d);
       // never simulate a component with problems (an unchecked model from someone else's file, a missing pin)

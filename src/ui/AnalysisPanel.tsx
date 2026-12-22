@@ -4,7 +4,7 @@ import { runMain, lastRunWasSlow } from "../sim/runner";
 import { SWEEPABLE } from "../model/netlist";
 import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
 import { parseSpice } from "../model/units";
-import { MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues } from "../sim/sweep";
+import { MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues } from "../sim/sweep";
 import type { PartInstance } from "../model/types";
 import { getDef } from "../parts/library";
 import { useDraft } from "./useDraft";
@@ -187,7 +187,8 @@ export function AnalysisPanel() {
       </div>
       {!custom && <SweepSection />}
       <ExtraDirectives value={a.extra} onCommit={(v) => upd((d) => void (d.extra = v))} />
-      <button className="btn primary run" onClick={() => runMain()} disabled={status === "running"} title="Run (Ctrl+Enter)">
+      {/* never disabled: live mode's own short runs would swallow a click that lands on one */}
+      <button className="btn primary run" onClick={() => runMain()} aria-busy={status === "running"} title="Run (Ctrl+Enter)">
         {status === "running" ? "Simulating…" : status === "loading" ? "Loading engine…" : "Run simulation ▶"}
       </button>
       {live && lastRunWasSlow() && <p className="note">This analysis is slow, so live mode only updates the schematic values. Press Run to refresh plots.</p>}
@@ -308,7 +309,7 @@ function SweepSection() {
               onRemove={() => set({ more: (sw?.more ?? []).filter((_, j) => j !== k) })}
             />
           ))}
-          {(sw?.more?.length ?? 0) < 2 && (
+          {(sw?.more?.length ?? 0) < MAX_DIMS - 1 && (
             <button
               className="link span2"
               onClick={() => {

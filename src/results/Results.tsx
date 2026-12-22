@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { evalExpr, ExprError } from "./expr";
 import { PALETTE, useStore } from "../store/store";
-import { isInternal, vectorLabels } from "../sim/runner";
+import { isInternal, lastRunWasSlow, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
@@ -101,10 +102,43 @@ function ResizeHandle() {
   );
 }
 
+/**
+ * True when the circuit has been edited since the results were simulated and nothing is about to
+ * refresh them: live mode re-runs a fast analysis by itself, but not a slow one.
+ */
+function useStale(): boolean {
+  const { has, sig, circuit, mode, custom, live, status } = useStore(
+    useShallow((s) => ({ has: !!s.result, sig: s.resultSig, circuit: s.circuit, mode: s.netlistMode, custom: s.customNetlist, live: s.live, status: s.status })),
+  );
+  const now = useDeferredValue(circuit);
+  const differs = useMemo(() => has && sig !== null && runSignature(now, mode, custom) !== sig, [has, sig, now, mode, custom]);
+  return differs && status !== "running" && status !== "loading" && !(live && mode !== "custom" && !lastRunWasSlow());
+}
+
+function StaleStrip() {
+  if (!useStale()) return null;
+  return (
+    <div className="warn-strip" role="status">
+      <span aria-hidden>⚠</span>
+      <span className="warn-text">These results are out of date: the circuit or its settings have changed since this run.</span>
+      <button className="link" onClick={() => void runMain()}>
+        Run again
+      </button>
+    </div>
+  );
+}
+
 function StatusPill({ status }: { status: string }) {
+  const stale = useStale();
   // a run that only converged through a fallback, or stopped early, is not plainly "Done"
   const caveat = useStore((s) => (s.result?.convergence ? "convergence" : s.result?.stoppedAt !== undefined ? "stopped" : null));
   const set = useStore((s) => s.set);
+  if (status === "done" && stale)
+    return (
+      <button className="pill pill-warn" title="The circuit has changed since this run. Run it again (Ctrl+Enter)" onClick={() => void runMain()}>
+        Out of date
+      </button>
+    );
   if (status === "done" && caveat)
     return (
       <button className="pill pill-warn" title="Open the Log for the details" onClick={() => set({ bottomTab: "log", bottomOpen: true })}>
@@ -224,6 +258,7 @@ function ResultsView() {
     <>
       {simError && <ErrorBox msg={simError} compact />}
       {!simError && simHint && <HintBox msg={simHint} />}
+      <StaleStrip />
       {!simError && !simHint && <WarningStrip />}
       {result.kind === "op" ? <OpTable r={result} /> : <Charts r={result} />}
     </>
@@ -439,9 +474,10 @@ function Charts({ r }: { r: SimResult }) {
       }
     return m;
   }, [r, magMode, phaseMode]);
-  const magUnit = magMode === "lin" ? unitOf(r.vectors[0] ?? { name: "", type: "voltage", re: [] }) || "V" : "dB";
-
   const visible = r.vectors.filter((v) => traces[v.name]?.visible);
+  // the axis names a unit only when every plotted signal has it
+  const magUnits = [...new Set(visible.map(unitOf))];
+  const magUnit = magMode === "dB" ? "dB" : magUnits.length === 1 ? magUnits[0] : "";
   // swept runs are named "v(out) @ R1=2k": label the base vector, keep the run
   const label = (n: string) => {
     const { base, run } = splitSwept(n);
@@ -601,7 +637,7 @@ function Charts({ r }: { r: SimResult }) {
         {mode !== "spectrum" && visible.some((v) => splitSwept(v.name).run) && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
         {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
           <div className="cursor-wrap">
-            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} magUnit={magUnit} />
+            <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
           </div>
         )}
       </div>
@@ -688,7 +724,7 @@ function CornerTable({
           {rows.map((row) => (
             <tr key={row.base}>
               <td>
-                {label(row.base)} <span className="muted">· {row.runs} runs</span>
+                {label(row.base)} <span className="muted">· {row.runs} {row.runs === 1 ? "run" : "runs"}</span>
               </td>
               {row.cols.map((c) => (
                 <td key={c.what}>
@@ -787,9 +823,10 @@ function CursorTable({
   color,
   derived,
   xUnit,
-  magUnit = "dB",
+  linear,
 }: {
-  magUnit?: string;
+  /** a frequency response's magnitudes are in the signals' own units, not dB */
+  linear?: boolean;
   r: SimResult;
   cursors: Cursors;
   visible: string[];
@@ -806,7 +843,7 @@ function CursorTable({
   for (const n of visible) {
     const v = r.vectors.find((q) => q.name === n)!;
     if (r.complex) {
-      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: magUnit, vals: derived.get(n)!.mag! });
+      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: linear ? unitOf(v) : "dB", vals: derived.get(n)!.mag! });
       rows.push({ name: `${label(n)} phase`, color: color(n), unit: "°", vals: derived.get(n)!.phase! });
     } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
   }

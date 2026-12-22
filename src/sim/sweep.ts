@@ -17,7 +17,10 @@ export const SWEEP_SEP = " @ ";
 export const sweepableParams = (part: PartInstance): ParamDef[] => getDef(part.type).params.filter((q) => q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
 
 /** A SPICE-style number: 2200 -> "2.2k", 1e6 -> "1Meg", 1e-6 -> "1u". */
-export const spiceNum = (v: number) => eng(v, "", 3).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");
+export const spiceNum = (v: number, digits = 3) => eng(v, "", digits).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");
+
+/** Digits for computed sweep values: 2k ±0.1% must stay 1.998k and 2.002k, not three runs at 2k. */
+const EXACT = 6;
 
 /** Preferred values (E6), the ones a designer reaches for first. */
 const E6 = [1, 1.5, 2.2, 3.3, 4.7, 6.8];
@@ -50,7 +53,11 @@ export function sweepValues(text: string): string[] {
     if (!Number.isFinite(a) || !Number.isFinite(b) || !(n >= 2)) return [];
     const log = range[1].toLowerCase() === "log";
     if (log && !(a > 0 && b > 0)) return [];
-    return Array.from({ length: n }, (_, k) => spiceNum(log ? a * (b / a) ** (k / (n - 1)) : a + ((b - a) * k) / (n - 1)));
+    const at = (k: number) => (log ? a * (b / a) ** (k / (n - 1)) : a + ((b - a) * k) / (n - 1));
+    const list = (digits: number) => Array.from({ length: n }, (_, k) => spiceNum(at(k), digits));
+    // points on a log scale are arbitrary, so round ones read better, unless a narrow range would merge them
+    const short = list(3);
+    return log && new Set(short).size === n ? short : list(EXACT);
   }
   const tol = /^(\S+)\s*(?:±|\+-|\+\/-)\s*([\d.]+)\s*%(?:\s+mc\s+(\d+))?$/i.exec(t);
   if (tol) {
@@ -59,9 +66,9 @@ export function sweepValues(text: string): string[] {
     if (tol[3]) {
       const n = Math.min(MAX_SWEEP, parseInt(tol[3], 10));
       const r = rng(Math.round(v * 1e15) ^ n);
-      return Array.from({ length: n }, () => spiceNum(v * (1 + pct * (2 * r() - 1))));
+      return Array.from({ length: n }, () => spiceNum(v * (1 + pct * (2 * r() - 1)), EXACT));
     }
-    return [spiceNum(v * (1 - pct)), tol[1], spiceNum(v * (1 + pct))];
+    return [spiceNum(v * (1 - pct), EXACT), tol[1], spiceNum(v * (1 + pct), EXACT)];
   }
   return t
     .split(/[\s,;]+/)
@@ -71,7 +78,9 @@ export function sweepValues(text: string): string[] {
 }
 
 /** Most runs a sweep of several variables makes (every combination of their values). */
-export const MAX_RUNS = 36;
+export const MAX_RUNS = 100;
+/** Most variables one sweep combines: a difference amplifier's four resistors, and one more. */
+export const MAX_DIMS = 5;
 
 export interface SweepDim {
   part: PartInstance;

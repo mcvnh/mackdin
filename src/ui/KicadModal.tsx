@@ -25,13 +25,13 @@ export function KicadModal() {
   const stress = useMemo(() => {
     const m = new Map<string, PartStress>();
     if (tran) {
-      for (const [id, st] of tran.parts) m.set(id, { pAvg: st.pAvg, vMax: Math.max(Math.abs(st.vMax ?? 0), Math.abs(st.vMin ?? 0)) });
+      for (const [id, st] of tran.parts) m.set(id, { pAvg: st.pAvg, iRms: st.iRms, vMax: Math.max(Math.abs(st.vMax ?? 0), Math.abs(st.vMin ?? 0)) });
     } else if (liveOp) {
       const nets = extractNets(circuit);
       for (const p of circuit.parts) {
         const pins = nets.pinNets.get(p.id);
         const v = partVoltage(pins, liveOp.nodeV);
-        m.set(p.id, { pAvg: dissipation(pins, liveOp.nodeV, liveOp.partI[p.id], liveOp.pinI?.[p.id]), vMax: v === undefined ? undefined : Math.abs(v) });
+        m.set(p.id, { pAvg: dissipation(pins, liveOp.nodeV, liveOp.partI[p.id], liveOp.pinI?.[p.id]), iRms: liveOp.partI[p.id] === undefined ? undefined : Math.abs(liveOp.partI[p.id]), vMax: v === undefined ? undefined : Math.abs(v) });
       }
     }
     return m;
@@ -51,7 +51,7 @@ export function KicadModal() {
       <p className="muted small">
         {res.parts} part{res.parts === 1 ? "" : "s"} on {res.nets} net{res.nets === 1 ? "" : "s"}.
         {res.omitted.length ? ` Meters and probes are left out (${res.omitted.join(", ")}).` : ""} Supplies, switches and other parts that sit off the board become connectors.{" "}
-        {sizedFrom ? `Resistor, capacitor and heatsink sizes come from ${sizedFrom}.` : "Run a simulation first to size resistors, capacitors and heatsinks from the real power and voltage."}
+        {sizedFrom ? `Resistor, capacitor, inductor and heatsink sizes come from ${sizedFrom}.` : "Run a simulation first to size resistors, capacitors, inductors and heatsinks from the real power, current and voltage."}
       </p>
       <div className="kicad-mount">
         <span className="lbl">Default footprints</span>

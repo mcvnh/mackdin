@@ -9,11 +9,11 @@ import { NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { dissipation, mergeOverloads, overloadOf, packageOf, partVoltage, stressesOf, stressOverload, stressValues } from "../model/power";
+import { dissipation, mergeOverloads, overloadOf, packageOf, partVoltage, ratedByAverage, ratingOf, stressesOf, stressOverload, stressValues } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
-import { FOOTPRINT_PRESETS, PCB_FP, PCB_MPN, footprintOf, heatsinkFor } from "../model/kicad";
+import { PCB_FP, PCB_MPN, footprintOf, heatsinkFor, presetsFor } from "../model/kicad";
 import type { PartInstance } from "../model/types";
 import { usePlayback } from "../sim/playback";
 import { useTranStats } from "../sim/useTranStats";
@@ -183,7 +183,7 @@ function PcbSection({ part }: { part: PartInstance }) {
   const setParam = useStore((s) => s.setParam);
   const auto = footprintOf({ ...part, params: { ...part.params, [PCB_FP]: "" } });
   if (!auto) return null;
-  const presets = FOOTPRINT_PRESETS[part.type] ?? [];
+  const presets = presetsFor(part);
   const own = part.params[PCB_FP] ?? "";
   const listId = `fp-${part.id}`;
   return (
@@ -210,7 +210,7 @@ function PcbSection({ part }: { part: PartInstance }) {
 /** "R_0805_2012Metric" -> "0805", "SOT-23" stays, "TO-92_Inline" -> "TO-92". */
 const shortFp = (fp: string) => {
   const n = fp.split(":").pop()!;
-  return /_(\d{4})_\d{4}Metric$/.exec(n)?.[1] ?? n.replace(/^(R|C|L|D|LED|CP)_/, "").replace(/_(Inline|Vertical|Horizontal).*$/, "").replace(/_W7\.62mm$|_3\.9x4\.9mm_P1\.27mm$|_3x3mm_P0\.65mm$/, "");
+  return /_(\d{4})_\d{4}Metric$/.exec(n)?.[1] ?? n.replace(/^(R|C|L|D|LED|CP)_/, "").replace(/_(Inline|Vertical|Horizontal).*$/, "").replace(/_W7\.62mm$|_3\.9x[48]\.[79]mm_P1\.27mm$|_3x3mm_P0\.65mm$/, "");
 };
 /** A short name typed in ("0603", "SOT-23") becomes its preset's full KiCad name. */
 const expandFp = (v: string, presets: string[]) => (v && !v.includes(":") ? (presets.find((p) => shortFp(p).toLowerCase() === v.toLowerCase()) ?? v) : v);
@@ -504,10 +504,11 @@ function CircuitInfo() {
  * How hot the part's junction runs in 40 °C air with no heatsink, and the heatsink it needs to stay
  * under 125 °C: Tj = Ta + P·θja, and θsa = ΔT/P − θjc − θcs with one.
  */
-function JunctionReadout({ pkg, p }: { pkg: string; p: number }) {
+function JunctionReadout({ pkg, p, thetaJa }: { pkg: string; p: number; thetaJa?: number }) {
   const ja: Record<string, number> = { "TO-220": 62, "TO-92": 200, "SOT-223": 90, "DIP-8": 100, "SOT-23": 300, "SOIC-8": 160 };
-  if (!ja[pkg] || !(p > 0.01)) return null;
-  const tj = 40 + p * ja[pkg];
+  const theta = thetaJa ?? ja[pkg];
+  if (!theta || !(p > 0.01)) return null;
+  const tj = 40 + p * theta;
   const hs = heatsinkFor(pkg, p);
   return (
     <>
@@ -706,6 +707,32 @@ function PartInspector({ partId }: { partId: string }) {
               <dd>{liveEng(ps.iPeak ?? 0, "A", 4)}</dd>
             </>
           )}
+          {ps.pins && ps.pins.length > 2 &&
+            ps.pins.map((q, k) => (
+              <Fragment key={k}>
+                <dt>I({def.pins[k].name})</dt>
+                <dd>
+                  {liveEng(q.rms, "A", 3)} RMS, {liveEng(q.peak, "A", 3)} peak
+                </dd>
+              </Fragment>
+            ))}
+          {ps.pins?.length === 2 && (
+            <>
+              <dt>Current RMS</dt>
+              <dd>{liveEng(ps.pins[0].rms, "A", 4)}</dd>
+              <dt>Current peak</dt>
+              <dd>{liveEng(ps.pins[0].peak, "A", 4)}</dd>
+            </>
+          )}
+          {ratedByAverage(part) && ps.iAvg !== undefined && (
+            <>
+              <dt>Current avg</dt>
+              <dd>
+                {liveEng(ps.iAvg, "A", 4)}
+                {ratingOf(part) && <span className="muted"> of {eng(ratingOf(part)!.max, "A")} rated</span>}
+              </dd>
+            </>
+          )}
           {part.type === "transformer" && ps.vSecRms !== undefined && ps.iRms !== undefined && (
             <>
               <dt>Secondary</dt>
@@ -726,7 +753,7 @@ function PartInspector({ partId }: { partId: string }) {
               </dd>
             </>
           )}
-          {pkg && ps.pAvg !== undefined && <JunctionReadout pkg={pkg.pkg} p={ps.pAvg} />}
+          {pkg && ps.pAvg !== undefined && <JunctionReadout pkg={pkg.pkg} p={ps.pAvg} thetaJa={pkg.thetaJa} />}
           {ps.vMax !== undefined && (part.type === "electrolytic" || part.type === "capacitor" || part.type === "diode" || part.type === "zener" || part.type === "schottky") && (
             <>
               <dt>Voltage max / min</dt>

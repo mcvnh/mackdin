@@ -69,6 +69,13 @@ export function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
+      // Ctrl+Enter runs from a field too, once leaving it has saved its value (dialogs, the parts
+      // search and the plot's own boxes use Enter themselves; the netlist editor has its own shortcut)
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.defaultPrevented && !confirmOpen() && t?.closest?.("input, textarea, select") && !t.closest("[role=dialog], .parts-panel, .bottom, .cm-editor")) {
+        e.preventDefault();
+        t.blur();
+        return void runMain();
+      }
       if (t?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]") || confirmOpen()) return;
       const st = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
