@@ -1,13 +1,14 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { MAX_BODY, handleCircuits, type DB, type Stmt } from "../worker/circuits";
+import { MAX_BODY, handleCircuits, type AccountLimits, type DB, type Stmt } from "../worker/circuits";
 import { deleteUserData } from "../worker/accountCleanup";
 import { EXAMPLES } from "../src/io/examples";
 import { handleComponents } from "../worker/components";
 import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitMeta } from "../worker/circuitShares";
 import { CIRCUIT_ID, circuitRoute, newCircuitId } from "../src/io/circuitId";
 import { SHARE_ID, handleShares, imageType, openShare, openShareImage, shareMeta, type Bucket } from "../worker/shares";
+import { UNLIMITED, isUnlimited } from "../worker/unlimited";
 import { LIMITS } from "../src/io/limits";
 import { googleCaptcha, handleRequests, type CaptchaCheck } from "../worker/requests";
 import { applyVote } from "../src/io/requests";
@@ -29,13 +30,13 @@ function testDb(): DB & { raw: DatabaseSync } {
   return { raw, prepare: (sql) => stmt(sql) };
 }
 
-function client(db: DB, user: string) {
+function client(db: DB, user: string, limits?: AccountLimits) {
   let t = 1_000_000;
   const clock = () => (t += 1000);
   return async (method: string, path: string, body?: unknown) => {
     const url = new URL(`https://oc.test/api/circuits${path}`);
     const req = new Request(url, { method, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
-    const res = await handleCircuits(req, url, db, user, clock);
+    const res = await handleCircuits(req, url, db, user, clock, undefined, limits);
     return { status: res.status, data: res.status === 204 ? null : await res.json() };
   };
 }
@@ -215,12 +216,12 @@ function fakeBucket() {
 }
 
 /** Like client(), for another API area. */
-function area(db: DB, user: string, name: "components" | "shares", images?: Bucket) {
+function area(db: DB, user: string, name: "components" | "shares", images?: Bucket, limits?: AccountLimits) {
   return async (method: string, path: string, body?: unknown) => {
     const url = new URL(`https://oc.test/api/${name}${path}`);
     const raw = body instanceof Uint8Array;
     const req = new Request(url, { method, body: body === undefined ? undefined : raw ? (body as Uint8Array<ArrayBuffer>) : JSON.stringify(body) });
-    const res = name === "components" ? await handleComponents(req, url, db, user) : await handleShares(req, url, db, user, Date.now, images);
+    const res = name === "components" ? await handleComponents(req, url, db, user, Date.now, limits) : await handleShares(req, url, db, user, Date.now, images, limits);
     return { status: res.status, data: res.status === 204 ? null : await res.json() };
   };
 }
@@ -317,6 +318,39 @@ describe("account limits (worker)", () => {
     expect((await alice("POST", "", { circuit: board(1) })).status).toBe(201);
     // another user has their own allowance
     expect((await client(db, "bob")("POST", "", { circuit: board(1) })).status).toBe(201);
+  });
+
+  it("an unlimited account keeps any number of boards, components and links, of any size the database holds", async () => {
+    const db = testDb();
+    const alice = client(db, "alice", UNLIMITED);
+    const big = board(LIMITS.parts + 100, MAX_BODY * 2);
+    let id = "";
+    for (let i = 0; i < LIMITS.circuits + 3; i++) {
+      const made = await alice("POST", "", { circuit: big });
+      expect(made.status).toBe(201);
+      id = made.data.id;
+    }
+    expect((await alice("PUT", `/${newCircuitId()}`, { circuit: big, create: true })).status).toBe(201);
+    expect((await alice("PUT", `/${id}`, { circuit: big })).status).toBe(200);
+    expect((await alice("POST", `/${id}/duplicate`)).status).toBe(201);
+    // over what a database row can hold: a clear refusal, counted in bytes
+    expect((await alice("POST", "", { circuit: board(1, UNLIMITED.body) })).status).toBe(413);
+    expect((await alice("POST", "", { circuit: { ...board(1), title: "Ω".repeat(UNLIMITED.body / 2) } })).status).toBe(413);
+
+    const comps = area(db, "alice", "components", undefined, UNLIMITED);
+    for (let i = 0; i < LIMITS.components + 2; i++) expect((await comps("PUT", `/c${i}`, { component: { ...comp(`c${i}`, 1), spice: "*".repeat(MAX_BODY) } })).status).toBe(200);
+    const shares = area(db, "alice", "shares", undefined, UNLIMITED);
+    for (let i = 0; i < LIMITS.shares + 2; i++) expect((await shares("POST", "", { circuit: big })).status).toBe(201);
+  });
+
+  it("matches unlimited accounts by whole, verified email", () => {
+    const user = (email: string, emailVerified = true) => ({ email, emailVerified });
+    const list = "Ann@Example.com, bob@example.com\ncy@example.com";
+    for (const e of ["ann@example.com", "BOB@example.com", "cy@example.com"]) expect(isUnlimited(user(e), list)).toBe(true);
+    for (const e of ["n@example.com", "bob@example.co", "dee@example.com", ""]) expect(isUnlimited(user(e), list)).toBe(false);
+    expect(isUnlimited(user("bob@example.com", false), list)).toBe(false);
+    for (const l of [undefined, "", " , "]) expect(isUnlimited(user("bob@example.com"), l)).toBe(false);
+    expect(isUnlimited(user(""), "a@example.com,")).toBe(false);
   });
 
   it("boards saved before the limits stay readable and renamable", async () => {

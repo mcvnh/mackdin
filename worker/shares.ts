@@ -14,7 +14,7 @@
  * (the small Bucket interface below) so tests run on node.
  */
 import { LIMITS } from "../src/io/limits";
-import { checkBoard, cleanTitle, fail, json, overLimit, readCircuit, readJson, type DB } from "./circuits";
+import { STANDARD, checkBoard, cleanTitle, fail, json, overLimit, readCircuit, readJson, type DB } from "./circuits";
 
 const ID_LEN = 8;
 const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no look-alikes (l 1 I O 0 o)
@@ -93,7 +93,7 @@ export async function openShare(id: string, db: DB): Promise<Response> {
 }
 
 /** Everything but opening a share: needs the signed-in user. */
-export async function handleShares(req: Request, url: URL, db: DB, userId: string, now = Date.now, images?: Bucket): Promise<Response> {
+export async function handleShares(req: Request, url: URL, db: DB, userId: string, now = Date.now, images?: Bucket, limits = STANDARD): Promise<Response> {
   const [id, extra] = url.pathname.replace(/\/+$/, "").split("/").slice(3);
   const method = req.method;
 
@@ -117,17 +117,17 @@ export async function handleShares(req: Request, url: URL, db: DB, userId: strin
       return json({ shares: results });
     }
     if (method === "POST") {
-      const d = await readJson(req);
+      const d = await readJson(req, limits.body);
       if (d instanceof Response) return d;
       const c = readCircuit(d.circuit);
       if (typeof c === "string") return fail(400, c);
       const title = cleanTitle(c.title, "Untitled circuit");
       const body = JSON.stringify({ ...c, title });
       // any size of board can be shared (a Drive board too), as long as the snapshot fits
-      const bad = checkBoard(c, body, false);
+      const bad = checkBoard(c, body, limits, false);
       if (bad) return bad;
       const count = await db.prepare(`select count(*) as n from shares where user_id = ?`).bind(userId).first<{ n: number }>();
-      if ((count?.n ?? 0) >= LIMITS.shares) return overLimit("shares");
+      if ((count?.n ?? 0) >= limits.shares) return overLimit("shares");
       const created = now();
       // 56^8 ids: a clash is very unlikely, but never overwrite one
       for (let i = 0; i < 5; i++) {
