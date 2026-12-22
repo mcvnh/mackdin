@@ -1,3 +1,4 @@
+import { eng } from "../model/units";
 import type { SimResult, Vector } from "../sim/engine";
 
 export interface Series {
@@ -12,7 +13,7 @@ const isMotorSpeed = (name: string) => /^v\(r[^()]*_w\)$/i.test(name);
 const isPower = (name: string) => /^v\(v[^()]*_pw\)$/i.test(name);
 
 export const unitOf = (v: Vector) =>
-  v.type === "current" ? "A" : v.type === "power" ? "W" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
+  v.type === "current" ? "A" : v.type === "power" ? "W" : v.type === "resistance" ? "Ω" : v.type === "conductance" ? "S" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
 
 /** Floor for magnitudes in dB: a net with no AC on it (a supply rail) would otherwise be −∞ dB and wreck the axis. */
 export const DB_FLOOR = -200;
@@ -96,4 +97,24 @@ export function download(name: string, text: string, type = "text/plain") {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Labels for an axis's ticks, with enough digits to tell neighbouring ones apart: ripple on a large
+ * DC level reads 11.765 V, 11.77 V… rather than 11.8 V on every line.
+ */
+export function tickLabels(ticks: (number | null)[], unit: string): string[] {
+  const vals = ticks.filter((v): v is number => v != null);
+  const step = vals.slice(1).reduce((m, v, i) => (v !== vals[i] ? Math.min(m, Math.abs(v - vals[i])) : m), Infinity);
+  if (!Number.isFinite(step)) return ticks.map((v) => (v == null ? "" : eng(v, unit, 3)));
+  // digits in the step itself (0.025 has two)
+  let own = 1;
+  while (own < 4 && Math.abs(Number(step.toPrecision(own)) - step) > 1e-3 * step) own++;
+  const exp = (v: number) => Math.floor(Math.log10(Math.abs(v)) + 1e-9);
+  return ticks.map((v) => {
+    if (v == null) return "";
+    // a tick that should be zero can come out as 1e-17
+    if (Math.abs(v) < step * 1e-6) return eng(0, unit);
+    return eng(v, unit, Math.min(9, Math.max(3, exp(v) - exp(step) + own)));
+  });
 }

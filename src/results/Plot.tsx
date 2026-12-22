@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { eng } from "../model/units";
-import { interp } from "./data";
+import { interp, tickLabels } from "./data";
 import { useStore } from "../store/store";
 
 export interface PlotSeries {
@@ -34,6 +34,9 @@ interface Props {
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
+
+/** Axis width for its labels (about 6.3 px a character), so a longer one isn't cut off. */
+const labelRoom = (_u: uPlot, labels: string[] | null) => Math.max(62, Math.ceil(Math.max(0, ...(labels ?? []).map((l) => l?.length ?? 0)) * 6.3) + 16);
 
 export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title, marker = null }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -69,14 +72,14 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
           ...axisBase,
           space: 60,
           // on log axes only label decades (1, 10, 100...) to avoid clutter
-          values: (_u, vals) => vals.map((v) => (v == null || (xLog && Math.abs(Math.log10(Math.abs(v)) % 1) > 1e-6) ? "" : eng(v, xUnit, 3))),
+          values: (_u, vals) => (xLog ? vals.map((v) => (v == null || Math.abs(Math.log10(Math.abs(v)) % 1) > 1e-6 ? "" : eng(v, xUnit, 3))) : tickLabels(vals, xUnit)),
           size: 30,
         },
         {
           ...axisBase,
           scale: onlyRight ? "A" : "V",
-          values: (_u, vals) => vals.map((v) => (v == null ? "" : eng(v, onlyRight ? (yUnits[1] ?? "") : yUnits[0], 3))),
-          size: 62,
+          values: (_u, vals) => tickLabels(vals, onlyRight ? (yUnits[1] ?? "") : yUnits[0]),
+          size: labelRoom,
         },
         ...(twoAxes
           ? [
@@ -85,8 +88,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
                 scale: "A",
                 side: 1 as const,
                 grid: { show: false },
-                values: (_u: uPlot, vals: number[]) => vals.map((v) => (v == null ? "" : eng(v, yUnits[1] ?? "", 3))),
-                size: 62,
+                values: (_u: uPlot, vals: number[]) => tickLabels(vals, yUnits[1] ?? ""),
+                size: labelRoom,
               },
             ]
           : []),

@@ -119,7 +119,14 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
       falls.push(cross(t, y, k, mid, false));
     }
   }
-  if (rises.length >= 2) {
+  // a frequency needs cycles that repeat: at least two alike (rise to rise, or fall to fall). A single
+  // pulse, or a switching event that crosses the midpoint a few times, has none. Nor has the ringing
+  // after one, however regular: the cycles have to fill a fair part of the run.
+  const gaps = [rises, falls].flatMap((e) => e.slice(1).map((v, i) => v - e[i])).sort((a, b) => a - b);
+  const typical = gaps[Math.floor(gaps.length / 2)];
+  const alike = gaps.filter((g) => Math.abs(g - typical) <= 0.2 * typical);
+  const periodic = gaps.length >= 2 && alike.length >= 0.7 * gaps.length && alike.reduce((a, b) => a + b, 0) >= 0.5 * span;
+  if (rises.length >= 2 && periodic) {
     const per = (rises[rises.length - 1] - rises[0]) / (rises.length - 1);
     out.push(["Frequency", `${eng(1 / per, "Hz", 4)} (T ${eng(per, "s", 3)})`]);
     const r0 = rises[rises.length - 2];
@@ -139,7 +146,9 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
       const settled = after[Math.floor(after.length / 2)];
       const peak = Math.max(...y.slice(i90, Math.min(n, i90 + Math.max(10, after.length))));
       const ov = (100 * (peak - settled)) / Math.max(1e-12, settled - min);
-      if (ov > 0.5) out.push(["Overshoot", `${ov.toFixed(1)} %`]);
+      // overshoot is a step response's: the output starts low and rises once, or does so every cycle.
+      // A drain that is clamped as a coil turns off starts high, and its peak is not an overshoot.
+      if (ov > 0.5 && (periodic || (rises.length === 1 && y[0] < mid))) out.push(["Overshoot", `${ov.toFixed(1)} %`]);
     }
   }
   return out;

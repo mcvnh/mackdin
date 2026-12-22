@@ -1,5 +1,6 @@
 import type { SimResult, Vector } from "../sim/engine";
 import { parseSpice } from "../model/units";
+import { unitOf } from "./data";
 
 /**
  * Expression traces: a signal computed from others, such as V(out)/V(in) for a gain, V(a)-V(b) for a
@@ -11,7 +12,27 @@ import { parseSpice } from "../model/units";
  * A signal is a vector name (v(out), i(r1)), or a label shown in the signal list ("V(out)", "I(R1)").
  */
 type C = [number, number];
-type Node = (k: number) => C;
+type Eval = (k: number) => C;
+/** Powers of volt and ampere: [1, 1] is a watt. null: no meaningful unit; "any": a bare number, which takes the other side's unit. */
+type Dim = [number, number] | null | "any";
+interface Node {
+  f: Eval;
+  d: Dim;
+}
+
+const DIMS: Record<string, Dim> = { V: [1, 0], A: [0, 1], W: [1, 1], Ω: [1, -1], S: [-1, 1] };
+const UNITS: Record<string, string> = { "1,0": "V", "0,1": "A", "1,1": "W", "1,-1": "Ω", "-1,1": "S" };
+/** The vector type each unit is stored as: it picks the unit and the axis (currents go on the right). */
+const TYPES: Record<string, string> = { V: "voltage", A: "current", W: "power", Ω: "resistance", S: "conductance" };
+
+/** The unit of a sum: both sides', when they agree. */
+const sumDim = (a: Dim, b: Dim): Dim => (a === "any" ? b : b === "any" ? a : a && b && a[0] === b[0] && a[1] === b[1] ? a : null);
+const mulDim = (a: Dim, b: Dim, s: 1 | -1): Dim => {
+  if (!a || !b) return null;
+  if (a === "any" && b === "any") return "any";
+  const [p, q] = [a === "any" ? [0, 0] : a, b === "any" ? [0, 0] : b];
+  return [p[0] + s * q[0], p[1] + s * q[1]];
+};
 
 const FNS: Record<string, (a: C) => C> = {
   abs: ([a, b]) => [Math.hypot(a, b), 0],
@@ -42,10 +63,9 @@ function resolver(r: SimResult, labels: Record<string, string>, run?: string) {
 }
 
 /** Compile an expression; throws ExprError with a readable message. */
-export function compileExpr(src: string, r: SimResult, labels: Record<string, string> = {}, run?: string): { at: Node; unit: string } {
+export function compileExpr(src: string, r: SimResult, labels: Record<string, string> = {}, run?: string): { at: Eval; unit: string } {
   const find = resolver(r, labels, run);
   let pos = 0;
-  const units = new Set<string>();
   const ws = () => {
     while (src[pos] === " ") pos++;
   };
@@ -62,7 +82,7 @@ export function compileExpr(src: string, r: SimResult, labels: Record<string, st
       pos++;
       const b = term();
       const l = a;
-      a = op === "+" ? (k) => add(l(k), b(k)) : (k) => add(l(k), neg(b(k)));
+      a = { f: op === "+" ? (k) => add(l.f(k), b.f(k)) : (k) => add(l.f(k), neg(b.f(k))), d: sumDim(l.d, b.d) };
     }
   };
   const term = (): Node => {
@@ -73,14 +93,14 @@ export function compileExpr(src: string, r: SimResult, labels: Record<string, st
       pos++;
       const b = unary();
       const l = a;
-      a = op === "*" ? (k) => mul(l(k), b(k)) : (k) => div(l(k), b(k));
+      a = op === "*" ? { f: (k) => mul(l.f(k), b.f(k)), d: mulDim(l.d, b.d, 1) } : { f: (k) => div(l.f(k), b.f(k)), d: mulDim(l.d, b.d, -1) };
     }
   };
   const unary = (): Node => {
     if (peek() === "-") {
       pos++;
       const a = unary();
-      return (k) => neg(a(k));
+      return { f: (k) => neg(a.f(k)), d: a.d };
     }
     return atom();
   };
@@ -98,7 +118,7 @@ export function compileExpr(src: string, r: SimResult, labels: Record<string, st
       pos += num[0].length;
       const v = parseSpice(num[0]);
       if (!Number.isFinite(v)) throw new ExprError(`"${num[0]}" isn't a number`);
-      return () => [v, 0];
+      return { f: () => [v, 0], d: "any" };
     }
     const id = /^[a-zA-Z_][\w.]*/.exec(src.slice(pos));
     if (!id) throw new ExprError(ch === undefined ? "the expression ends too early" : `unexpected "${ch}" at position ${pos + 1}`);
@@ -118,23 +138,22 @@ export function compileExpr(src: string, r: SimResult, labels: Record<string, st
       const ref = `${name}${src.slice(start, pos)}`;
       const v = find(ref);
       if (!v) throw new ExprError(`no signal called ${ref} in this run`);
-      units.add(v.type === "current" ? "A" : "V");
       const re = v.re;
       const im = v.im;
-      return (k) => [re[k] ?? NaN, im?.[k] ?? 0];
+      return { f: (k) => [re[k] ?? NaN, im?.[k] ?? 0], d: DIMS[unitOf(v)] ?? null };
     }
     const fn = FNS[name.toLowerCase()];
     if (!fn) throw new ExprError(`unknown function "${name}" (use abs, sqrt or db)`);
     expect("(");
     const a = sum();
     expect(")");
-    return (k) => fn(a(k));
+    const kind = name.toLowerCase();
+    return { f: (k) => fn(a.f(k)), d: kind === "abs" ? a.d : kind === "sqrt" && Array.isArray(a.d) ? [a.d[0] / 2, a.d[1] / 2] : null };
   };
   const at = sum();
   if (peek() !== undefined) throw new ExprError(`unexpected "${src[pos]}" at position ${pos + 1}`);
-  // a plain unit only when it's obvious (one kind of signal, added/subtracted); otherwise none
-  const unit = /[*/]/.test(src) ? (/^\s*[vV]\(.*\)\s*\*\s*[iI]\(|^\s*[iI]\(.*\)\s*\*\s*[vV]\(/.test(src) ? "W" : "") : units.size === 1 ? [...units][0] : "";
-  return { at, unit };
+  const unit = Array.isArray(at.d) ? (UNITS[at.d.join(",")] ?? "") : "";
+  return { at: at.f, unit };
 }
 
 const add = (a: C, b: C): C => [a[0] + b[0], a[1] + b[1]];
@@ -164,7 +183,7 @@ export function evalExpr(src: string, r: SimResult, labels: Record<string, strin
       if (im) im[k] = b;
     }
     // the type picks the axis: currents go on the right, everything else on the left
-    return { name: `${EXPR_PREFIX}${src.trim()}${run ? ` @ ${run}` : ""}`, type: unit === "A" ? "current" : unit === "V" ? "voltage" : unit === "W" ? "power" : "expression", re, im };
+    return { name: `${EXPR_PREFIX}${src.trim()}${run ? ` @ ${run}` : ""}`, type: TYPES[unit] ?? "expression", re, im };
   };
   return runs.length ? runs.map(one) : [one()];
 }
