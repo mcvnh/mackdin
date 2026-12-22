@@ -31,22 +31,26 @@ const softClamp0 = (u: string, hi: number, eps: number) => `(${hi}-${softRamp(`$
  * with a zero that keeps it stable into any output capacitor) charges node x, one volt per ampere;
  * junction diodes clamp it at the current limit and stop it going negative, and the current through
  * the last one is copied to the output. The solver steps diodes carefully, so unlike a hard corner in
- * a formula this converges from no load to a short.
+ * a formula this converges from no load to a short. The amplifier gives at most REG_DRIVE amperes:
+ * whatever it gives beyond the limit goes into the limiting diode, whose own drop is added to the
+ * limit, so the drive has to be bounded and that diode stiff. The offset cancels the two diodes' drops.
  */
 const regPass = (b: string, vin: string, vout: string, ref: string, vset: string, drop: string, ilim: string, gm: number): string[] => [
-  `${b}_e 0 ${b}_x I=${gm}*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`,
+  `${b}_e 0 ${b}_x I=${softMin(`${gm}*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`, `${REG_DRIVE}`, 2)}`,
   `R${b}_x ${b}_x 0 1`,
   `C${b}_x ${b}_x ${b}_z 62.5u`,
   `R${b}_z ${b}_z 0 8m`,
-  `D${b}_h ${b}_x ${b}_h OC_REG`,
-  `V${b}_h ${b}_h 0 ${ilim}`,
+  `D${b}_h ${b}_x ${b}_h OC_REGLIM`,
+  `V${b}_h ${b}_h ${b}_o ${ilim}`,
+  `V${b}_o ${b}_o 0 -12m`,
   `D${b}_l 0 ${b}_x OC_REG`,
   `D${b}_p ${b}_x ${b}_y OC_REG`,
   `R${b}_y ${b}_y ${b}_s 1`,
   `V${b}_s ${b}_s 0 0`,
   `F${b}_p ${vin} ${vout} V${b}_s 1`,
 ];
-const REG_DIODE = ".model OC_REG D(Is=1n N=0.05 Rs=1m)";
+const REG_DRIVE = 100;
+const REG_DIODE = ".model OC_REG D(Is=1n N=0.05 Rs=1m)\n.model OC_REGLIM D(Is=1n N=0.05 Rs=50u)";
 /** gm for a 0.1 % output change over 1.5 A (LM317, 78xx datasheets: 0.1 % typical, 0.5 % at most). */
 const regGm = (vset: number) => 1250 / vset;
 /** a regulator's own supply current: iq once IN is a few volts above GND, smooth */
@@ -2505,7 +2509,16 @@ const ne555: PartDef = {
   },
 };
 
-const REG78: Record<string, number> = { "7805": 5, "7809": 9, "7812": 12, "7815": 15, "78L33": 3.3 };
+export const REG78: Record<string, number> = { "7805": 5, "7809": 9, "7812": 12, "7815": 15, "78L33": 3.3 };
+
+/** A 78L is the 100 mA version, in a TO-92. */
+export const is78L = (model?: string) => /^78L/i.test(model ?? "");
+/** Output current limit of a 78xx (A): as set, but never above what a 78L gives, whatever its circuit says. */
+export const reg78Limit = (v: Record<string, string>) => {
+  const set = parseSpice(v.ilim ?? "");
+  if (is78L(v.model)) return set > 0 ? Math.min(set, 0.15) : 0.15;
+  return set || 1.5;
+};
 
 const regBox = (label: string, third: string): Symbol => ({
   // a body big enough that the pin names and the part number don't run into each other
@@ -2525,7 +2538,7 @@ const reg78: PartDef = {
   prefix: "B",
   keywords: ["7805", "7812", "lm7805", "linear regulator", "ldo", "power supply", "5v"],
   description:
-    "Fixed linear regulator: holds OUT at its rated voltage above GND as long as IN is at least 2 V higher (the dropout), and limits the output current. It draws about 5 mA from IN for itself. The pass element only sources current, as in the real part.",
+    "Fixed linear regulator: holds OUT at its rated voltage above GND as long as IN is at least 2 V higher (the dropout), and limits the output current (1.5 A, or 150 mA for a 78L, the small one in a TO-92). It draws about 5 mA from IN for itself. The pass element only sources current, as in the real part.",
   pins: [
     { name: "IN", x: -40, y: 0 },
     { name: "OUT", x: 40, y: 0 },
@@ -2535,12 +2548,12 @@ const reg78: PartDef = {
   symbol: regBox("7805", "GND"),
   params: [
     select("model", "Type", "7805", Object.entries(REG78).map(([k, v]) => [k, `${k} (${v} V)`] as [string, string])),
-    p("ilim", "Current limit", "1.5", "A"),
+    p("ilim", "Current limit", "", "A", { help: "empty: the type's own, 1.5 A, or 150 mA for a 78L (which can't be set higher)" }),
   ],
   summary: (v) => v.model,
   spice: (i, n, c) => {
     const vset = REG78[i.params.model] ?? 5;
-    const ilim = parseSpice(i.params.ilim) || 1.5;
+    const ilim = reg78Limit(i.params);
     const b = c.name("B");
     const [vin, vout, g] = n;
     c.model(REG_DIODE);

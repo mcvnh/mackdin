@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
-import { useStore, reattachWires, pinPositions } from "../store/store";
+import { useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
@@ -171,8 +171,11 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [pageScroll]);
 
-  const finishWire = (pts: Pt[]) => {
-    if (pts.length >= 2) useStore.getState().addWire(pts);
+  /** Add a routed wire; without a route that keeps clear of other pins, say so. True when there was one. */
+  const finishWire = (pts: Pt[] | null) => {
+    if (!pts) useStore.getState().showToast("There's no room for that wire: it would touch another pin or wire. Move the parts apart, or press W to draw it bend by bend.");
+    else if (pts.length >= 2) useStore.getState().addWire(pts);
+    return !!pts;
   };
 
   /** Abandon whatever one finger started (a part drag, a wire, a selection box) when a second one lands. */
@@ -275,7 +278,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         return;
       }
       const pts = routeWire(st.circuit, wireStart, t.pt);
-      finishWire(pts);
+      if (!finishWire(pts)) return;
       if (t.connects || eq(t.pt, wireStart)) {
         setWireStart(null);
         setWirePreview(null);
@@ -413,6 +416,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       const sp = new Set(st.selParts);
       const sw = new Set(st.selWires);
       const delta = g.last;
+      let kept = true;
       const next = produce(g.base, (d) => {
         for (const p of d.parts)
           if (sp.has(p.id)) {
@@ -420,9 +424,11 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
             p.y += delta.y;
           }
         for (const wi of d.wires) if (sw.has(wi.id)) wi.points = wi.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
-        reattachWires(d as Circuit, g.before, sw, delta);
+        kept = reattachWires(d as Circuit, g.before, sw, delta);
       });
       st.set({ circuit: next, past: [...st.past, g.base].slice(-200), future: [] });
+      const note = kept ? joinMessage(g.base, next, sp) : LOST_CONNECTION;
+      if (note) st.showToast(note);
       return;
     }
     if (g.kind === "marquee") {

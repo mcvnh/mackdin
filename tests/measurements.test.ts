@@ -30,3 +30,46 @@ describe("plot measurements", () => {
     expect(m.Peaking).toMatch(/^6\.\d+ dB \(Q ≈ (1\.9|2\.0)/);
   });
 });
+
+describe("overshoot and rise time (EE-10)", () => {
+  /** samples bunched at the start of each cycle, as the simulator's are */
+  const times = (cycles: number, T: number) =>
+    Array.from({ length: cycles }, (_, c) => Array.from({ length: 400 }, (_, i) => (c + (i / 400) ** 2) * T)).flat();
+  const measure = (t: number[], f: (t: number) => number) => Object.fromEntries(tranMeasures(t, t.map(f), "V"));
+
+  it("a first-order rise that is cut off has none, once or every cycle", () => {
+    const tau = 0.1;
+    const t = times(5, 1);
+    // on for half the cycle, off for the other half
+    const rl = (x: number) => (x % 1 < 0.5 ? 1 - Math.exp(-(x % 1) / tau) : Math.exp(-((x % 1) - 0.5) / tau));
+    expect(measure(t, rl).Overshoot).toBeUndefined();
+    expect(measure(t, rl)["Rise 10–90 %"]).toBeDefined();
+    expect(measure(times(1, 1), (x) => 1 - Math.exp(-x / 0.4)).Overshoot).toBeUndefined();
+  });
+  it("nor has a sine, or a ripple on a level that was reached once", () => {
+    const t = Array.from({ length: 4001 }, (_, i) => i / 1000);
+    expect(measure(t, (x) => Math.sin(2 * Math.PI * x)).Overshoot).toBeUndefined();
+    expect(measure(t, (x) => 1 - Math.exp(-x / 0.1) + 0.02 * Math.sin(2 * Math.PI * 10 * x)).Overshoot).toBeUndefined();
+  });
+  it("a second-order step has e^(−πζ/√(1−ζ²)), alone or on every edge of a square wave", () => {
+    for (const z of [0.2, 0.5]) {
+      const want = 100 * Math.exp((-Math.PI * z) / Math.sqrt(1 - z * z)); // 52.7 % and 16.3 %
+      const wd = 2 * Math.PI * 10 * Math.sqrt(1 - z * z);
+      const s = z * 2 * Math.PI * 10;
+      const step = (x: number) => 1 - Math.exp(-s * x) * (Math.cos(wd * x) + (s / wd) * Math.sin(wd * x));
+      const t = Array.from({ length: 8001 }, (_, i) => i / 8000);
+      expect(Math.abs(parseFloat(measure(t, step).Overshoot) - want)).toBeLessThan(0.5);
+      const sq = Array.from({ length: 16001 }, (_, i) => i / 4000);
+      expect(Math.abs(parseFloat(measure(sq, (x) => (x % 1 < 0.6 ? step(x % 1) : 0)).Overshoot) - want)).toBeLessThan(0.5);
+    }
+  });
+  it("microvolts of noise on a rail are a flat line; millivolts of ripple are not", () => {
+    const t = Array.from({ length: 1000 }, (_, i) => i / 1000);
+    const flat = measure(t, (x) => 4.996 + (x > 0.3 ? 1.3e-6 : 0));
+    expect(Object.keys(flat)).toEqual(["Min / max"]);
+    const ripple = measure(t, (x) => 12 + 2.5e-3 * Math.sin(2 * Math.PI * 10 * x));
+    expect(ripple["Peak-to-peak"]).toMatch(/^5(\.0+)? mV/);
+    expect(ripple.Frequency).toMatch(/^10(\.0+)? Hz/);
+    expect(ripple.Overshoot ?? ripple["Rise 10–90 %"]).toBeUndefined();
+  });
+});

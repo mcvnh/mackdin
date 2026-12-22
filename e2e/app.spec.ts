@@ -677,3 +677,28 @@ test("keys don't change the board behind an open dialog", async ({ page }) => {
   await page.keyboard.press("Delete");
   await expect(parts).toHaveCount(0);
 });
+
+test("a sweep of two values keeps its plot in view, with the worst-case table under it", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto("/app?example=rc-lowpass");
+  const panel = page.getByRole("region", { name: "Simulation" });
+  await panel.getByText("Sweep a value").click();
+  await panel.getByLabel("Run once per value").check();
+  await panel.getByLabel("Values to sweep").first().fill("1k ±10%");
+  await panel.getByLabel("Values to sweep").first().press("Enter");
+  await panel.getByRole("button", { name: /Add a variable/ }).click();
+  await panel.getByRole("button", { name: /Run simulation/ }).click();
+  const table = page.getByRole("table", { name: "Worst case across the sweep" });
+  await expect(table).toBeVisible();
+  // the drawing area itself, inside its scrolling parent
+  const shown = async () => {
+    const plot = (await page.locator(".plots .u-over").first().boundingBox())!;
+    const area = (await page.locator(".plots").boundingBox())!;
+    return Math.min(plot.y + plot.height, area.y + area.height) - Math.max(plot.y, area.y);
+  };
+  await expect.poll(shown).toBeGreaterThan(60);
+  // still there with both cursors placed, which adds a third block under it
+  await page.getByRole("button", { name: "Measure once settled" }).click();
+  await expect(page.locator(".cursor-table")).toBeAttached();
+  await expect.poll(shown).toBeGreaterThan(60);
+});

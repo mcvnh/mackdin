@@ -39,11 +39,20 @@ Some parts can be used while the circuit is live:
 
 ## Connect with wires
 
-**Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot.
+**Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot. It never runs over a pin or the end of a wire it isn't meant to join: if there is no other way, no wire is added and a message says so. Move the parts apart and try again.
 
 To choose the path yourself, press `W`. Click to start, click at each bend, and finish on a pin or wire.
 
-Wires follow when you move a part.
+### Moving a wired part
+
+Wires follow when you move, rotate or mirror a part, and find a new way if they would touch another pin or wire. The connections stay the same, unless you drop a pin on another pin or wire, which joins them. If that connects two nets that were both in use, a message names the pins.
+
+- A label, ground symbol or probe on a part's pin goes along with the part.
+- When two parts touch pin to pin, moving one adds a wire between them. To separate them, delete that wire.
+- Moving a probe never changes the circuit. Drag it to any wire or pin to measure there.
+- If there is no room for a wire, a connection is left open and a message says so.
+
+Deleting a part keeps the wires that still reach another part, so you can put a new part in its place. Wires left attached to nothing are deleted with it.
 
 ## Add ground
 
@@ -71,6 +80,8 @@ Two **net labels** (`L`) with the same name are connected, even with no wire bet
 | Pick one part inside a group | Double-click it, or `Alt`-click |
 | Ungroup | `Ctrl Shift G` |
 | Undo, redo | `Ctrl Z`, `Ctrl Shift Z`, up to 200 steps |
+
+A copy is placed where it touches nothing, so it is never joined to the original by accident. Only net labels with the same name, and grounds, still connect them.
 
 Opening another circuit is also an undo step, so you can go back to the one before.
 

@@ -37,6 +37,17 @@ export const PNP: DeviceModel[] = [
   { value: "QPNP", label: "Generic PNP (β=100)", text: ".model QPNP PNP(Bf=100 Vaf=100)" },
 ];
 
+/**
+ * Limits of the bipolar transistors above, from their datasheets: collector-emitter voltage with the
+ * base open (V_CEO) and collector current. Makers differ on the 2N2222's current (600 to 800 mA):
+ * the lower one. Its A version takes 40 V.
+ */
+export const BJT_MAX: Record<string, { vceo: number; ic: number }> = {
+  Q2N3904: { vceo: 40, ic: 0.2 },
+  Q2N2222: { vceo: 30, ic: 0.6 },
+  Q2N3906: { vceo: 40, ic: 0.2 },
+};
+
 export const NMOS: DeviceModel[] = [
   { value: "MNMOS", label: "Generic NMOS (level 1)", text: ".model MNMOS NMOS(Level=1 Vto=1 Kp=20m Lambda=0.01)" },
   { value: "M2N7000", label: "2N7000 (level-1 approx.)", text: ".model M2N7000 NMOS(Level=1 Vto=2.1 Kp=0.1 Lambda=0.01 Rd=1 Rs=0.5 Cgso=20p Cgdo=5p)" },

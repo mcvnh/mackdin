@@ -74,6 +74,11 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   return out;
 }
 
+/** A swing this small beside the signal's level is the solver's noise (microvolts on a 5 V rail), not a waveform. */
+const NOISE = 1e-5;
+/** ngspice's relative tolerance: the shape of a swing smaller than this isn't to be trusted, only its size. */
+const RELTOL = 1e-3;
+
 /** A waveform over time. */
 export function tranMeasures(t: number[], y: number[], unit: string): Measure[] {
   const n = Math.min(t.length, y.length);
@@ -99,7 +104,8 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
     ["RMS", eng(Math.sqrt(sq / span), unit, 4)],
   ];
   const pp = max - min;
-  if (pp <= 1e-9 * Math.max(1, Math.abs(max))) return out.slice(0, 1);
+  const level = Math.max(Math.abs(min), Math.abs(max));
+  if (pp <= Math.max(1e-9, NOISE * level)) return out.slice(0, 1);
   const mid = (max + min) / 2;
   // rising and falling crossings of the midpoint (with a little hysteresis against noise)
   const rises: number[] = [];
@@ -134,6 +140,7 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
     if (f0 !== undefined && f0 < rises[rises.length - 1]) out.push(["Duty", `${((100 * (f0 - r0)) / per).toFixed(1)} %`]);
   }
   // the first rising edge: 10–90 % time, and how far it overshoots the level it settles at
+  if (pp <= RELTOL * level) return out;
   const lo = min + 0.1 * pp;
   const hi = min + 0.9 * pp;
   const i10 = y.findIndex((v, i) => i > 0 && y[i - 1] < lo && v >= lo);
@@ -141,15 +148,55 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
     const i90 = y.findIndex((v, i) => i >= i10 && v >= hi);
     if (i90 > 0) {
       out.push(["Rise 10–90 %", eng(cross(t, y, i90, hi, false) - cross(t, y, i10, lo, false), "s", 3)]);
-      // the settled high level: the median of the samples above the midpoint after the edge
-      const after = y.slice(i90).filter((v) => v > mid).sort((a, b) => a - b);
-      const settled = after[Math.floor(after.length / 2)];
-      const peak = Math.max(...y.slice(i90, Math.min(n, i90 + Math.max(10, after.length))));
-      const ov = (100 * (peak - settled)) / Math.max(1e-12, settled - min);
+      // the high phase the edge leads into: until the signal goes low again, less that falling edge.
+      // Ringing can dip under the midpoint and come back
+      let end = i90;
+      for (let i = i90; i < n && y[i] >= lo; i++) if (y[i] > mid) end = i;
+      const ht = t.slice(i90, end + 1);
+      const hy = y.slice(i90, end + 1);
+      if (end + 1 < n && y[end + 1] <= mid) {
+        ht.push(cross(t, y, end + 1, mid, false));
+        hy.push(mid);
+      }
+      const o = overshoot(ht, hy);
+      const ov = o ? (100 * (o.peak - o.settled)) / Math.max(1e-12, o.settled - min) : 0;
       // overshoot is a step response's: the output starts low and rises once, or does so every cycle.
       // A drain that is clamped as a coil turns off starts high, and its peak is not an overshoot.
       if (ov > 0.5 && (periodic || (rises.length === 1 && y[0] < mid))) out.push(["Overshoot", `${ov.toFixed(1)} %`]);
     }
   }
   return out;
+}
+
+/**
+ * The peak of a high phase and the level it settles at after it, or null when it doesn't settle: a
+ * signal still rising at the end, a sine or a ripple has a peak but no overshoot. Settled means that
+ * the peak comes in the first half, and that for most of the second half of the time after it the
+ * signal is much nearer to one level than the peak is. Weighted by time, since the simulator puts
+ * most of its samples at the edges.
+ */
+function overshoot(t: number[], y: number[]): { peak: number; settled: number } | null {
+  let k = 0;
+  for (let i = 1; i < y.length; i++) if (y[i] > y[k]) k = i;
+  const steps = y.slice(k + 1).map((v, i) => ({ v: (v + y[k + i]) / 2, dt: t[k + 1 + i] - t[k + i] }));
+  const total = steps.reduce((s, q) => s + q.dt, 0);
+  if (!(total > 0) || total < (t[t.length - 1] - t[0]) / 2) return null;
+  let sum = 0;
+  const settled = [...steps].sort((a, b) => a.v - b.v).find((q) => (sum += q.dt) >= total / 2)!.v;
+  const near = (y[k] - settled) / 2;
+  // the time each straight piece between samples spends in the second half, and within `near` of the level
+  const half = t[k] + total / 2;
+  let span = 0;
+  let close = 0;
+  for (let i = k + 1; i < t.length; i++) {
+    const from = Math.max(half, t[i - 1]);
+    if (t[i] <= from) continue;
+    const v0 = y[i - 1] + ((y[i] - y[i - 1]) * (from - t[i - 1])) / (t[i] - t[i - 1]);
+    const [lo, hi] = [Math.min(v0, y[i]), Math.max(v0, y[i])];
+    const dt = t[i] - from;
+    const inside = Math.min(hi, settled + near) - Math.max(lo, settled - near);
+    span += dt;
+    close += hi > lo ? (dt * Math.max(0, inside)) / (hi - lo) : inside >= 0 ? dt : 0;
+  }
+  return near > 0 && close >= 0.8 * span ? { peak: y[k], settled } : null;
 }

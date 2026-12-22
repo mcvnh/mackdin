@@ -2,6 +2,7 @@ import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
+import { T_AIR, T_JUNCTION, THETA_JA } from "./power";
 import type { Circuit, PartInstance } from "./types";
 import { eng, parseSpice } from "./units";
 
@@ -115,12 +116,11 @@ export function ceramicVoltage(vMax: number | undefined): number {
  * θ (°C/W) after the package's own junction-to-case and the pad, or null when none is needed.
  */
 export function heatsinkFor(pkg: string, p: number): { thetaSa: number } | null {
-  const T: Record<string, { ja: number; jc: number }> = { "TO-220": { ja: 62, jc: 5 }, "TO-92": { ja: 200, jc: 80 }, "SOT-223": { ja: 90, jc: 15 }, "DIP-8": { ja: 100, jc: 40 } };
-  const t = T[pkg];
-  if (!t || !(p > 0)) return null;
-  const budget = (125 - 40) / p;
-  if (budget >= t.ja) return null;
-  return { thetaSa: budget - t.jc - 0.5 };
+  const jc = ({ "TO-220": 5, "TO-92": 80, "SOT-223": 15, "DIP-8": 40 } as Record<string, number>)[pkg];
+  if (!jc || !(p > 0)) return null;
+  const budget = (T_JUNCTION - T_AIR) / p;
+  if (budget >= THETA_JA[pkg]) return null;
+  return { thetaSa: budget - jc - 0.5 };
 }
 
 /** Parameter keys a part carries for the board (not used by the simulation). */
@@ -314,6 +314,9 @@ export const W_PINOUT = "Check the pinout against your part's datasheet (it diff
 export const W_GENERIC = "Generic simulation model: choose a real part and check its pinout";
 export const W_PICK = "No standard footprint: placed as a pin header, swap in the real footprint in KiCad";
 export const W_INDUCTOR = "Inductor sized by its current alone: pick a real one for its inductance, saturation current and footprint";
+/** Above about this inductance (H), no choke in the standard footprints reaches it, whatever its current. */
+const L_STANDARD = 10e-3;
+export const W_INDUCTOR_BIG = "No standard footprint fits an inductor over about 10 mH: the one placed is only a stand-in, so pick a real part and its footprint";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
@@ -344,7 +347,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       const rated = parseSpice(p.irated ?? "") || 0;
       const i = Math.max(rated, st?.iRms ?? 0);
       const l = inductorFor(i);
-      return { fp: l.tht, smdFp: l.smd, sym: "Device:L", value: `${p.L}${rated ? ` ${eng(rated, "A")}` : ""}`, warn: l.small ? undefined : W_INDUCTOR };
+      // "0.5" alone on a coil says nothing: its value is written with the unit
+      return { fp: l.tht, smdFp: l.smd, sym: "Device:L", value: `${bomValueOf(inst) ?? p.L}${rated ? ` ${eng(rated, "A")}` : ""}`, warn: (parseSpice(p.L ?? "") || 0) > L_STANDARD ? W_INDUCTOR_BIG : l.small ? undefined : W_INDUCTOR };
     }
     case "potentiometer":
       // A, B are the track ends, W the wiper: pad 2 is the wiper
@@ -582,7 +586,8 @@ const subst = (v: string, params: Record<string, string>) => v.replace(/\{\s*([A
 
 /**
  * A passive's value with its unit, for the BOM: "10 kΩ", "2.2 mF" reads as "2200 µF" to a buyer, so
- * capacitors stay in µF/nF/pF. The KiCad netlist keeps the short form ("10k"), as KiCad does.
+ * capacitors stay in µF/nF/pF. The KiCad netlist keeps the short form ("10k"), as KiCad does, except
+ * for inductors.
  */
 export function bomValueOf(inst: PartInstance): string | undefined {
   const p = inst.params;
@@ -693,7 +698,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
       if (hs)
         warn.set(
           hs.thetaSa > 0
-            ? `${ref} dissipates ${eng(st!.pAvg!, "W", 3)} in its ${pkg}: fit a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better (junction 125 °C in 40 °C air)`
+            ? `${ref} dissipates ${eng(st!.pAvg!, "W", 3)} in its ${pkg}: fit a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better (junction ${T_JUNCTION} °C in ${T_AIR} °C air)`
             : `${ref} dissipates ${eng(st!.pAvg!, "W", 3)}, more than a ${pkg} can shed even on a big heatsink: spread the heat (a pre-regulator, a resistor in series) or use a switching design`,
           [ref],
         );

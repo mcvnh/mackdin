@@ -254,7 +254,9 @@ function pinNetMap(c: Circuit): Map<string, string> {
 function addCheckedWire(c: Circuit, a: PinAt, b: Pt, bKey: string | null): Circuit {
   const before = pinNetMap(c);
   if (samePoint(a.pos, b)) fail("Those points are already joined.");
-  const points = simplify(routeWire(c, a.pos, b));
+  const route = routeWire(c, a.pos, b, { aroundOnly: true });
+  if (!route) return fail("There is no way for that wire that avoids other pins and wires. Run tidy_layout to make room, then try again.");
+  const points = simplify(route);
   const next: Circuit = { ...c, wires: [...c.wires, { id: uid("w"), points }] };
   const after = pinNetMap(next);
   const aKey = `${a.part.id}:${a.index}`;

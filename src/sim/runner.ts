@@ -8,6 +8,7 @@ import { getDef, isUserType, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
+import { keepCursors } from "../results/cursors";
 import { isAcZero } from "../results/data";
 import { packageOf } from "../model/power";
 import type { NetlistOptions } from "../model/netlist";
@@ -136,13 +137,79 @@ export function shade(hex: string, k: number, n: number): string {
 /** Helper nodes the user didn't draw: sense sources, hidden nodes, sweep runs, and nodes inside components ("xu1.n001"). */
 export const isInternal = (name: string) => /_|#|sweep|\.|^v\(ocp\d+\)$|^i\(vocp\d+\)$/.test(name);
 
-function updateTraces(r: SimResult, nl: NetlistResult | null) {
+const nodeVector = (net: string) => `v(${net.toLowerCase()})`;
+
+/** The circuit whose node names the plot's traces are kept under, and its probes that have had a reading. */
+let traced: { pinNets: Map<string, string[]>; probes: Set<string> } | null = null;
+
+/** Voltage probes, and voltmeters to ground, which mark a node the same way: [part id, net]. */
+const probedNets = (c: Circuit, pinNets: Map<string, string[]>) =>
+  c.parts.flatMap((p): [string, string][] => {
+    const nets = pinNets.get(p.id);
+    return nets && nets[0] !== "0" && (p.type === "vprobe" || (p.type === "voltmeter" && nets[1] === "0")) ? [[p.id, nets[0]]] : [];
+  });
+
+/**
+ * Nodes are numbered afresh whenever the circuit changes, so v(n002) can be another signal after an
+ * edit. Each signal keeps its colour and tick: a trace goes with its probe, and one without a probe
+ * with the net that has most of its pins.
+ */
+export function renameTraces(traces: Record<string, TraceStyle>, was: Map<string, string[]>, is: Map<string, string[]>, probes: Iterable<string>): Record<string, TraceStyle> {
+  const to = new Map<string, string>();
+  const taken = new Set<string>();
+  const pair = (a: string | undefined, b: string | undefined) => {
+    if (!a || !b || a === "0" || b === "0" || to.has(a) || taken.has(b)) return;
+    to.set(a, b);
+    taken.add(b);
+  };
+  for (const id of probes) pair(was.get(id)?.[0], is.get(id)?.[0]);
+  const shared = new Map<string, { a: string; b: string; n: number }>();
+  for (const [id, nets] of was)
+    nets.forEach((a, i) => {
+      const b = is.get(id)?.[i];
+      if (!b) return;
+      const k = `${a} ${b}`;
+      shared.set(k, { a, b, n: (shared.get(k)?.n ?? 0) + 1 });
+    });
+  for (const { a, b } of [...shared.values()].sort((p, q) => q.n - p.n)) pair(a, b);
+
+  const old = new Map([...was.values()].flat().map((n) => [nodeVector(n), n]));
+  const current = new Set([...is.values()].flat().map(nodeVector));
+  const out: Record<string, TraceStyle> = {};
+  for (const [name, t] of Object.entries(traces)) {
+    const { base } = splitSwept(name);
+    const net = old.get(base);
+    const now = net === undefined ? undefined : to.get(net);
+    if (now) out[nodeVector(now) + name.slice(base.length)] = t;
+    // a signal that is gone: its number may be another one's by now
+    else if (net === undefined ? !current.has(base) : !/^n\d+$/i.test(net) && !current.has(base)) out[name] = t;
+  }
+  return out;
+}
+
+/** Bring the traces in line with this circuit's node names. */
+function followNets(nl: NetlistResult, circuit: Circuit) {
+  const { traces } = useStore.getState();
+  const pinNets = nl.nets.pinNets;
+  const names = (m: Map<string, string[]>) => [...m].map(([id, nets]) => `${id}:${nets}`).join(";");
+  const next = traced && names(traced.pinNets) !== names(pinNets) ? renameTraces(traces, traced.pinNets, pinNets, probedNets(circuit, pinNets).map(([id]) => id)) : traces;
+  traced = { pinNets, probes: traced?.probes ?? new Set() };
+  if (next !== traces) useStore.setState({ traces: next });
+}
+
+export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Circuit) {
+  if (nl) followNets(nl, circuit);
+  else traced = null;
   const { traces } = useStore.getState();
   const next: Record<string, TraceStyle> = { ...traces };
+  // a probe is plotted the first time it has a reading, also on a node that was there before it
+  const have = new Set(r.vectors.map((v) => splitSwept(v.name).base));
+  const read = nl ? probedNets(circuit, nl.nets.pinNets).filter(([, net]) => have.has(nodeVector(net))) : [];
+  const fresh = new Set(read.filter(([id]) => !traced?.probes.has(id)).map(([, net]) => nodeVector(net)));
+  if (traced) traced.probes = new Set(read.map(([id]) => id));
   const probeVecs = new Set((nl?.probes ?? []).map((p) => p.vector).filter(Boolean));
   // with no probes, a motor's speed and current are the interesting signals
   if (!probeVecs.size && nl) {
-    const circuit = useStore.getState().circuit;
     for (const p of circuit.parts)
       if (p.type === "motor") {
         const sn = nl.spiceNames.get(p.id);
@@ -189,12 +256,12 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
     const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base) && !(r.complex && isAcZero(v));
     if (run) {
       const all = runs.get(base)!;
-      next[v.name] = { color: shade(hue.get(base)!, all.indexOf(v.name), all.length), visible: next[v.name]?.visible ?? picked.get(base) ?? probeDefault };
+      next[v.name] = { color: shade(hue.get(base)!, all.indexOf(v.name), all.length), visible: fresh.has(base) || (next[v.name]?.visible ?? picked.get(base) ?? probeDefault) };
       continue;
     }
-    if (!wasKnown) next[v.name] = { color: pick(), visible: picked.get(base) ?? probeDefault };
+    if (!wasKnown) next[v.name] = { color: pick(), visible: fresh.has(base) || (picked.get(base) ?? probeDefault) };
     // if probes were added or removed since, follow them
-    else if (probeVecs.size && probeVecs.has(base) && !visibleNow) next[v.name] = { ...next[v.name], visible: true };
+    else if (fresh.has(base) || (probeVecs.size && probeVecs.has(base) && !visibleNow)) next[v.name] = { ...next[v.name], visible: true };
   }
   if (r.kind === "noise") for (const v of r.vectors) next[v.name] = { ...next[v.name], visible: v.name.startsWith("onoise") };
   useStore.setState({ traces: next });
@@ -206,9 +273,11 @@ function updateTraces(r: SimResult, nl: NetlistResult | null) {
  * the trace keeps its visibility when the new result arrives.
  */
 export function togglePlotVector(vec: string) {
-  const st = useStore.getState();
-  const r = st.result;
+  const r = useStore.getState().result;
   const has = !!r && r.kind !== "op" && r.vectors.some((v) => v.name === vec);
+  // `vec` is a name in the circuit as it is now, which the traces may not have caught up with
+  if (!has && traced) followNets(generateNetlist(useStore.getState().circuit), useStore.getState().circuit);
+  const st = useStore.getState();
   const cur = st.traces[vec];
   const visible = !(has && cur?.visible);
   const used = new Set(Object.values(st.traces).map((t) => t.color));
@@ -287,12 +356,13 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     const byUser = asked;
     asked = false;
     if (replaced(st.circuit)) return;
-    if (r.ok) updateTraces(r, nl);
+    if (r.ok) updateTraces(r, nl, st.circuit);
     const hint = !r.ok && !byUser ? wiringHint(nl) : null;
     if (hint) return void useStore.setState({ ...hint, resultNetlist: nl, engineReady: true });
     useStore.setState({
       result: r.ok ? r : useStore.getState().result,
       ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode, st.customNetlist) } : {}),
+      ...(r.ok ? { plotCursors: keepCursors(useStore.getState().plotCursors, useStore.getState().result, r) } : {}),
       resultNetlist: nl,
       status: r.ok ? "done" : "error",
       simError: r.ok ? null : r.errors.join("\n"),

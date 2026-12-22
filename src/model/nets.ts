@@ -1,5 +1,5 @@
 import { getDef } from "../parts/library";
-import { key, onSegment, toWorld, type Circuit, type Pt } from "./types";
+import { key, onSegment, toWorld, type Circuit, type PartInstance, type Pt } from "./types";
 
 export interface NetResult {
   /** net name per part pin, keyed by part id */
@@ -55,7 +55,8 @@ function nodeName(label: string, taken: Set<string>): string {
   return nm;
 }
 
-export function extractNets(c: Circuit): NetResult {
+/** `pinsOf` gives a part's pin positions when they aren't where it is now (see src/store/reattach.ts). */
+export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(part.type).pins.map((pin) => toWorld(pin, part))): NetResult {
   const dsu = new DSU();
   const pinPos = new Map<string, Pt[]>();
   const points = new Map<string, Pt>();
@@ -63,8 +64,7 @@ export function extractNets(c: Circuit): NetResult {
   const bump = (p: Pt, n = 1) => degree.set(key(p), (degree.get(key(p)) ?? 0) + n);
 
   for (const part of c.parts) {
-    const def = getDef(part.type);
-    const ps = def.pins.map((pin) => toWorld(pin, part));
+    const ps = pinsOf(part);
     pinPos.set(part.id, ps);
     ps.forEach((p) => {
       points.set(key(p), p);

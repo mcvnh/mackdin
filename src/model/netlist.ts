@@ -175,6 +175,12 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     else warnings.push(`${owner.name} pin ${pin?.name ?? "?"} isn't connected to anything (net ${nm}).`);
   }
 
+  // a probe on nothing (or on a wire no part is on) has no voltage to show, and would just be missing from the results
+  const bare = new Set(["vprobe", "label", "ground", "note"]);
+  const measured = new Set(c.parts.filter((p) => !bare.has(p.type)).flatMap((p) => nets.pinNets.get(p.id)!));
+  for (const p of c.parts)
+    if (p.type === "vprobe" && nets.pinNets.get(p.id)![0] !== "0" && !measured.has(nets.pinNets.get(p.id)![0])) warnings.push(`Probe “${p.name}” isn't on a part's wire or pin, so it has no reading. Move its tip onto one.`);
+
   // a regulator that needs an output capacitor to be stable in the real world: the model is stable
   // without one, so say it, or the board oscillates where the simulation didn't
   for (const p of c.parts) {
