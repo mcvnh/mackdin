@@ -5,7 +5,7 @@
 import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
-import { transformerModel } from "../parts/library";
+import { AMS1117, is78L, REG78, reg78Limit, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
@@ -41,27 +41,36 @@ export function dissipation(pinNets: string[] | undefined, nodeV: Record<string,
 }
 
 /**
- * Parts that are limited by heat in their package: what the usual package sheds in free air with no
- * heatsink, at 25 °C ambient and Tj(max) 125–150 °C. Model names pick a power package.
+ * The one set of assumptions for heat, used by the ratings, the junction readout and the PCB
+ * warnings: air at 40 °C (inside a case), a junction at 125 °C at most, and no heatsink.
  */
+export const T_AIR = 40;
+export const T_JUNCTION = 125;
+/** Junction to air with no heatsink (°C/W). */
+export const THETA_JA: Record<string, number> = { "TO-220": 62, "TO-92": 200, "SOT-223": 90, "DIP-8": 100, "SOT-23": 300, "SOIC-8": 160 };
+
+/** A package, and the power that brings its junction to T_JUNCTION. */
+const inPackage = (pkg: string, thetaJa?: number) => ({ pkg, max: (T_JUNCTION - T_AIR) / (thetaJa ?? THETA_JA[pkg]), ...(thetaJa ? { thetaJa } : {}) });
+
+/** Parts that are limited by heat in their package. Model names pick a power package. */
 const mosPackage = (p: PartInstance) => {
   const pkg = POWER_MOS[p.params.model ?? ""]?.pkg;
-  // the AO34xx SOT-23s: 1 W at the datasheet's 125 °C/W, on a board with some copper
-  if (pkg === "SOT-23") return { pkg, max: 1, thetaJa: 125 };
-  return pkg ? { pkg, max: 2 } : { pkg: "TO-92", max: 0.4 };
+  // the AO34xx SOT-23s: the datasheet's 125 °C/W, on a board with some copper
+  if (pkg === "SOT-23") return inPackage(pkg, 125);
+  return inPackage(pkg ?? "TO-92");
 };
 
 const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number; thetaJa?: number }> = {
-  npn: (p) => (/TIP|BD1|2N3055|D44/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
-  pnp: (p) => (/TIP|BD1|MJ2955|D45/i.test(p.params.model ?? "") ? { pkg: "TO-220", max: 2 } : { pkg: "TO-92", max: 0.625 }),
+  npn: (p) => (/TIP|BD1|2N3055|D44/i.test(p.params.model ?? "") ? inPackage("TO-220") : inPackage("TO-92")),
+  pnp: (p) => (/TIP|BD1|MJ2955|D45/i.test(p.params.model ?? "") ? inPackage("TO-220") : inPackage("TO-92")),
   nmos: mosPackage,
   pmos: mosPackage,
-  reg78: () => ({ pkg: "TO-220", max: 2 }),
-  lm317: () => ({ pkg: "TO-220", max: 2 }),
-  ldo: () => ({ pkg: "SOT-223", max: 1 }),
-  opamp_ic: () => ({ pkg: "DIP-8", max: 0.8 }),
-  ne555: () => ({ pkg: "DIP-8", max: 0.8 }),
-  comparator: () => ({ pkg: "DIP-8", max: 0.8 }),
+  reg78: (p) => (is78L(p.params.model) ? inPackage("TO-92") : inPackage("TO-220")),
+  lm317: () => inPackage("TO-220"),
+  ldo: () => inPackage("SOT-223"),
+  opamp_ic: () => inPackage("DIP-8"),
+  ne555: () => inPackage("DIP-8"),
+  comparator: () => inPackage("DIP-8"),
 };
 
 /** The package a heat-limited part comes in, and the power it sheds without a heatsink. */
@@ -115,14 +124,29 @@ export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltag
   return null;
 }
 
+/** The highest and lowest value of a stress voltage. */
+export interface StressRange {
+  max: number;
+  min: number;
+  /** a regulator's output: IN − OUT at the moment it was lowest */
+  other?: number;
+  /** a run: the share of the time below the stress's min (0 to 1) */
+  lowFor?: number;
+}
+
 /**
  * A voltage a part must keep within: V(pins[0]) − V(pins[1]) at most max (a diode's reverse voltage,
- * a regulator's input), or at least min (a regulator's headroom above its dropout).
+ * a regulator's input), or at least min (a regulator's output).
  */
 export interface Stress {
   pins: [number, number];
   max?: number;
   min?: number;
+  /** a regulator's: its output, judged by min, and its headroom, only shown beside what it needs */
+  role?: "output" | "headroom";
+  need?: number;
+  /** the finding in its own words, instead of "has <value> <what>, over <max>: <advice>" */
+  say?: (r: StressRange) => { limit: string; message: string };
   /** what the voltage is, for messages: "reverse voltage" */
   what: string;
   /** what to do about it */
@@ -135,7 +159,21 @@ export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N5819
 /** The small-signal MOSFETs' limits (the power ones are with their models). */
 const SMALL_MOS: Record<string, { vds: number; vgs: number }> = { M2N7000: { vds: 60, vgs: 20 }, MBS250: { vds: 45, vgs: 20 } };
 
-const REG_DROPOUT: Record<string, number> = { reg78: 2, lm317: 1.5 };
+/** An output this far under its rated voltage is out of regulation (datasheets allow it 1 to 2 %, all told). */
+const REG_LOW = 0.98;
+/** A dip shorter than this share of the time is the loop answering a load step, not a dropout. */
+const REG_DIP = 0.01;
+
+export const isRegulator = (p: PartInstance) => p.type === "reg78" || p.type === "ldo" || p.type === "lm317";
+
+/** A linear regulator's rated output (for the LM317, OUT − ADJ), dropout and current limit, as its model uses them. */
+function regulatorOf(p: PartInstance): { vset: number; drop: number; ilim: number } {
+  const v = p.params;
+  if (p.type === "reg78") return { vset: REG78[v.model] ?? 5, drop: 2, ilim: reg78Limit(v) };
+  if (p.type === "lm317") return { vset: parseSpice(v.vref ?? "") || 1.25, drop: 1.5, ilim: parseSpice(v.ilim ?? "") || 1.5 };
+  const drop = parseSpice(v.dropout ?? "");
+  return { vset: AMS1117[v.model] ?? 3.3, drop: drop >= 0 ? drop : 1.1, ilim: parseSpice(v.ilim ?? "") || 1 };
+}
 
 /** The voltages a part must stay within. */
 export function stressesOf(p: PartInstance): Stress[] {
@@ -157,51 +195,73 @@ export function stressesOf(p: PartInstance): Stress[] {
   }
   if (p.type === "bridge" && vrrm)
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
-  if (p.type === "reg78" || p.type === "ldo") {
-    const vinMax = p.type === "ldo" ? 15 : 35;
-    const drop = p.type === "ldo" ? parseSpice(p.params.dropout ?? "1.1") || 1.1 : REG_DROPOUT.reg78;
+  if (isRegulator(p)) {
+    const { vset, drop, ilim } = regulatorOf(p);
+    const adj = p.type === "lm317";
+    const vinMax = adj ? 40 : p.type === "ldo" ? 15 : 35;
     return [
-      { pins: [0, 2], max: vinMax, what: "on its input", advice: `the input is rated for ${vinMax} V at most.` },
-      { pins: [0, 1], min: drop, what: "of headroom from IN to OUT", advice: `it needs ${drop} V to regulate: use a bigger reservoir capacitor or a higher input voltage.` },
+      adj
+        ? { pins: [0, 1], max: vinMax, what: "from IN to OUT", advice: "the LM317 takes 40 V across it at most." }
+        : { pins: [0, 2], max: vinMax, what: "on its input", advice: `the input is rated for ${vinMax} V at most.` },
+      {
+        pins: adj ? [1, 0] : [2, 0],
+        max: 0.5,
+        what: "of reverse voltage on its input",
+        advice: "",
+        say: (r) => ({
+          limit: "reversed input",
+          message: `${p.name}'s input is reversed: IN is ${eng(r.max, "V", 3)} below ${adj ? "OUT" : "GND"}. A real one conducts backwards and is usually destroyed. Turn the supply round, or add a diode in series.`,
+        }),
+      },
+      { pins: [0, 1], role: "headroom", need: drop, what: "of headroom from IN to OUT", advice: "" },
+      {
+        // the output, not the headroom, shows it: a regulator out of headroom holds IN − OUT at its dropout
+        pins: [1, 2],
+        role: "output",
+        min: vset * REG_LOW,
+        what: "at its output",
+        advice: "",
+        say: (r) => {
+          const out = adj ? "OUT − ADJ" : "its output";
+          const falls = `${out} is ${eng(r.min, "V", 3)} at its lowest instead of ${eng(vset, "V", 3)}`;
+          // out of headroom the pass element sits just above its dropout; with more than that across it, the limit holds the output down
+          return r.other !== undefined && r.other > drop + 0.1
+            ? { limit: `${eng(ilim, "A")} current limit`, message: `${p.name} is in current limit: ${falls}, because the load asks for more than the ${eng(ilim, "A")} it can give. Lighten the load, or use a bigger regulator.` }
+            : { limit: `${eng(vset, "V", 3)} output`, message: `${p.name} drops out of regulation: ${falls}. IN must stay ${eng(drop, "V")} above OUT: use a bigger reservoir capacitor or a higher input voltage.` };
+        },
+      },
     ];
   }
-  if (p.type === "lm317")
-    return [
-      { pins: [0, 1], max: 40, what: "from IN to OUT", advice: "the LM317 takes 40 V across it at most." },
-      { pins: [0, 1], min: REG_DROPOUT.lm317, what: "of headroom from IN to OUT", advice: "it needs 1.5 V to regulate: use a bigger reservoir capacitor or a higher input voltage." },
-    ];
   return [];
 }
 
 /** The first stress a part is outside of, from the highest and lowest value of each stress voltage. */
-export function stressOverload(p: PartInstance, range: { max: number; min: number }[]): Overload | null {
+export function stressOverload(p: PartInstance, range: StressRange[]): Overload | null {
   const ss = stressesOf(p);
   for (let k = 0; k < ss.length; k++) {
     const st = ss[k];
     const r = range[k];
     if (!r) continue;
+    if (st.max !== undefined && r.max > st.max && st.say) return { actual: eng(r.max, "V"), ...st.say(r) };
     if (st.max !== undefined && r.max > st.max)
       return { actual: eng(r.max, "V"), limit: `${eng(st.max, "V")} rating`, message: `${p.name} has ${eng(r.max, "V", 3)} ${st.what}, over ${eng(st.max, "V")}: ${st.advice}` };
-    if (st.min !== undefined && r.min < st.min && r.max > -1e9)
-      return {
-        actual: eng(r.min, "V"),
-        limit: `${eng(st.min, "V")} minimum`,
-        message: `${p.name} drops out of regulation: only ${eng(r.min, "V", 3)} ${st.what} at its lowest, and ${st.advice}`,
-      };
+    // (an unpowered regulator has no range: −∞ to ∞)
+    if (st.min !== undefined && r.min < st.min && r.max > -1e9 && !(r.lowFor !== undefined && r.lowFor < REG_DIP) && st.say) return { actual: eng(r.min, "V"), ...st.say(r) };
   }
   return null;
 }
 
 /** Each stress voltage of a part at one moment (live operating point). */
-export function stressValues(p: PartInstance, pinNets: string[] | undefined, nodeV: Record<string, number> | undefined): { max: number; min: number }[] {
+export function stressValues(p: PartInstance, pinNets: string[] | undefined, nodeV: Record<string, number> | undefined): StressRange[] {
   if (!pinNets || !nodeV) return [];
   const v = (k: number) => (pinNets[k] === "0" ? 0 : nodeV[pinNets[k]?.toLowerCase()]);
   return stressesOf(p).map((st) => {
     const a = v(st.pins[0]);
     const b = v(st.pins[1]);
     const d = a === undefined || b === undefined ? NaN : a - b;
-    if (!Number.isFinite(d) || (st.min !== undefined && !powered(p, v))) return { max: -Infinity, min: Infinity };
-    return { max: d, min: d };
+    if (!Number.isFinite(d) || (st.role && !powered(p, v))) return { max: -Infinity, min: Infinity };
+    if (st.role !== "output") return { max: d, min: d };
+    return { max: d, min: d, other: (v(0) ?? NaN) - (a ?? NaN) };
   });
 }
 
@@ -210,7 +270,7 @@ export function stressValues(p: PartInstance, pinNets: string[] | undefined, nod
  * pin, there's nothing to regulate yet (a supply at t = 0, an unpowered board).
  */
 export function powered(p: PartInstance, v: (k: number) => number | undefined): boolean {
-  if (p.type !== "reg78" && p.type !== "ldo" && p.type !== "lm317") return true;
+  if (!isRegulator(p)) return true;
   const vin = v(0);
   const ref = v(2);
   return vin !== undefined && ref !== undefined && vin - ref > 1;
@@ -242,7 +302,7 @@ export function overloadOf(p: PartInstance, power: number | undefined, i: number
     if (power === undefined || !(power > r.max)) return null;
     const pk = packageOf(p);
     if (pk) {
-      const limit = `the ~${eng(pk.max, "W")} a ${pk.pkg} sheds without a heatsink`;
+      const limit = `the ~${eng(pk.max, "W", 3)} a ${pk.pkg} sheds without a heatsink (${T_JUNCTION} °C junction in ${T_AIR} °C air)`;
       return { actual: eng(power, "W"), limit, message: `${p.name} dissipates ${eng(power, "W")}, over ${limit}: it would overheat. Add a heatsink, or drop less voltage across it.` };
     }
     if (p.type === "zener")

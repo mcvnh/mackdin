@@ -9,7 +9,7 @@ import { NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { dissipation, mergeOverloads, overloadOf, packageOf, partVoltage, ratedByAverage, ratingOf, stressesOf, stressOverload, stressValues } from "../model/power";
+import { dissipation, isRegulator, mergeOverloads, overloadOf, packageOf, partVoltage, ratedByAverage, ratingOf, stressesOf, stressOverload, stressValues, T_AIR, T_JUNCTION, THETA_JA, type StressRange } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
@@ -505,15 +505,14 @@ function CircuitInfo() {
  * under 125 °C: Tj = Ta + P·θja, and θsa = ΔT/P − θjc − θcs with one.
  */
 function JunctionReadout({ pkg, p, thetaJa }: { pkg: string; p: number; thetaJa?: number }) {
-  const ja: Record<string, number> = { "TO-220": 62, "TO-92": 200, "SOT-223": 90, "DIP-8": 100, "SOT-23": 300, "SOIC-8": 160 };
-  const theta = thetaJa ?? ja[pkg];
+  const theta = thetaJa ?? THETA_JA[pkg];
   if (!theta || !(p > 0.01)) return null;
-  const tj = 40 + p * theta;
+  const tj = T_AIR + p * theta;
   const hs = heatsinkFor(pkg, p);
   return (
     <>
       <dt>Junction</dt>
-      <dd className={tj > 125 ? "bad" : undefined}>
+      <dd className={tj > T_JUNCTION ? "bad" : undefined}>
         ≈ {tj.toFixed(0)} °C with no heatsink
         {hs && <span className="muted"> · {hs.thetaSa > 0 ? `needs a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better` : "too much for this package even on a big heatsink"}</span>}
       </dd>
@@ -521,12 +520,14 @@ function JunctionReadout({ pkg, p, thetaJa }: { pkg: string; p: number; thetaJa?
   );
 }
 
-function RegulatorReadout({ part, stress }: { part: PartInstance; stress: { max: number; min: number }[] }) {
+function RegulatorReadout({ part, stress }: { part: PartInstance; stress: StressRange[] }) {
   const ss = stressesOf(part);
-  const head = ss.findIndex((x) => x.min !== undefined);
-  const vin = part.type === "lm317" ? -1 : ss.findIndex((x) => x.max !== undefined && x.pins[1] === 2);
-  const h = head >= 0 ? stress[head] : undefined;
-  const i = vin >= 0 ? stress[vin] : undefined;
+  const range = (k: number) => (k >= 0 ? stress[k] : undefined);
+  const head = ss.findIndex((x) => x.role === "headroom");
+  const output = ss.findIndex((x) => x.role === "output");
+  const h = range(head);
+  const o = range(output);
+  const i = part.type === "lm317" ? undefined : range(0);
   return (
     <>
       {i && Number.isFinite(i.max) && (
@@ -540,9 +541,15 @@ function RegulatorReadout({ part, stress }: { part: PartInstance; stress: { max:
       {h && Number.isFinite(h.min) && (
         <>
           <dt>Headroom</dt>
-          <dd className={h.min < ss[head].min! ? "bad" : undefined}>
-            {liveEng(h.min, "V", 3)} at its lowest <span className="muted">(needs {eng(ss[head].min!, "V")})</span>
+          <dd>
+            {liveEng(h.min, "V", 3)} at its lowest <span className="muted">(needs {eng(ss[head].need!, "V")})</span>
           </dd>
+        </>
+      )}
+      {o && Number.isFinite(o.min) && (
+        <>
+          <dt>{part.type === "lm317" ? "OUT − ADJ" : "Output"}</dt>
+          <dd className={o.min < ss[output].min! ? "bad" : undefined}>{liveEng(o.min, "V", 4)} at its lowest</dd>
         </>
       )}
     </>
@@ -674,9 +681,9 @@ function PartInspector({ partId }: { partId: string }) {
           {power !== undefined && (
             <>
               <dt>Power</dt>
-              <dd title={pkg ? `A ${pkg.pkg} sheds about ${eng(pkg.max, "W")} in free air (25 °C, no heatsink)` : undefined}>
+              <dd title={pkg ? `A ${pkg.pkg} sheds about ${eng(pkg.max, "W", 3)} with no heatsink (${T_JUNCTION} °C junction in ${T_AIR} °C air)` : undefined}>
                 {liveEng(power, "W", 3)}
-                {pkg && <span className="muted"> of ~{eng(pkg.max, "W")} ({pkg.pkg})</span>}
+                {pkg && <span className="muted"> of ~{eng(pkg.max, "W", 3)} ({pkg.pkg})</span>}
               </dd>
             </>
           )}
@@ -693,7 +700,7 @@ function PartInspector({ partId }: { partId: string }) {
               <dt>Power avg</dt>
               <dd>
                 {liveEng(ps.pAvg, "W", 3)}
-                {pkg && <span className="muted"> of ~{eng(pkg.max, "W")} ({pkg.pkg})</span>}
+                {pkg && <span className="muted"> of ~{eng(pkg.max, "W", 3)} ({pkg.pkg})</span>}
               </dd>
               <dt>Power peak</dt>
               <dd>{liveEng(ps.pPeak ?? 0, "W", 3)}</dd>
@@ -742,7 +749,7 @@ function PartInspector({ partId }: { partId: string }) {
               </dd>
             </>
           )}
-          {(part.type === "reg78" || part.type === "ldo" || part.type === "lm317") && ps.stress && (
+          {isRegulator(part) && ps.stress && (
             <RegulatorReadout part={part} stress={ps.stress} />
           )}
           {ps.efficiency !== undefined && (

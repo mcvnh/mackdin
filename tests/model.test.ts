@@ -66,7 +66,7 @@ describe("router", () => {
   it("routes around a part body without crossing it", () => {
     const b = new CircuitBuilder("r");
     const r = b.add("resistor", 100, 0);
-    const pts = routeWire(b.c, { x: 0, y: 0 }, { x: 200, y: 0 });
+    const pts = routeWire(b.c, { x: 0, y: 0 }, { x: 200, y: 0 })!;
     const box = partBox(b.c.parts.find((p) => p.id === r)!);
     for (let i = 1; i < pts.length; i++) {
       const [a, c] = [pts[i - 1], pts[i]];
@@ -80,7 +80,7 @@ describe("router", () => {
   it("never overlaps an existing wire", () => {
     const c = new CircuitBuilder("o").c;
     c.wires.push({ id: "w", points: [{ x: 0, y: 0 }, { x: 200, y: 0 }] });
-    const pts = routeWire(c, { x: 50, y: -50 }, { x: 150, y: 50 });
+    const pts = routeWire(c, { x: 50, y: -50 }, { x: 150, y: 50 })!;
     const n = extractNets({ ...c, wires: [...c.wires, { id: "n", points: pts }] });
     expect(n.wireNets.get("n")).not.toBe(n.wireNets.get("w"));
   });

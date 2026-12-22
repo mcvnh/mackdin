@@ -15,6 +15,7 @@ import { extractNets } from "../model/nets";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
 import { acMeasures, tranMeasures } from "./measurements";
 import { useTranOverloads } from "../sim/useTranStats";
+import { cursorWindow, windowSlice } from "./cursors";
 import { settledWindow } from "../sim/tranStats";
 
 /** Phase folded into ±180°. */
@@ -658,13 +659,7 @@ function cornerRows(
   db?: (n: string) => number[] | undefined,
 ): { base: string; runs: number; cols: { what: string; value: number; run: string }[] }[] {
   const x = r.x?.re ?? [];
-  let i0 = 0;
-  let i1 = x.length;
-  if (window) {
-    i0 = Math.max(0, x.findIndex((t) => t >= window[0]));
-    const k = x.findIndex((t) => t > window[1]);
-    i1 = k < 0 ? x.length : Math.max(i0 + 2, k);
-  }
+  const [i0, i1] = windowSlice(x, window);
   const groups = new Map<string, { run: string; ys: number[] }[]>();
   for (const n of names) {
     const { base, run } = splitSwept(n);
@@ -705,7 +700,7 @@ function CornerTable({
   derived: Map<string, { db?: number[] }>;
   cursors: Cursors;
 }) {
-  const gate = cursors.a != null && cursors.b != null && cursors.a !== cursors.b ? ([Math.min(cursors.a, cursors.b), Math.max(cursors.a, cursors.b)] as [number, number]) : null;
+  const gate = cursorWindow(r.x?.re ?? [], cursors);
   const rows = useMemo(() => cornerRows(r, names, gate, (n) => derived.get(n)?.db), [r, names.join("\n"), gate?.[0], gate?.[1], derived]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!rows.length) return null;
   const unitFor = (base: string) => (r.complex ? "dB" : unitOf(r.vectors.find((v) => splitSwept(v.name).base === base) ?? { name: base, type: "voltage", re: [] }));
@@ -757,15 +752,9 @@ function MeasureStrip({
 }) {
   const x = r.x?.re ?? [];
   // like a scope's gated measurements: with both cursors placed, measure only between them
-  const gate = cursors.a != null && cursors.b != null && cursors.a !== cursors.b ? [Math.min(cursors.a, cursors.b), Math.max(cursors.a, cursors.b)] : null;
+  const gate = cursorWindow(x, cursors);
   const rows = useMemo(() => {
-    let i0 = 0;
-    let i1 = x.length;
-    if (gate) {
-      i0 = Math.max(0, x.findIndex((t) => t >= gate[0]));
-      const k = x.findIndex((t) => t > gate[1]);
-      i1 = k < 0 ? x.length : Math.max(i0 + 2, k);
-    }
+    const [i0, i1] = windowSlice(x, gate);
     const xs = x.slice(i0, i1);
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
@@ -784,7 +773,7 @@ function MeasureStrip({
           Measured over the whole run, start-up included.{" "}
           <button
             className="link"
-            title="Place the cursors on the second half of the run, in whole cycles of the AC source: ripple instead of 0 → peak"
+            title="Place the cursors on the second half of the run, in whole cycles of the AC or pulse source: ripple instead of 0 → peak"
             onClick={() => {
               const [a, b] = settledWindow(x, useStore.getState().circuit);
               useStore.getState().set({ plotCursors: { a, b } });

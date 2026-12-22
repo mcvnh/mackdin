@@ -815,14 +815,14 @@ The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a hig
 
 ### Voltage regulator (78xx)
 
-Fixed linear regulator: holds OUT at its rated voltage above GND as long as IN is at least 2 V higher (the dropout), and limits the output current. It draws about 5 mA from IN for itself. The pass element only sources current, as in the real part.
+Fixed linear regulator: holds OUT at its rated voltage above GND as long as IN is at least 2 V higher (the dropout), and limits the output current (1.5 A, or 150 mA for a 78L, the small one in a TO-92). It draws about 5 mA from IN for itself. The pass element only sources current, as in the real part.
 
 **Type** `reg78` · **Pins** `IN`, `OUT`, `GND`
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | Type | `model` | `7805` |  | One of `7805` (7805 (5 V)), `7809` (7809 (9 V)), `7812` (7812 (12 V)), `7815` (7815 (15 V)), `78L33` (78L33 (3.3 V)) |
-| Current limit | `ilim` | `1.5` | A |  |
+| Current limit | `ilim` |  | A | empty: the type's own, 1.5 A, or 150 mA for a 78L (which can't be set higher) |
 
 ### LDO regulator (AMS1117)
 

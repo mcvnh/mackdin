@@ -39,7 +39,7 @@ Some parts can be used while the circuit is live:
 
 ## Connect with wires
 
-**Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot.
+**Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot. It never runs over a pin or the end of a wire it isn't meant to join: if there is no other way, no wire is added and a message says so. Move the parts apart and try again.
 
 To choose the path yourself, press `W`. Click to start, click at each bend, and finish on a pin or wire.
 

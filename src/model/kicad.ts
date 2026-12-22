@@ -2,6 +2,7 @@ import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
+import { T_AIR, T_JUNCTION, THETA_JA } from "./power";
 import type { Circuit, PartInstance } from "./types";
 import { eng, parseSpice } from "./units";
 
@@ -115,12 +116,11 @@ export function ceramicVoltage(vMax: number | undefined): number {
  * θ (°C/W) after the package's own junction-to-case and the pad, or null when none is needed.
  */
 export function heatsinkFor(pkg: string, p: number): { thetaSa: number } | null {
-  const T: Record<string, { ja: number; jc: number }> = { "TO-220": { ja: 62, jc: 5 }, "TO-92": { ja: 200, jc: 80 }, "SOT-223": { ja: 90, jc: 15 }, "DIP-8": { ja: 100, jc: 40 } };
-  const t = T[pkg];
-  if (!t || !(p > 0)) return null;
-  const budget = (125 - 40) / p;
-  if (budget >= t.ja) return null;
-  return { thetaSa: budget - t.jc - 0.5 };
+  const jc = ({ "TO-220": 5, "TO-92": 80, "SOT-223": 15, "DIP-8": 40 } as Record<string, number>)[pkg];
+  if (!jc || !(p > 0)) return null;
+  const budget = (T_JUNCTION - T_AIR) / p;
+  if (budget >= THETA_JA[pkg]) return null;
+  return { thetaSa: budget - jc - 0.5 };
 }
 
 /** Parameter keys a part carries for the board (not used by the simulation). */
@@ -693,7 +693,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
       if (hs)
         warn.set(
           hs.thetaSa > 0
-            ? `${ref} dissipates ${eng(st!.pAvg!, "W", 3)} in its ${pkg}: fit a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better (junction 125 °C in 40 °C air)`
+            ? `${ref} dissipates ${eng(st!.pAvg!, "W", 3)} in its ${pkg}: fit a heatsink of ${hs.thetaSa.toFixed(1)} °C/W or better (junction ${T_JUNCTION} °C in ${T_AIR} °C air)`
             : `${ref} dissipates ${eng(st!.pAvg!, "W", 3)}, more than a ${pkg} can shed even on a big heatsink: spread the heat (a pre-regulator, a resistor in series) or use a switching design`,
           [ref],
         );

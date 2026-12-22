@@ -8,6 +8,7 @@ import { getDef, isUserType, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
+import { keepCursors } from "../results/cursors";
 import { isAcZero } from "../results/data";
 import { packageOf } from "../model/power";
 import type { NetlistOptions } from "../model/netlist";
@@ -293,6 +294,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     useStore.setState({
       result: r.ok ? r : useStore.getState().result,
       ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode, st.customNetlist) } : {}),
+      ...(r.ok ? { plotCursors: keepCursors(useStore.getState().plotCursors, useStore.getState().result, r) } : {}),
       resultNetlist: nl,
       status: r.ok ? "done" : "error",
       simError: r.ok ? null : r.errors.join("\n"),

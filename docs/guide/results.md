@@ -52,7 +52,7 @@ The first four plotted signals are measured.
 
 A figure appears only when it applies to the signal.
 
-With both cursors placed, only the part between them is measured.
+With both cursors placed, only the part between them is measured. A new run removes a cursor that lies outside it, and changing the analysis removes both.
 
 > **Measure ripple correctly.** The start of a run usually includes the circuit powering up. Choose **Measure once settled** to leave that out. In the *Half-wave rectifier* example, the output's peak-to-peak value drops from 9.3 V to the true ripple, 1.5 V.
 

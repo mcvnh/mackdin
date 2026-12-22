@@ -39,6 +39,7 @@ export class CircuitBuilder {
 
   wire(a: PinRef, b: PinRef) {
     const points = routeWire(this.c, this.pin(a), this.pin(b));
+    if (!points) throw new Error("No route for a wire");
     this.c.wires.push({ id: uid("w"), points });
     return this;
   }

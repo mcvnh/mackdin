@@ -13,7 +13,7 @@ While it is on:
 - Voltages and currents appear on the wires.
 - LEDs and lamps glow, and motors turn.
 - Fuses, breakers and RCDs open when they should.
-- A part over its limit gets a red outline and a warning.
+- A part over its limit gets a red outline and a warning. Heat limits assume no heatsink, 40 °C air and a junction of at most 125 °C.
 
 Under **Current flow**, choose how the dots move:
 

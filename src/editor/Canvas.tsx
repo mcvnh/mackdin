@@ -171,8 +171,11 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     return () => el.removeEventListener("wheel", onWheel);
   }, [pageScroll]);
 
-  const finishWire = (pts: Pt[]) => {
-    if (pts.length >= 2) useStore.getState().addWire(pts);
+  /** Add a routed wire; without a route that keeps clear of other pins, say so. True when there was one. */
+  const finishWire = (pts: Pt[] | null) => {
+    if (!pts) useStore.getState().showToast("There's no room for that wire: it would touch another pin or wire. Move the parts apart, or press W to draw it bend by bend.");
+    else if (pts.length >= 2) useStore.getState().addWire(pts);
+    return !!pts;
   };
 
   /** Abandon whatever one finger started (a part drag, a wire, a selection box) when a second one lands. */
@@ -275,7 +278,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         return;
       }
       const pts = routeWire(st.circuit, wireStart, t.pt);
-      finishWire(pts);
+      if (!finishWire(pts)) return;
       if (t.connects || eq(t.pt, wireStart)) {
         setWireStart(null);
         setWirePreview(null);

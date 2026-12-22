@@ -300,7 +300,8 @@ export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires:
       // a junction of several wires (or one already handled): stay connected to it
       if (!others.every((x) => done.has(x))) target = far;
     }
-    if (target && !eq(end, target)) moved = simplify([...moved, ...routeWire(d, end, target, { ignoreWires: new Set([id]), budget }).slice(1)]);
+    // with no clear way back the end is left open, which the netlist reports; a way through other pins would short them unseen
+    if (target && !eq(end, target)) moved = simplify([...moved, ...(routeWire(d, end, target, { ignoreWires: new Set([id]), budget }) ?? []).slice(1)]);
     byId.get(id)!.points = eq(o.points[0], from) ? moved : moved.reverse();
     shifted.push({ id, dx, dy });
   }
@@ -317,6 +318,7 @@ export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires:
         if (!onIt) continue;
         const to = { x: q.x + s.dx, y: q.y + s.dy };
         const tail = routeWire(d, q, to, { ignoreWires: new Set([w.id]), budget });
+        if (!tail) continue;
         w.points = i === 0 ? simplify([...tail.reverse(), ...w.points.slice(1)]) : simplify([...w.points, ...tail.slice(1)]);
       }
     }

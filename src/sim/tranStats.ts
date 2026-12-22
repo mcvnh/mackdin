@@ -3,13 +3,14 @@
  * and the highest and lowest voltage across it. Ratings are checked against these, not against the
  * t = 0 operating point: a supply's steady state, or a switch's on-state, *is* the design.
  */
-import type { Circuit } from "../model/types";
+import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
-import { mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, stressesOf, stressOverload, type Overload } from "../model/power";
-import { eng } from "../model/units";
+import { isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
+import { eng, parseSpice } from "../model/units";
 import { getDef, isUserType } from "../parts/library";
+import { cursorWindow } from "../results/cursors";
 import { splitSwept } from "./sweep";
 
 export interface PartStats {
@@ -33,7 +34,7 @@ export interface PartStats {
   /** a transformer's secondary voltage, RMS (pins 3 and 4) */
   vSecRms?: number;
   /** the range of each of the part's stress voltages (stressesOf), e.g. a diode's reverse voltage */
-  stress?: { max: number; min: number }[];
+  stress?: StressRange[];
 }
 
 export interface TranStats {
@@ -46,15 +47,37 @@ export interface TranStats {
   runs?: number;
 }
 
+const PULSE_SOURCES = new Set(["vpulse", "ipulse"]);
+
+/**
+ * The period to average over: the slowest source that repeats within `room`, or the shortest time in
+ * which every one of them completes whole cycles when that fits too. Pulse sources count here, unlike
+ * for the meters and the spectrum (acPeriod): a switching circuit's averages need whole cycles just
+ * as much. A pulse with a long period is a single step, and one that hasn't started by then no use.
+ */
+function cyclePeriod(c: Circuit, room: number, t1: number): number | undefined {
+  const fits = (T: number) => T > 0 && T <= room * (1 + 1e-6);
+  const periods = c.parts
+    .filter((p) => PULSE_SOURCES.has(p.type) && !((parseSpice(p.params.delay ?? "0") || 0) > t1 - room))
+    .map((p) => parseSpice(p.params.period ?? "1m"))
+    .concat(acPeriod(c) ?? [])
+    .filter(fits);
+  if (!periods.length) return undefined;
+  const slowest = Math.max(...periods);
+  const whole = (T: number) => periods.every((q) => Math.abs(T / q - Math.round(T / q)) < 1e-3);
+  for (let k = 1; k <= 100 && fits(k * slowest); k++) if (whole(k * slowest)) return k * slowest;
+  return slowest;
+}
+
 /**
  * The part of a run where the circuit has settled: the second half, trimmed to whole cycles of the
- * AC sources when there are any (so the average of a rectifier's ripple isn't biased).
+ * AC and pulse sources when there are any (so the average of a rectifier's ripple isn't biased).
  */
 export function settledWindow(x: number[], c: Circuit): [number, number] {
   const t1 = x[x.length - 1];
   const span = t1 - x[0];
   const half = span / 2;
-  const T = acPeriod(c);
+  const T = cyclePeriod(c, half, t1);
   if (T && half >= T * (1 - 1e-6)) return [t1 - Math.floor(half / T + 1e-6) * T, t1];
   return [t1 - half, t1];
 }
@@ -79,19 +102,36 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
       const prev = out.parts.get(id) ?? {};
       const mx = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.max(a, b));
       const mn = (a?: number, b?: number) => (a === undefined ? b : b === undefined ? a : Math.min(a, b));
-      const stress = (st.stress ?? []).map((r, k) => ({ max: Math.max(r.max, prev.stress?.[k]?.max ?? -Infinity), min: Math.min(r.min, prev.stress?.[k]?.min ?? Infinity) }));
+      const stress = (st.stress ?? []).map((r, k) => {
+        const q = prev.stress?.[k];
+        if (!q) return r;
+        return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}) };
+      });
       out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
 }
 
+/** The resistance that turns a coil's or a capacitor's current into heat (Ω), or undefined for other parts. */
+function seriesResistance(p: PartInstance): number | undefined {
+  if (p.type === "capacitor") return 0;
+  const key = p.type === "inductor" ? "rser" : p.type === "electrolytic" ? "esr" : null;
+  if (!key) return undefined;
+  const text = p.params[key]?.trim();
+  if (!text) return 0;
+  const r = parseSpice(text);
+  return Number.isNaN(r) ? undefined : Math.max(0, r);
+}
+
 function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: number; b?: number }): TranStats | null {
   const x = r.x?.re;
   if (r.kind !== "tran" || !x || x.length < 2) return null;
-  const cursors = win?.a != null && win?.b != null && win.a !== win.b;
-  const [t0, t1] = cursors ? [Math.min(win.a!, win.b!), Math.max(win.a!, win.b!)] : settledWindow(x, c);
-  let i0 = x.findIndex((t) => t >= t0);
+  // cursors left over from a longer run would leave one sample to judge by
+  const cursors = cursorWindow(x, win);
+  const [t0, t1] = cursors ?? settledWindow(x, c);
+  // a sample at the window's start can be a rounding error before it
+  let i0 = x.findIndex((t) => t >= t0 - 1e-9 * (x[x.length - 1] - x[0]));
   if (i0 < 0) i0 = x.length - 1;
   let i1 = x.length - 1;
   while (i1 > i0 && x[i1] > t1) i1--;
@@ -113,12 +153,13 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     const twoPin = pins.length === 2 && def.pins.length === 2;
     const va = at(node(pins[0]));
     const vb = pins.length > 1 ? at(node(pins[1])) : zero;
-    // instantaneous power: two-pin V·I, or Σ V·I over the pins when their currents were measured
+    // instantaneous power: two-pin V·I, or Σ V·I over the pins when their currents were measured. Its
+    // sign counts in the average: energy a coil or a capacitor gives back was never lost
     let power: ((k: number) => number) | null = null;
-    if (twoPin && iArr) power = (k) => Math.abs((va(k) - vb(k)) * iArr[k]);
+    if (twoPin && iArr) power = (k) => (va(k) - vb(k)) * iArr[k];
     else if (pinVecs && pinVecs.every(Boolean)) {
       const vs = pins.map((n) => at(node(n)));
-      power = (k) => Math.abs(vs.reduce((s, v, j) => s + v(k) * pinVecs[j]![k], 0));
+      power = (k) => vs.reduce((s, v, j) => s + v(k) * pinVecs[j]![k], 0);
     }
     const s: PartStats = {};
     let pInt = 0;
@@ -134,7 +175,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
         if (v > vMax) vMax = v;
         if (v < vMin) vMin = v;
       }
-      if (power) pPk = Math.max(pPk, power(k));
+      if (power) pPk = Math.max(pPk, Math.abs(power(k)));
       if (iArr) iPk = Math.max(iPk, Math.abs(iArr[k]));
       if (k > i0) {
         const dt = x[k] - x[k - 1];
@@ -149,17 +190,24 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       s.stress = stresses.map((st) => {
         let mx = -Infinity;
         let mn = Infinity;
+        let kLow = i0;
+        let low = 0;
         for (let k = i0; k <= i1; k++) {
-          if (st.min !== undefined && !powered(p, (j) => vs[j]?.(k))) continue;
+          if (st.role && !powered(p, (j) => vs[j]?.(k))) continue;
           const d = vs[st.pins[0]](k) - vs[st.pins[1]](k);
           if (d > mx) mx = d;
-          if (d < mn) mn = d;
+          if (d < mn) {
+            mn = d;
+            kLow = k;
+          }
+          if (st.min !== undefined && d < st.min && k > i0) low += x[k] - x[k - 1];
         }
-        return { max: mx, min: mn };
+        if (st.role !== "output") return { max: mx, min: mn };
+        return { max: mx, min: mn, other: vs[0](kLow) - vs[1](kLow), lowFor: low / (x[i1] - x[i0] || 1) };
       });
     }
     const dur = x[i1] - x[i0] || 1;
-    if ((p.type === "reg78" || p.type === "ldo" || p.type === "lm317") && pinVecs?.every(Boolean)) {
+    if (isRegulator(p) && pinVecs?.every(Boolean)) {
       // pins IN, OUT, GND/ADJ; a pin current is positive flowing into the part
       const [vi, vo, vg] = pins.map((n) => at(node(n)));
       const [ii, io] = [pinVecs[0]!, pinVecs[1]!];
@@ -181,7 +229,10 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       s.vSecRms = Math.sqrt(sq / dur);
     }
     if (power) {
-      s.pAvg = pInt / dur;
+      // what a coil or a capacitor heats up by is its series resistance's loss: V·I also holds the
+      // energy still being stored, which doesn't cancel until the circuit has settled
+      const rs = seriesResistance(p);
+      s.pAvg = rs !== undefined && iArr ? (iSq / dur) * rs : Math.abs(pInt / dur);
       s.pPeak = pPk;
     }
     if (iArr) {

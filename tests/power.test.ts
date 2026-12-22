@@ -85,7 +85,8 @@ describe("power in multi-pin parts", () => {
 
   it("rates small transistors as TO-92", () => {
     const q: PartInstance = { id: "q", type: "npn", name: "Q1", x: 0, y: 0, rot: 0, mirror: false, params: { model: "Q2N3904" } };
-    expect(packageOf(q)).toEqual({ pkg: "TO-92", max: 0.625 });
+    // 200 °C/W, 125 °C junction in 40 °C air: 85 / 200
+    expect(packageOf(q)).toEqual({ pkg: "TO-92", max: 0.425 });
     expect(overloadOf(q, 0.7, 0.1)?.message).toMatch(/TO-92/);
   });
 });
