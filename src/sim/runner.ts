@@ -10,6 +10,7 @@ import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue 
 import { opFromValues } from "./snapshot";
 import { keepCursors } from "../results/cursors";
 import { isAcZero } from "../results/data";
+import { isLoopGain, withLoopGains } from "./loopGain";
 import { packageOf } from "../model/power";
 import type { NetlistOptions } from "../model/netlist";
 import { undefinedMessage, undefinedNames } from "../model/undefinedNames";
@@ -52,6 +53,9 @@ async function simulateWithRetry(text: string): Promise<SimResult> {
   const note = `The first run stopped early at ${eng(r.stoppedAt, "s")}, so MackDin ran it again with looser tolerances (reltol 0.3%, more iterations per step)${r2.stoppedAt === undefined ? ", and it finished" : ""}. Values are slightly less precise.`;
   return { ...r2, warnings: [...(r2.stoppedAt !== undefined ? r2.warnings.slice(0, 1) : []), ...(r2.stoppedAt !== undefined ? r2.warnings.slice(1) : r2.warnings)], ms: r.ms + r2.ms, retried: note };
 }
+
+/** The main analysis of a netlist: its run, and the loop gains its loop probes ask for. */
+const simulateMain = async (nl: NetlistResult) => withLoopGains(await simulateWithRetry(nl.text), nl, simulate);
 
 /**
  * Everything a run's results depend on, as text: the netlist (moving or renaming nothing electrical
@@ -208,6 +212,15 @@ export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Ci
   const fresh = new Set(read.filter(([id]) => !traced?.probes.has(id)).map(([, net]) => nodeVector(net)));
   if (traced) traced.probes = new Set(read.map(([id]) => id));
   const probeVecs = new Set((nl?.probes ?? []).map((p) => p.vector).filter(Boolean));
+  // a loop probe asks one question, whether the loop is stable: start with its loop gain on its own
+  const loops = new Set(r.vectors.map((v) => splitSwept(v.name).base).filter(isLoopGain));
+  if (loops.size) {
+    if ([...loops].every((v) => !Object.keys(traces).some((n) => splitSwept(n).base === v))) fresh.clear();
+    // signals with no AC on them would only squash the plot, at a flat −200 dB
+    for (const v of r.vectors) if (next[v.name]?.visible && !loops.has(splitSwept(v.name).base) && isAcZero(v)) next[v.name] = { ...next[v.name], visible: false };
+    for (const v of probeVecs) if (!loops.has(v)) probeVecs.delete(v);
+    for (const v of loops) if (!Object.keys(traces).some((n) => splitSwept(n).base === v)) fresh.add(v);
+  }
   // with no probes, a motor's speed and current are the interesting signals
   if (!probeVecs.size && nl) {
     for (const p of circuit.parts)
@@ -350,7 +363,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
-    const r = sweep ? await runSweep(st.circuit, sweep) : await simulateWithRetry(text);
+    const r = sweep ? await runSweep(st.circuit, sweep) : nl ? await simulateMain(nl) : await simulateWithRetry(text);
     lastMainMs = performance.now() - t0;
     if (my !== seq) return;
     const byUser = asked;
@@ -390,7 +403,7 @@ async function runSweep(c: Circuit, s: NonNullable<ReturnType<typeof sweepTarget
     const nl = generateNetlist(cv, mainOptions(cv));
     const label = s.dims.map((d, k) => sweepLabel(d.part, d.param, combo[k])).join(", ");
     if (nl.errors.length) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: nl.errors.map((e) => `${label}: ${e}`), warnings: [], ms: 0 };
-    const r = await simulateWithRetry(nl.text);
+    const r = await simulateMain(nl);
     if (!r.ok) return { ...r, errors: r.errors.map((e) => `${label}: ${e}`) };
     runs.push({ label, r });
   }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { useStore, type FlowMode } from "../store/store";
 import { runMain, lastRunWasSlow } from "../sim/runner";
-import { SWEEPABLE } from "../model/netlist";
+import { DEFAULT_TEMP, SWEEPABLE } from "../model/netlist";
 import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
 import { parseSpice } from "../model/units";
-import { MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues } from "../sim/sweep";
+import { MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues, TEMP_ID, TEMP_PART } from "../sim/sweep";
 import type { PartInstance } from "../model/types";
 import { getDef } from "../parts/library";
 import { useDraft } from "./useDraft";
@@ -185,6 +185,11 @@ export function AnalysisPanel() {
         )}
         {a.kind === "op" && <p className="muted small span2">Computes every node voltage and branch current. With Live on, values appear on the schematic as you edit.</p>}
       </div>
+      {!custom && (
+        <div className="afields">
+          <Field label="Temperature" unit="°C" value={a.temp ?? DEFAULT_TEMP} onCommit={(v) => upd((d) => void (d.temp = v.trim() && v.trim() !== DEFAULT_TEMP ? v.trim() : undefined))} />
+        </div>
+      )}
       {!custom && <SweepSection />}
       <ExtraDirectives value={a.extra} onCommit={(v) => upd((d) => void (d.extra = v))} />
       {/* never disabled: live mode's own short runs would swallow a click that lands on one */}
@@ -222,6 +227,8 @@ function FlowPicker() {
 
 /** Starting values for a sweep: the preferred values around half and double the present one (or steps across a slider). */
 function suggestValues(part: PartInstance, key: string): string {
+  // cold, room and hot: the industrial range
+  if (part.id === TEMP_ID) return "-40 27 85";
   const q = sweepableParams(part).find((x) => x.key === key);
   if (q?.kind === "range") {
     const lo = q.min ?? 0;
@@ -244,8 +251,9 @@ function SweepSection() {
   // resistors, capacitors and sensors are what people usually sweep: offer them first
   const rank = (p: PartInstance) => ["Passive", "Sensors"].indexOf(getDef(p.type).category) >>> 0;
   const candidates = parts.filter((p) => sweepableParams(p).length > 0).sort((x, y) => rank(x) - rank(y));
+  if (candidates.length) candidates.push(TEMP_PART);
   const sw = a.sweep;
-  const part = parts.find((p) => p.id === sw?.part) ?? candidates[0];
+  const part = candidates.find((p) => p.id === sw?.part) ?? candidates[0];
   const params = part ? sweepableParams(part) : [];
   const param = params.find((q) => q.key === sw?.param) ?? params[0];
   const set = (patch: Partial<NonNullable<AnalysisConfig["sweep"]>>) =>
@@ -276,7 +284,7 @@ function SweepSection() {
               aria-label="Part to sweep"
               value={part.id}
               onChange={(e) => {
-                const p = parts.find((x) => x.id === e.target.value)!;
+                const p = candidates.find((x) => x.id === e.target.value)!;
                 const k = sweepableParams(p)[0].key;
                 set({ part: p.id, param: k, values: suggestValues(p, k) });
               }}
@@ -300,7 +308,7 @@ function SweepSection() {
           </label>
           <SweepValues value={sw?.values ?? suggestValues(part, param.key)} unit={param.unit} onCommit={(v) => set({ values: v })} />
           <p className="muted small">
-            {values.length ? `${values.length} value${values.length > 1 ? "s" : ""}: ${values.map((v) => `${part.name}=${v}`).join(", ")}.` : "Type values separated by spaces."} Up to {MAX_SWEEP}. Also: <code>log 1k..100k 5</code>, <code>lin 1..5 5</code>, <code>10k ±5%</code>, <code>10k ±5% mc 8</code> (random within tolerance).
+            {values.length ? `${values.length} value${values.length > 1 ? "s" : ""}: ${values.map((v) => (part.id === TEMP_ID ? `${v} °C` : `${part.name}=${v}`)).join(", ")}.` : "Type values separated by spaces."} Up to {MAX_SWEEP}. Also: <code>log 1k..100k 5</code>, <code>lin 1..5 5</code>, <code>10k ±5%</code>, <code>10k ±5% mc 8</code> (random within tolerance).
           </p>
           {(sw?.more ?? []).map((m, k) => (
             <MoreDim

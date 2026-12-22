@@ -15,6 +15,7 @@ import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
+import { tripsIn } from "../model/fuse";
 import { LED_COLORS } from "../parts/models";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { overloads } from "../model/power";
@@ -48,6 +49,11 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const play = usePlayback();
   const liveOp = play?.op ?? liveValues;
   const live = liveOn || !!play;
+  // a fuse or breaker that opens during the run is drawn open from that moment on
+  const run = useStore((s) => (s.playT === null ? null : s.result));
+  const runNames = useStore((s) => s.resultNetlist?.spiceNames);
+  const trips = useMemo(() => (run ? tripsIn(run, runNames, circuit.parts) : []), [run, runNames, circuit.parts]);
+  const opened = new Map(play ? trips.filter((t) => t.t <= play.t).map((t) => [t.id, t.state]) : []);
   const flow = useStore((s) => s.flow);
   const traces = useStore((s) => s.traces);
   const resultNetlist = useStore((s) => s.resultNetlist);
@@ -620,7 +626,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
           {circuit.parts.map((p) => (
             <PartView
               key={p.id}
-              part={p}
+              part={opened.has(p.id) ? { ...p, params: { ...p.params, state: opened.get(p.id)! } } : p}
               selected={selP.has(p.id)}
               glow={live ? glowOf(p, liveOp?.partI[p.id], liveOp?.partCh?.[p.id], p.type === "logicprobe" ? pinVolt(nets.pinNets.get(p.id)?.[0], liveOp?.nodeV) : undefined) : undefined}
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}

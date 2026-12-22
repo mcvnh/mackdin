@@ -15,6 +15,9 @@ import { routeWire, partBox } from "../editor/router";
 import { eng } from "../model/units";
 import { emptyCircuit, simplify, snap, toWorld, uid, type AnalysisKind, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
 import type { SimResult } from "../sim/engine";
+import { isLoopGain, withLoopGains } from "../sim/loopGain";
+import { phaseDeg } from "../results/data";
+import { loopMeasures } from "../results/measurements";
 
 // ---------- tool definitions (JSON Schema, shared by every provider) ----------
 
@@ -107,6 +110,7 @@ export const TOOLS: ToolDef[] = [
         points: str("ac: points per decade/octave, or total for lin"),
         fstart: str("ac: start frequency"),
         fstop: str("ac: stop frequency"),
+        temp: str("Ambient temperature in °C for every analysis (default 27)"),
         source: str("dc: name of the source to sweep, e.g. V1"),
         dc_start: str("dc: start value"),
         dc_stop: str("dc: stop value"),
@@ -433,6 +437,11 @@ export function describeCircuit(c: Circuit): string {
 }
 
 function analysisText(c: Circuit): string {
+  const temp = c.analysis.temp?.trim();
+  return `${kindText(c)}${temp ? `, at ${temp} °C` : ""}`;
+}
+
+function kindText(c: Circuit): string {
   const a = c.analysis;
   if (a.kind === "tran") return `tran step=${a.tran.step} stop=${a.tran.stop} start=${a.tran.start}`;
   if (a.kind === "ac") return `ac ${a.ac.sweep} points=${a.ac.points} fstart=${a.ac.fstart} fstop=${a.ac.fstop}`;
@@ -677,6 +686,8 @@ export function summarize(r: SimResult, c: Circuit): string {
   } else if (r.kind === "ac" && r.x) {
     const f = r.x.re;
     out.push(`AC sweep ${eng(f[0], "Hz")} to ${eng(f[f.length - 1], "Hz")}:`);
+    for (const v of r.vectors.filter((v) => isLoopGain(v.name)))
+      out.push(`${label(v.name)}: ${loopMeasures(f, v.re.map((re, i) => 20 * Math.log10(Math.hypot(re, v.im?.[i] ?? 0) || 1e-300)), phaseDeg(v)).map(([k, x]) => `${k} ${x}`).join("; ")}`);
     for (const v of vecs.filter((v) => v.type === "voltage")) {
       const db = v.re.map((re, i) => 20 * Math.log10(Math.hypot(re, v.im?.[i] ?? 0) || 1e-300));
       const peak = Math.max(...db);
@@ -817,6 +828,8 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
         if (src) findPart(c, src);
         an.dc = { source: src ?? an.dc.source, start: s("dc_start") ?? an.dc.start, stop: s("dc_stop") ?? an.dc.stop, step: s("dc_step") ?? an.dc.step };
       }
+      const temp = s("temp");
+      if (temp !== undefined) an.temp = temp.trim().slice(0, 40) || undefined;
       const dir = s("directives");
       if (dir !== undefined) {
         if (/^\s*\.(control|endc|include|inc|lib|end)\b/im.test(dir)) fail("Directives can't contain .control, .include, .lib or .end.");
@@ -830,7 +843,7 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
     case "run_simulation": {
       const nl = generateNetlist(c);
       if (nl.errors.length) fail(`The circuit can't be simulated yet: ${nl.errors.join(" ")}`);
-      const r = await env.simulate(nl.text);
+      const r = await withLoopGains(await env.simulate(nl.text), nl, env.simulate);
       return summarize(r, c);
     }
 

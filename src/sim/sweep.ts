@@ -13,8 +13,13 @@ import { interp } from "../results/data";
 export const MAX_SWEEP = 12;
 export const SWEEP_SEP = " @ ";
 
+/** The ambient temperature, which belongs to no part, offered in a sweep as if it were one. */
+export const TEMP_ID = "@temp";
+export const TEMP_PART: PartInstance = { id: TEMP_ID, type: TEMP_ID, name: "Temperature", x: 0, y: 0, rot: 0, mirror: false, params: {} };
+const TEMP_PARAM: ParamDef = { key: "temp", label: "Ambient", default: "27", unit: "°C" };
+
 /** Parameters worth sweeping: numbers with a unit, and sliders (pot position, light level…). */
-export const sweepableParams = (part: PartInstance): ParamDef[] => getDef(part.type).params.filter((q) => q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
+export const sweepableParams = (part: PartInstance): ParamDef[] => part.id === TEMP_ID ? [TEMP_PARAM] : getDef(part.type).params.filter((q) => q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
 
 /** A SPICE-style number: 2200 -> "2.2k", 1e6 -> "1Meg", 1e-6 -> "1u". */
 export const spiceNum = (v: number, digits = 3) => eng(v, "", digits).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");
@@ -89,7 +94,7 @@ export interface SweepDim {
 }
 
 function dimOf(c: Circuit, s: { part: string; param: string; values: string }): SweepDim | null {
-  const part = c.parts.find((p) => p.id === s.part);
+  const part = s.part === TEMP_ID ? TEMP_PART : c.parts.find((p) => p.id === s.part);
   const param = part && sweepableParams(part).find((q) => q.key === s.param);
   const values = sweepValues(s.values);
   if (!part || !param || values.length < 1) return null;
@@ -125,6 +130,7 @@ export const runCount = (dims: SweepDim[]) => dims.reduce((n, d) => n * d.values
 /** The circuit with the swept parameter set to one value. */
 export const withValue = (c: Circuit, partId: string, key: string, value: string) =>
   produce(c, (d) => {
+    if (partId === TEMP_ID) d.analysis.temp = value;
     const p = d.parts.find((q) => q.id === partId);
     if (p) p.params[key] = value;
   });
@@ -132,6 +138,7 @@ export const withValue = (c: Circuit, partId: string, key: string, value: string
 /** "R1=2.2kΩ", or "V1.amplitude=2V" when it isn't the part's main value. */
 export const sweepLabel = (part: PartInstance, param: ParamDef, value: string) => {
   const unit = param.unit ?? "";
+  if (part.id === TEMP_ID) return `T=${value}°C`;
   const shown = unit && !value.endsWith(unit) ? `${value}${unit}` : value;
   return `${part.name}${param.key === getDef(part.type).params[0]?.key ? "" : `.${param.label.toLowerCase()}`}=${shown}`;
 };

@@ -13,7 +13,9 @@ import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
 import { extractNets } from "../model/nets";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
-import { acMeasures, tranMeasures } from "./measurements";
+import { acMeasures, loopMeasures, tranMeasures } from "./measurements";
+import { isLoopGain } from "../sim/loopGain";
+import { timedTripMessage, tripsIn } from "../model/fuse";
 import { useTranOverloads } from "../sim/useTranStats";
 import { cursorWindow, windowSlice } from "./cursors";
 import { settledWindow } from "../sim/tranStats";
@@ -154,12 +156,19 @@ function LogView() {
   const simError = useStore((s) => s.simError);
   const result = useStore((s) => s.result);
   const nl = useStore((s) => s.resultNetlist);
+  const trips = useTrips();
   return (
     <div className="log">
       {simError && (
         <div className="log-block err">
           <h4>Errors</h4>
           <pre>{simError}</pre>
+        </div>
+      )}
+      {!!trips.length && (
+        <div className="log-block warn">
+          <h4>Protection that opened</h4>
+          <pre>{trips.join("\n")}</pre>
         </div>
       )}
       {!!nl?.warnings.length && (
@@ -198,6 +207,14 @@ function HintBox({ msg }: { msg: string }) {
   );
 }
 
+/** Fuses, breakers and RCDs that opened during the transient run, as messages. */
+function useTrips(): string[] {
+  const result = useStore((s) => s.result);
+  const names = useStore((s) => s.resultNetlist?.spiceNames);
+  const parts = useStore((s) => s.circuit.parts);
+  return useMemo(() => tripsIn(result, names, parts).map((t) => timedTripMessage(t, eng)), [result, names, parts]);
+}
+
 /** Schematic warnings (loose pins…) shown with the results, not only in the Log. */
 function WarningStrip() {
   const schematic = useStore((s) => s.resultNetlist?.warnings);
@@ -217,7 +234,8 @@ function WarningStrip() {
   const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
   const conv = useStore((s) => s.result?.convergence ?? null);
   const retried = useStore((s) => s.result?.retried ?? null);
-  const warnings = [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...over, ...(retried ? [retried] : []), ...(schematic ?? [])];
+  const trips = useTrips();
+  const warnings = [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...trips, ...over, ...(retried ? [retried] : []), ...(schematic ?? [])];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">
@@ -390,6 +408,18 @@ function NameNetButton({ vector, shown }: { vector: string; shown: string }) {
   );
 }
 
+/** An expression that works in this run, to show as the example: two of its own voltages. */
+function exprHint(r: SimResult, labels: Record<string, string>): string {
+  const names = [...new Set(r.vectors.filter((v) => v.type === "voltage" && labels[v.name] && !/ω|^P\(/.test(labels[v.name])).map((v) => labels[v.name].split(" @ ")[0]))];
+  // probes first: they are the signals the reader chose
+  names.sort((a, b) => Number(/[()]/.test(a)) - Number(/[()]/.test(b)));
+  const find = (n: string) => names.find((x) => x.toLowerCase().replace(/^v\((.*)\)$/, "$1") === n);
+  const top = find("out") ?? names[1] ?? names[0];
+  const bottom = find("in") ?? names.find((n) => n !== top);
+  const v = (n: string) => (/[()]/.test(n) ? n : `V(${n})`);
+  return !top ? "V(out)/V(in)" : bottom ? `${v(top)}/${v(bottom)}` : `2*${v(top)}`;
+}
+
 /**
  * Add a computed trace: V(out)/V(in), V(a)-V(b), V(out)*I(R1). It joins the result as a vector, so
  * cursors, measurements and CSV export treat it like any other signal; a sweep gets one per run.
@@ -398,6 +428,7 @@ function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }
   const set = useStore((s) => s.set);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const hint = useMemo(() => exprHint(r, labels), [r, labels]);
   const add = () => {
     const src = text.trim();
     if (!src) return;
@@ -422,8 +453,8 @@ function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }
     <div className="expr-box">
       <input
         className={`input small${err ? " invalid" : ""}`}
-        placeholder="Add expression: V(out)/V(in)"
-        title="A trace computed from others: V(out)/V(in) for gain, V(a)-V(b) for a differential voltage, V(out)*I(R1) for power. Functions: abs, sqrt, db."
+        placeholder={`Add expression: ${hint}`}
+        title={`A trace computed from others, such as ${hint}. Divide two voltages for a gain, subtract them for a differential voltage, multiply a voltage by a current for power. Functions: abs, sqrt, db.`}
         value={text}
         onChange={(e) => (setText(e.target.value), setErr(null))}
         onKeyDown={(e) => e.key === "Enter" && add()}
@@ -762,7 +793,7 @@ function MeasureStrip({
     const xs = x.slice(i0, i1);
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { n, m: r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
+      return { n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
     });
   }, [r, x, names, derived, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   return (

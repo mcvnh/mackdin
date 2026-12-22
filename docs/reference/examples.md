@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 21 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`.
+The 22 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`.
 
 ## Basics
 
@@ -102,7 +102,7 @@ As the motor speeds up it generates a back-EMF that opposes the supply, and the 
 Things to try:
 
 - Run the transient analysis to see the start-up surge and speed curve.
-- Add a load torque in the Inspector and watch the speed drop and the current rise.
+- Add a load torque in the properties panel and watch the speed drop and the current rise.
 
 ### Relay-controlled cooling fan
 
@@ -280,6 +280,22 @@ Things to try:
 
 - Change Rf to set another gain.
 - Raise the input amplitude until the output clips at the supply rails.
+
+### Op-amp stability: driving a capacitor
+
+**Id** `phase-margin`
+
+A follower feeds its whole output back to its inverting input. The op-amp's output resistance and the 10 nF load make a low-pass inside that loop, so what comes back is late. If it is late by half a cycle (−180°) while the loop still amplifies, the circuit oscillates.
+
+The loop gain probe LP1 sits in the feedback wire. An AC run plots the loop gain and shows the phase margin: how far the phase still is from −180° where the gain crosses 0 dB. Here it is about 22°, so a step on the input rings for a long time.
+
+RISO, between the op-amp and the capacitor, lets the feedback see the op-amp's output directly at high frequencies, and the margin comes back.
+
+Things to try:
+
+- Switch to Transient to see the output ring after each step.
+- Set RISO to 47 Ω: the phase margin rises to over 80° and the ringing goes.
+- Sweep CL over 1n 10n 100n to see how much load the follower takes.
 
 ## Logic and transistors
 

@@ -147,7 +147,7 @@ const potentiometer: PartDef = {
   category: "Passive",
   prefix: "R",
   keywords: ["pot", "trimmer", "variable resistor", "rheostat"],
-  description: "Three-terminal variable resistor. Drag the wiper slider in the inspector while live simulation is on to see the circuit respond.",
+  description: "Three-terminal variable resistor. Drag the wiper slider in the properties panel while live simulation is on to see the circuit respond.",
   pins: [
     { name: "A", x: -30, y: 0 },
     { name: "B", x: 30, y: 0 },
@@ -270,6 +270,11 @@ export function lampResistance(params: Record<string, string>): number {
   return (v * v) / pw;
 }
 
+/** Heating time constant of a fuse's element, in seconds: at 10 × rating it blows in 1/100 of it, at 2 × in 0.3 of it. */
+const FUSE_TAU: Record<string, number> = { fast: 0.5, slow: 10 };
+/** Heat at which it melts, where 1 is the heat of its rated current for ever. */
+const FUSE_MELT = 1.05;
+
 const fuseSym = (blown: boolean): Symbol => ({
   paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", blown ? "M-14 0H-5 L-2 -3 M14 0H5 L2 3" : "M-14 0H14"],
 });
@@ -281,13 +286,17 @@ const fuse: PartDef = {
   prefix: "R",
   keywords: ["protection", "overcurrent", "breaker"],
   description:
-    "Overcurrent protection. In live simulation the fuse blows (opens) when the DC operating-point current exceeds its rating. Double-click it, or use Replace fuse in the inspector, to put a new one in. It does not blow during a transient run.",
+    "Overcurrent protection. In live simulation the fuse blows (opens) when the steady current exceeds its rating. In a transient run it heats up with the square of the current and blows when it gets too hot, sooner the bigger the overload: at ten times its rating a fast fuse takes about 5 ms and a slow one 0.1 s, so a slow fuse survives a motor's or a supply's start-up surge. A transient run always starts with a cold fuse and leaves the one on the schematic intact. Double-click a blown fuse, or use Replace fuse in the properties panel, to put a new one in.",
   pins: H2,
   box: { x: -30, y: -7, w: 60, h: 14 },
   symbol: fuseSym(false),
   params: [
     p("rating", "Current rating", "1", "A"),
     p("r", "Resistance", "10m", "Ω"),
+    select("speed", "Type", "fast", [
+      ["fast", "Fast (F)"],
+      ["slow", "Slow-blow (T)"],
+    ]),
     p("state", "State", "intact", undefined, {
       kind: "select",
       options: [
@@ -298,8 +307,35 @@ const fuse: PartDef = {
   ],
   summary: (v) => (v.state === "blown" ? "blown" : withUnit(v.rating, "A")),
   toggle: (v) => (v.state === "blown" ? { state: "intact" } : null),
-  spice: (i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} ${i.params.state === "blown" ? "1G" : sv(i.params.r, "Ω")}`],
-  current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
+  spice: (i, n, c) => {
+    const r = c.name("R");
+    const q = i.params;
+    const blown = q.state === "blown";
+    const sense = `V${r}_s`;
+    // the sense source measures the current in every analysis, as in a circuit breaker
+    const lines = [`${sense} ${n[0]} ${r}_a 0`];
+    const rating = parseSpice(q.rating);
+    if (c.analysis !== "tran" || blown || !(rating > 0)) return [...lines, `${r} ${r}_a ${n[1]} ${blown ? "1G" : sv(q.r, "Ω")}`];
+    const ron = Math.max(parseSpice(q.r) || 0.01, 1e-6);
+    const th = `${r}_th`;
+    const tr = `${r}_tr`;
+    c.model(`.ic v(${th})=0 v(${tr})=0`);
+    return [
+      ...lines,
+      // the element: its resistance until the blow node rises past 0.5, then open
+      `B${r} ${r}_a ${n[1]} I=V(${r}_a,${n[1]})*(${1 / ron}*0.5*(1-tanh(40*(V(${tr})-0.5)))+1e-9)`,
+      // it heats as (I/rating)² and cools with time constant τ (C = τ, R = 1)
+      `C${r}_th ${th} 0 ${FUSE_TAU[q.speed] ?? FUSE_TAU.fast}`,
+      `R${r}_th ${th} 0 1`,
+      `B${r}_th 0 ${th} I=(I(${sense})/${rating})^2`,
+      // melting starts a little above the heat of the rated current, then runs away: it can't close again.
+      // (the resistor drains the little the smooth threshold lets through at the rated current)
+      `C${r}_tr ${tr} 0 100u`,
+      `R${r}_tr ${tr} 0 10`,
+      `B${r}_tr 0 ${tr} I=(1.02-V(${tr}))*(0.5*(1+tanh(60*(V(${th})/${FUSE_MELT}-1)))+0.5*(1+tanh(40*(V(${tr})-0.3))))`,
+    ];
+  },
+  current: (s) => ({ vector: `i(v${s.toLowerCase()}_s)` }),
 };
 
 /**
@@ -558,7 +594,7 @@ const ldr: PartDef = {
   prefix: "R",
   keywords: ["photoresistor", "photocell", "light sensor", "cds", "lux"],
   description:
-    "Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10)^−γ, up to its dark resistance. Drag the light slider in the inspector with live simulation on to see the circuit respond.",
+    "Photoresistor: its resistance falls as light increases, R = R₁₀ × (lux / 10)^−γ, up to its dark resistance. Drag the light slider in the properties panel with live simulation on to see the circuit respond.",
   pins: H2,
   box: { x: -30, y: -24, w: 60, h: 32 },
   symbol: { paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", "M-16 -22L-8 -12 M-8 -12L-12 -13 M-8 -12L-9 -16", "M-4 -22L4 -12 M4 -12L0 -13 M4 -12L3 -16"] },
@@ -587,7 +623,7 @@ const thermistor: PartDef = {
   prefix: "R",
   keywords: ["ntc", "temperature sensor", "thermal"],
   description:
-    "NTC thermistor: its resistance falls as it gets hotter, R = R₂₅ × e^(β(1/T − 1/298.15 K)). Drag the temperature slider in the inspector with live simulation on to see the circuit respond.",
+    "NTC thermistor: its resistance falls as it gets hotter, R = R₂₅ × e^(β(1/T − 1/298.15 K)). Drag the temperature slider in the properties panel with live simulation on to see the circuit respond.",
   pins: H2,
   box: { x: -30, y: -14, w: 60, h: 26 },
   symbol: { paths: ["M-30 0H-14 M14 0H30", "M-14 -6H14V6H-14Z", "M-18 10L14 -10H20"], texts: [{ x: -22, y: -9, t: "−t°", size: 6 }] },
@@ -615,7 +651,7 @@ const buzzer: PartDef = {
   prefix: "R",
   keywords: ["beeper", "piezo", "alarm", "sounder", "speaker"],
   description:
-    "Active buzzer: it has its own oscillator, so it beeps whenever it gets enough DC voltage. Electrically it is a load drawing its rated current at its rated voltage. In live simulation it shows sound waves when it gets at least half its rated current, and can play a tone (turn Sound on in the inspector).",
+    "Active buzzer: it has its own oscillator, so it beeps whenever it gets enough DC voltage. Electrically it is a load drawing its rated current at its rated voltage. In live simulation it shows sound waves when it gets at least half its rated current, and can play a tone (turn Sound on in the properties panel).",
   pins: V2,
   box: { x: -16, y: -30, w: 32, h: 60 },
   symbol: {
@@ -997,6 +1033,29 @@ const relaySym = (on: boolean, nc = true): Symbol => ({
 
 const vNode = (n: string) => (n === "0" ? "0" : `V(${n})`);
 
+/** Coil inductance when none is given: a small relay's, about 1 ms with its resistance. */
+const RELAY_L = "100m";
+
+/**
+ * A relay's coil: its resistance and inductance in series, and what limits the spike when it is cut
+ * off: the winding's own capacitance, and the iron's losses as a resistor across it. Together they
+ * let a small coil reach a few hundred volts, as a real one does, rather than the megavolts an ideal
+ * inductor would. `<r>_ctl` is the voltage across the resistance, so it follows the current.
+ */
+function relayCoil(r: string, a: string, b: string, params: Record<string, string>): string[] {
+  const typed = params.lcoil?.trim() || RELAY_L;
+  const l = parseSpice(typed);
+  if (l === 0) return [`${r} ${a} ${b} ${sv(params.rcoil, "Ω")}`, `B${r}_c ${r}_ctl 0 V=abs(${vNode(a)}-${vNode(b)})`];
+  const m = `${r}_m`;
+  return [
+    `${r} ${a} ${m} ${sv(params.rcoil, "Ω")}`,
+    `L${r}_l ${m} ${b} ${sv(typed, "H")}`,
+    `C${r}_w ${a} ${b} 1n`,
+    `R${r}_w ${a} ${b} ${Math.max(10e3, 100 * (parseSpice(params.rcoil) || 100))}`,
+    `B${r}_c ${r}_ctl 0 V=abs(${vNode(a)}-${vNode(m)})`,
+  ];
+}
+
 /**
  * Relay with a coil (A1, A2) and either a changeover contact (SPDT: NO, NC, COM)
  * or a single normally open one (4-pin SPST: NO, COM). NO and COM sit at the same
@@ -1011,8 +1070,8 @@ const relayDef = (nc: boolean): PartDef => ({
     ? ["coil", "electromechanical", "contactor", "changeover"]
     : ["coil", "electromechanical", "contactor", "4 pin", "4-pin", "four pin", "automotive", "spst", "normally open", "make contact"],
   description: nc
-    ? "Electromechanical relay with one changeover contact. The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM switches from NC to NO. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled."
-    : "4-pin relay with one normally open contact, like an automotive or module relay (coil 85/86, contact 30/87). The coil is a resistor; when the voltage across it (either polarity) reaches the pull-in voltage, COM connects to NO, otherwise the contact is open. In live simulation the contact on the symbol moves. Coil inductance, release hysteresis and contact bounce are not modelled.",
+    ? "Electromechanical relay with one changeover contact. The coil has resistance and inductance; when its current (either polarity) reaches what the pull-in voltage drives through it, COM switches from NC to NO. Switch the coil off with a transistor and its inductance throws a spike of hundreds of volts, so put a flyback diode across it. In live simulation the contact on the symbol moves. In a transient run it releases at 90 % of that current. Contact bounce is not modelled."
+    : "4-pin relay with one normally open contact, like an automotive or module relay (coil 85/86, contact 30/87). The coil has resistance and inductance; when its current (either polarity) reaches what the pull-in voltage drives through it, COM connects to NO, otherwise the contact is open. Switch the coil off with a transistor and its inductance throws a spike of hundreds of volts, so put a flyback diode across it. In live simulation the contact on the symbol moves. In a transient run it releases at 90 % of that current. Contact bounce is not modelled.",
   pins: [
     { name: "A1", x: -30, y: -20 },
     { name: "A2", x: -30, y: 20 },
@@ -1022,20 +1081,28 @@ const relayDef = (nc: boolean): PartDef => ({
   ],
   box: { x: -30, y: -28, w: 60, h: 54 },
   symbol: relaySym(false, nc),
-  params: [p("rcoil", "Coil resistance", "100", "Ω"), p("vpull", "Pull-in voltage", "3.75", "V"), ...contactParams],
+  params: [p("rcoil", "Coil resistance", "100", "Ω"), p("lcoil", "Coil inductance", RELAY_L, "H", { help: "0 for a coil without inductance" }), p("vpull", "Pull-in voltage", "3.75", "V"), ...contactParams],
   summary: (v) => `${withUnit(v.vpull, "V")} coil`,
   spice: (i, n, c) => {
     const r = c.name("R");
     const vt = parseSpice(i.params.vpull) || 3.75;
-    const sw = (name: string, vtSigned: number) => `${name} SW(Ron=${onOff(true, i.params)} Roff=${onOff(false, i.params)} Vt=${vtSigned} Vh=0)`;
-    const mOn = `OC_RLY_ON_${vt}`.replace(/[^\w]/g, "_");
-    c.model(`.model ${sw(mOn, vt)}`);
+    // In a transient run it lets go at 90 % of its pull-in current. Without a gap the contact chatters as
+    // the coil's current drifts past the threshold. A live run has no before and after, so it has no gap.
+    const vh = c.analysis === "tran" ? vt * 0.05 : 0;
+    const sw = (name: string, vtSigned: number) => `${name} SW(Ron=${onOff(true, i.params)} Roff=${onOff(false, i.params)} Vt=${+vtSigned.toPrecision(9)} Vh=${+vh.toPrecision(9)})`;
+    // relays that differ in any of these need a model each
+    const kind = [vt, i.params.ron, i.params.roff].join("_").replace(/[^\w]/g, "_");
+    const mOn = `OC_RLY_ON_${kind}`;
+    c.model(`.model ${sw(mOn, vt - vh)}`);
     const ctl = `${r}_ctl`;
     const com = n[nc ? 4 : 3];
-    const lines = [`${r} ${n[0]} ${n[1]} ${sv(i.params.rcoil, "Ω")}`, `B${r}_c ${ctl} 0 V=abs(${vNode(n[0])}-${vNode(n[1])})`, `S${r}_no ${com} ${n[2]} ${ctl} 0 ${mOn}`];
+    // the contact follows the coil's current: the voltage across its resistance alone
+    const lines = [...relayCoil(r, n[0], n[1], i.params), `S${r}_no ${com} ${n[2]} ${ctl} 0 ${mOn}`];
+    // a contact with nothing on it floats, and closing it mid-run would leave the solver a singular matrix
+    [n[2], com].forEach((net, k) => c.loose?.(net) && lines.push(`R${r}_f${k} ${net} 0 1G`));
     if (nc) {
-      const mOff = `OC_RLY_OFF_${vt}`.replace(/[^\w]/g, "_");
-      c.model(`.model ${sw(mOff, -vt)}`);
+      const mOff = `OC_RLY_OFF_${kind}`;
+      c.model(`.model ${sw(mOff, -vt + vh)}`);
       lines.push(`S${r}_nc ${com} ${n[3]} 0 ${ctl} ${mOff}`);
     }
     return lines;
@@ -1675,6 +1742,26 @@ const voltmeter: PartDef = {
   },
   params: [METER_READING],
   spice: (_i, n, c) => [`${c.name("R")} ${n[0]} ${n[1]} 10Meg`],
+};
+
+const loopProbe: PartDef = {
+  type: "loop_probe",
+  title: "Loop gain probe",
+  category: "Probes & wiring",
+  prefix: "V",
+  keywords: ["loop gain", "phase margin", "gain margin", "stability", "middlebrook", "tian", "bode", "feedback", "oscillation", "compensation"],
+  description:
+    "Measures a feedback loop's gain, to tell whether it is stable. Put it in series with the feedback path, where all of the loop's signal passes: between an op-amp's output and its feedback network, for example. It is a plain wire in every other analysis. An AC run plots the loop gain and reads off the crossover frequency, the phase margin and the gain margin. It works without breaking the loop, so the operating point stays as it is, and it can face either way. Sources need no AC magnitude for it.",
+  pins: H2,
+  box: { x: -30, y: -12, w: 60, h: 24 },
+  symbol: {
+    paths: ["M-30 0H-12 M12 0H30", "M-5.5 3.5A6.5 6.5 0 1 1 3.5 5.5", "M0.5 8.5L3.2 5.4L-0.6 3.6"],
+    circles: [{ cx: 0, cy: 0, r: 12 }],
+  },
+  params: [],
+  // the second source is silent until a loop gain run drives it (src/sim/loopGain.ts)
+  spice: (_i, n, c) => [`${c.name("V")} ${n[0]} ${n[1]} DC 0`, `I${c.name("V")}_i 0 ${n[0]} DC 0`],
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
 };
 
 /** An ohmmeter's test voltage and internal resistance: R = OHM_TEST_V / I − OHM_RINT. */
@@ -3264,6 +3351,7 @@ export const PARTS: PartDef[] = [
   ammeter,
   ohmmeter,
   wattmeter,
+  loopProbe,
 ];
 
 export const PART_MAP: Record<string, PartDef> = Object.fromEntries(PARTS.map((d) => [d.type, d]));
@@ -3432,6 +3520,7 @@ const DESIGNATORS: Record<string, string> = {
   ammeter: "AM",
   voltmeter: "VM",
   wattmeter: "WM",
+  loop_probe: "LP",
   ground: "GND",
   label: "LBL",
   port: "PIN",

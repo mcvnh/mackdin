@@ -32,6 +32,8 @@ export interface EmitCtx {
   error(msg: string): void;
   /** the instance's SPICE element name with the given prefix letter, e.g. "R1" or "EU1" */
   name(prefix?: string): string;
+  /** is this pin the only one on its net? */
+  loose?(net: string): boolean;
   /** the analysis this netlist runs ("op" for live runs): parts with moving mechanics behave differently in "tran" */
   analysis: "op" | "dc" | "ac" | "tran";
 }

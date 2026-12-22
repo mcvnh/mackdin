@@ -82,7 +82,7 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
 /** Validate and normalize anything that claims to be a circuit. */
 export function parseCircuit(data: unknown, depth = 0): Circuit {
   const raw = isCircuitFormat((data as FileV1)?.format) ? (data as FileV1).circuit : (data as Circuit);
-  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not an MackDin file.");
+  if (!raw || !Array.isArray(raw.parts) || !Array.isArray(raw.wires)) throw new Error("Not a MackDin file.");
   // make the circuit's own components known before its parts are checked
   registerComponents(parseComponents(raw.components, depth));
   const parts = raw.parts.filter((p) => p && typeof p.type === "string" && knownType(p.type));
@@ -104,6 +104,7 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
       .map((w) => ({ id: String(w.id), points: w.points.map((q) => ({ x: Number(q.x) || 0, y: Number(q.y) || 0 })) })),
     analysis: { ...defaultAnalysis(), ...(raw.analysis ?? {}) },
   };
+  if (c.analysis.temp !== undefined) c.analysis.temp = str(c.analysis.temp, 40) || undefined;
   if (Array.isArray(raw.groups)) {
     const ids = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
     c.groups = raw.groups.map((g) => ({
