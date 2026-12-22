@@ -1,43 +1,69 @@
-# AI assistant
+# How to use the AI assistant to build and explain circuits
 
-The assistant builds, changes and explains circuits from a description. It works with your own API key, and the provider bills you for its use.
+Describe a circuit in your own words and the assistant draws it, runs it and checks the result. It can also change or explain the circuit on your board.
+
+**You need your own API key** from an AI provider, which is separate from a chat subscription. The provider charges you for use; MackDin doesn't.
 
 ## Set it up
 
-1. Click **AI** in the toolbar.
-2. Choose a provider. Anthropic starts with a model chosen; for the others, pick a model.
-3. Paste your API key. Ollama doesn't need one.
+1. Choose **AI** in the toolbar.
+2. Choose a **Provider**. **Get a key** opens the page where that provider gives you one.
+3. Paste the key and choose **Save**.
+4. Check the **Model**. Choose **Load models** to see what your key can use.
+5. Choose **Done**.
 
-| Provider | Needs |
+![The AI settings, with the provider, API key, model and effort](images/ai-settings.png)
+
+| Provider | What you need |
 | --- | --- |
-| Anthropic (Claude), OpenAI, OpenRouter, Google Gemini | An API key from that provider |
-| Ollama | Ollama running on your computer, allowing requests from the site |
-| Other | The address of an OpenAI-compatible API, and a key if it wants one |
+| **Anthropic (Claude)** | An API key. A model is already chosen |
+| **OpenAI**, **OpenRouter**, **Google Gemini** | An API key, and a model you pick |
+| **Ollama (on this computer)** | The free Ollama program running on your computer. No key |
+| **Other (OpenAI-compatible)** | The service's address, and a key if it asks for one |
 
-For Ollama, start it with the site's address:
+Pick a model that supports *tool calling*. Others can chat but can't edit the board.
+
+With Anthropic you can also set the **Effort**: **Low** is faster and cheaper, **High** is more careful.
+
+### Ollama
+
+Ollama must be told to accept requests from MackDin. Start it with this command:
 
 ```bash
 OLLAMA_ORIGINS=https://mackdin.com ollama serve
 ```
 
-Choose a model that supports tool calling, since that is how the assistant edits the board.
-
 ## Ask for something
 
-- "An RC low-pass filter at 1 kHz"
-- "Why is this LED so dim?"
-- "Change the gain to 20 and check it"
+Type in the box and press `Enter`. `Shift Enter` starts a new line.
 
-It places and wires the parts, picks an analysis, runs it and reads the results. Give it numbers to aim for, and check the result yourself as you would any design.
+| Ask | For example |
+| --- | --- |
+| Build | "Design an RC low-pass filter with a 1 kHz cutoff and show its frequency response" |
+| Change | "Change the gain to 20 and check it" |
+| Explain | "Explain how the circuit on the board works" |
+| Find a fault | "Why is this LED so dim?" |
 
-- Everything from one reply is a single undo step.
-- **Stop** ends a reply at any time. After 30 rounds of steps it stops by itself; say "continue" to let it go on.
-- Changing the provider or model starts a fresh conversation. The chat isn't kept after a reload.
-- It can use your components, and prepare a circuit to become one. You choose **Make component** yourself.
-- It can't edit a read-only shared circuit.
+**For better results,** give numbers to aim for, such as the supply voltage, the current or the frequency. Ask for one change at a time.
 
-## Where your key and data go
+**Check the result yourself.** The assistant can be wrong.
 
-- The key stays in this browser: in this tab only, or on this device if you tick **Remember on this device**. It isn't saved in circuits or links.
-- Your messages and your circuit go straight from your browser to the provider you chose, under that provider's terms.
-- MackDin's server never receives the key or the chat.
+## Good to know
+
+- Everything from one reply is a single undo step. Press `Ctrl Z` to take it all back.
+- **Stop** ends a reply at any time.
+- After 30 rounds of steps it stops by itself. Say "continue" to let it go on.
+- **New chat** starts again. So does changing the provider or model.
+- The chat is lost when you reload the page. The circuit isn't.
+- It can't change a read-only shared circuit. Choose **Duplicate to edit** first.
+
+## Your key and your data
+
+- The key stays in this browser. It is forgotten when you close the tab, unless you turn on **Remember on this device**. Don't do that on a shared computer.
+- Your messages and the circuit on the board go straight to the provider you chose, under its terms.
+- MackDin's servers never receive the key or the chat, and neither is saved in circuits or links.
+- **Remove** in the settings deletes the key from this browser.
+
+## Related
+
+- [Troubleshooting: AI assistant](troubleshooting.md#ai-assistant)

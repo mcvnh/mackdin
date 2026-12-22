@@ -1,0 +1,51 @@
+# MackDin help center
+
+MackDin is a free circuit simulator that runs in your web browser. These pages explain how to use it. You don't need to know how to program.
+
+**New here?** Read [What is MackDin?](overview.md), then build your first circuit with [Getting started](getting-started.md).
+
+## Start
+
+| Article | What you'll find |
+| --- | --- |
+| [What is MackDin?](overview.md) | What it does, who it's for, what you need, and what an account adds |
+| [Getting started](getting-started.md) | Try a circuit in two minutes, then build and measure one in ten |
+| [The editor window](interface.md) | Every panel, button and icon, and the phone layout |
+
+## Features
+
+| Article | What you'll find |
+| --- | --- |
+| [Drawing circuits](editor.md) | Parts, wires, ground, net names, groups and notes |
+| [Simulating a circuit](simulation.md) | Live simulation, the four analyses and status messages |
+| [Reading results](results.md) | Plots, cursors, measurements, meters, playback and CSV export |
+| [Sweeping values](sweeps.md) | Compare values, tolerances and worst cases |
+| [Writing a netlist](netlist.md) | Run your own SPICE text, for analyses the panel doesn't offer |
+| [Your own components](components.md) | Turn a circuit into a part, or import a manufacturer's model |
+| [Saving circuits](saving.md) | This browser, your account, Google Drive and files |
+| [Sharing and embedding](sharing.md) | Links, previews, and circuits in a web page |
+| [AI assistant](ai-assistant.md) | Setup, what to ask, costs and privacy |
+| [Exporting for a PCB](pcb-export.md) | From a schematic to KiCad |
+| [Requesting a feature](feedback.md) | Suggest, vote and report problems |
+
+## Learn by doing
+
+| Article | What you'll find |
+| --- | --- |
+| [Common workflows](workflows.md) | Eight real tasks from start to finish, from an LED resistor to a tolerance check |
+| [Tips and best practices](tips.md) | Work faster, trust your results, avoid common mistakes |
+| [Example circuits](../reference/examples.md) | The bundled examples, how they work and what to try |
+
+## Get help
+
+| Article | What you'll find |
+| --- | --- |
+| [Troubleshooting](troubleshooting.md) | Messages, odd results and known limitations |
+| [Frequently asked questions](faq.md) | Short answers about accounts, data, compatibility and limits |
+| [Glossary](glossary.md) | Plain definitions of the terms used here |
+
+## Look something up
+
+- [Keyboard and mouse shortcuts](../reference/shortcuts.md)
+- [Parts reference](../reference/parts.md)
+- [Values and expressions](../reference/values.md)

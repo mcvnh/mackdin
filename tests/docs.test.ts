@@ -151,7 +151,7 @@ describe("samples in the docs", () => {
     expect(r.vectors.find((v) => v.name === "v(out)")?.re[0]).toBeCloseTo(10 / 3, 3);
   });
   it("the netlists run", async () => {
-    const decks = blocks("guide/simulation.md", "spice");
+    const decks = blocks("guide/netlist.md", "spice");
     expect(decks.length).toBeGreaterThan(0);
     for (const deck of decks) expect(await runNetlist(deck)).toMatchObject({ ok: true, errors: [] });
   });

@@ -1,72 +1,109 @@
-# Drawing circuits
+# How to draw a circuit: parts, wires, nets and notes
 
-All keys are in the [shortcut list](../reference/shortcuts.md), or press `?` in the editor. On macOS, use `Cmd` in place of `Ctrl`.
+A circuit is made of parts joined by wires. This page covers placing them, connecting them and keeping the drawing tidy.
 
-## Parts
+On a Mac, use `Cmd` in place of `Ctrl`. All keys are in the [shortcut list](../reference/shortcuts.md).
 
-There are three ways to place a part:
+## Place parts
 
-- Drag it from the parts list onto the board.
-- Click it in the list, then click the board. It stays selected so you can place several; press `Esc` to stop.
-- Press `/`, type a name or a model number, and press Enter. `2n3904` places an NPN transistor with that model already chosen.
+There are three ways:
 
-While placing, `R` rotates and `M` mirrors. Both also work on a selection.
+- **Drag** a part from the parts list to the board.
+- **Click** it in the list, then click the board. You can keep clicking to place more. Press `Esc` to stop.
+- **Search:** press `/`, type a name or a model number, and press `Enter`. For example, `2n3904` gives an NPN transistor with that model already chosen.
 
-Select a part to edit it in the properties panel on the right. Values take SPICE suffixes, such as `4k7`, `10u` or `1Meg`; see [Values and expressions](../reference/values.md). If you select several parts that share a parameter, you can change it on all of them together.
+While placing, press `R` to rotate and `M` to mirror.
 
-The **i** next to a part in the list explains it and shows the SPICE it generates. The same details are in the [parts reference](../reference/parts.md).
+The **i** next to a part in the list explains what it does and lists its settings. The same information is in the [parts reference](../reference/parts.md).
 
-### Operating parts
+## Set values
+
+Click a part. Its settings appear in the properties panel on the right. Type a value and press `Enter`.
+
+- Short forms work: `4k7` or `4.7k` for 4,700, `10u` for 10 millionths, `1Meg` for a million. See [Values and expressions](../reference/values.md).
+- Use a point for decimals, not a comma.
+- To change several parts at once, select them all. Settings they share appear together.
+
+![An LED selected on the board, with its color, current limits, live readings and a warning in the properties panel](images/part-properties.png)
+
+## Operate parts
+
+Some parts can be used while the circuit is live:
 
 | Part | How |
 | --- | --- |
-| Switch, breaker, RCD | Double-click to flip or reset it |
-| Push button | Hold the mouse down on it. For a press during a transient run, set its hold time instead |
+| Switch, rotary switch, breaker, RCD, logic input | Double-click |
+| Push button | Hold the mouse button down on it |
 | Blown fuse | Double-click to replace it |
-| Potentiometer, LDR, thermistor | Select it and drag its slider |
+| Potentiometer, light sensor (LDR), thermistor | Select it and drag its slider |
 
-## Wires
+## Connect with wires
 
-Drag from a pin to another pin or to a wire. The route avoids parts, and a wire that ends on another wire joins it with a dot. Wires that only cross are not connected.
+**Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot.
 
-For more control, press `W`: click to start, click to add each bend, and finish on a pin or a wire.
+To choose the path yourself, press `W`. Click to start, click at each bend, and finish on a pin or wire.
 
-When you move a part, its wires follow.
+Wires follow when you move a part.
 
-## Ground and nets
+## Add ground
 
-Every circuit needs a **ground** (`G`) that is wired to it. All voltages are measured from it.
+Every circuit needs a **ground** symbol (`G`), wired in. It is the 0 V point that all other voltages are measured from. You can place several; they are all connected.
 
-A **net** is a set of pins joined by wires. To name one, select a wire and type a **net name**, such as `Vout`. The name then appears in plots.
+## Name a net
 
-Two **net labels** (`L`) with the same name are connected, even with no wire between them. Use them to keep long supply lines off the drawing. `GND` and `0` can't be used as net names; use the ground symbol.
+A **net** is everything joined by wires, so it is all at one voltage. Naming the important ones makes plots easier to read.
 
-## Selecting, copying and grouping
+1. Click a wire.
+2. Type a **Name** on the right, such as `Vout`.
 
-- Drag a box on the empty board, or `Shift`-click, to select several things.
-- `Ctrl C`, `Ctrl X` and `Ctrl V` use the system clipboard, so you can paste into another tab. `Ctrl D` duplicates.
-- `Ctrl G` groups the selection, so it moves, copies and deletes as one. You can give the group a name in the properties panel. `Alt`-click or double-click picks one part inside it. `Ctrl Shift G` ungroups.
+Two **net labels** (`L`) with the same name are connected, even with no wire between them. Use them for supply lines that would clutter the drawing.
 
-Undo goes back 200 steps. Opening another circuit is one of those steps, so you can undo that too.
+`GND` and `0` can't be used as names. Use the ground symbol instead.
 
-## Notes
-
-- A **Note** (in *Probes & wiring*) is text on the board. Double-click it to edit.
-- The **Notes** tab in the bottom panel holds a longer description of the circuit, up to 5,000 characters. It is saved and shared with the circuit, and its first paragraph is the default description of a shared link.
-
-## Moving around
+## Select, copy and group
 
 | To | Do this |
 | --- | --- |
-| Pan | Scroll, drag with the middle button, or hold `Space` and drag |
+| Select several things | Drag a box around them, or `Shift`-click each one |
+| Copy, cut, paste | `Ctrl C`, `Ctrl X`, `Ctrl V`. This also works between tabs |
+| Duplicate | `Ctrl D` |
+| Group | `Ctrl G`. The group moves and copies as one, and you can name it |
+| Pick one part inside a group | Double-click it, or `Alt`-click |
+| Ungroup | `Ctrl Shift G` |
+| Undo, redo | `Ctrl Z`, `Ctrl Shift Z`, up to 200 steps |
+
+Opening another circuit is also an undo step, so you can go back to the one before.
+
+## Write notes
+
+| | Note on the board | Notes tab |
+| --- | --- | --- |
+| Use it for | A short label beside some parts | A longer explanation of the circuit |
+| Where | **Note**, under *Probes & wiring* in the parts list | **Notes** in the bottom panel |
+| Edit | Double-click it | Type in the box |
+| Limit | 2,000 characters | 5,000 characters |
+
+Both are saved and shared with the circuit.
+
+## Move around
+
+| To | Do this |
+| --- | --- |
+| Pan | Scroll, or hold `Space` and drag |
 | Zoom | `Ctrl` + scroll, pinch, or `+` and `−` |
 | See the whole circuit | `F` |
-| Hide or show panels | `[` parts, `]` properties, `\` results |
 
-## Phones and tablets
+## Save a picture
 
-The parts list and the properties panel open from buttons in the toolbar. Drag empty space to pan and pinch to zoom. After choosing a part, tap the board to place it, then tap **Done**.
+Click an empty part of the board. Under **Download image** on the right, choose **PNG** for documents and chat, or **SVG** for a picture that stays sharp at any size. The picture includes the live values.
 
-## Pictures of the schematic
+## Good to know
 
-With nothing selected, the properties panel shows the circuit's title and **Download image**, as PNG or SVG. The picture includes the live values.
+- Parts snap to a grid.
+- Two parts can't share a name. If they do, the simulation reports it.
+- The red outline on an overloaded part is a warning. Only fuses, breakers and RCDs actually open.
+
+## Related
+
+- [Simulating a circuit](simulation.md)
+- [Your own components](components.md)

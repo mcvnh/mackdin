@@ -50,6 +50,7 @@ In the results panel, type an expression to plot it.
 | `abs(V(out))`, `sqrt(V(out))` | Magnitude, square root |
 
 - Use `+ - * /`, brackets and numbers with suffixes.
-- Refer to signals by the name in the signal list, or by their SPICE name, such as `v(n001)`. Case doesn't matter.
+- `V(…)` takes the name of a **net**, not of a voltage probe. If the signal list shows only a probe's name, such as `out`, name its net with ✎ and run again.
+- Names shown in the list as `V(R1.1)` or `I(R1)` work as they are. So do SPICE names, such as `v(n001)`, which you see by pointing at a signal. Case doesn't matter.
 - After a sweep, you get one curve per run.
 - An expression belongs to the results it was added to. Add it again after a new run.

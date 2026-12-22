@@ -1,104 +1,123 @@
-# Simulating and reading results
+# How to simulate a circuit: live mode and analyses
 
-MackDin turns the schematic into a SPICE netlist and runs it with ngspice on your own computer. The engine is about 20 MB. It downloads the first time and is then cached; you can draw while it loads.
+MackDin works out the voltages and currents in your circuit in two ways. **Live simulation** updates the drawing as you edit. An **analysis** answers a specific question and draws a plot.
+
+Before you start, the circuit needs a source, a [ground](editor.md#add-ground) and no loose pins.
 
 ## Live simulation
 
-With **Live** on (the default, `Shift L` to toggle), the circuit is solved again after every edit.
+Live simulation is on by default. Switch it with **Live** in the Simulation panel, or `Shift L`.
 
-- Voltages appear on the wires, and dots show the current. Choose conventional current, electron flow or off under **Current flow**.
-- LEDs and lamps glow, motors turn, and fuses, breakers and RCDs open when they should.
-- Parts driven past a rating get a red outline and a warning. Select the part for its voltage, current and power.
+While it is on:
 
-Live simulation shows a **DC operating point**: the steady state, with capacitors charged and inductors conducting. Two things follow from that:
+- Voltages and currents appear on the wires.
+- LEDs and lamps glow, and motors turn.
+- Fuses, breakers and RCDs open when they should.
+- A part over its limit gets a red outline and a warning.
 
-- Sine and mains sources run at their RMS value, as DC.
-- A transformer passes no DC, so everything after one reads about 0. Run a transient analysis instead.
+Under **Current flow**, choose how the dots move:
 
-If the selected analysis takes longer than 1.5 s, Live updates only the values on the schematic. Press **Run simulation** to refresh the plots.
+| Choice | Dots move |
+| --- | --- |
+| **Conventional** | From + to −, as in most textbooks |
+| **Electrons** | From − to + |
+| **Off** | Not shown |
 
-## Choosing an analysis
+### Live values are steady values
 
-Pick one in the **Simulation** panel and press `Ctrl Enter`.
+Live mode shows the circuit once everything has settled: the *DC operating point*. This has two effects that surprise people:
 
-| Analysis | Answers | Settings |
+- **AC sources don't wave.** Live, sine and mains sources behave as DC at their RMS value, which is what a meter would read.
+- **Nothing passes through a transformer.** Transformers only pass changing voltages, so everything after one reads about 0.
+
+To see waves, run a **Transient** analysis. A badge at the top of the board reminds you when the drawing and the plot show different things.
+
+## Run an analysis
+
+1. Choose an analysis in the **Simulation** panel.
+2. Fill in its settings.
+3. Press `Ctrl Enter`, or choose **Run simulation**.
+
+The bottom panel shows the [results](results.md).
+
+| Analysis | Question it answers | Example |
 | --- | --- | --- |
-| **DC op** | What is every voltage and current at rest? | None |
-| **DC sweep** | How does the circuit respond as a source changes? | Source, start, stop, step |
-| **AC** | What are the gain and phase at each frequency? | Decade, octave or linear; points; start and stop |
-| **Transient** | What happens over time? | Stop time, max step, start saving at |
+| **DC op** | What is every voltage and current at rest? | Is this transistor biased correctly? |
+| **DC sweep** | What happens as I raise a source? | At what input voltage does this gate switch? |
+| **AC** | How does it treat each frequency? | Where does this filter cut off? |
+| **Transient** | What happens over time? | How big is the ripple on this supply? |
 
-For **AC**, at least one source needs an **AC magnitude**, usually 1. Sine sources have it by default. With an input of 1, the output reads directly as gain. AC analysis is small-signal: it won't show clipping or slew-rate limits.
+### DC op
 
-For **Transient**, set the stop time to a few cycles of the slowest signal and the max step to 1/100 of the fastest cycle or less.
+No settings. The result is a table of voltages and currents.
 
-### Extra SPICE directives
+### DC sweep
 
-**Extra SPICE directives** adds lines to the generated netlist, such as `.options reltol=1e-4`, `.ic v(out)=0` or `.param R=1k`. They are saved with the circuit. Lines that run scripts or read files (`.control`, `.include`, `.lib` and similar) are refused, because circuits can come from other people.
-
-## Sweeping values
-
-**Sweep a value** repeats a DC sweep, AC or transient analysis for several values of one parameter, and overlays the curves. A list can have up to 12 values. You can also write ranges, tolerances and random spreads; see [sweep values](../reference/values.md#sweep-values).
-
-**Add a variable** runs every combination of up to 5 variables, with 100 runs at most. A table under the plot shows the worst case of each signal and the run it came from.
-
-## Reading the plot
-
-Tick signals on the left to plot them. A **voltage probe** (`P`) picks its net for you, and its name becomes the label.
-
-| To | Do this |
+| Setting | Meaning |
 | --- | --- |
-| Zoom, reset | Drag across the plot, double-click |
-| Place cursors | Click for A, `Shift`-click for B. A table shows both values and the difference |
-| Separate the curves | **Stack** |
-| See harmonics | **Spectrum** (transient only) |
-| Plot a gain or a power | Type an [expression](../reference/values.md#plot-expressions), such as `V(out)/V(in)` |
-| Take the numbers elsewhere | **Export CSV** |
+| **Source to sweep** | The source to vary |
+| **Start**, **Stop**, **Step** | The range, and the distance between points |
 
-### Measurements
+MackDin suggests a range that suits the source.
 
-**Measure** shows figures for the first four plotted signals:
+### AC
 
-- **AC:** gain, −3 dB corner, bandwidth and Q, peaking and roll-off.
-- **Transient:** minimum and maximum, peak-to-peak, average, RMS, frequency, duty cycle, rise time and overshoot.
-
-With both cursors placed, only the part between them is measured. After a transient run, **Measure once settled** places the cursors past the start-up for you.
-
-### Meters
-
-Voltmeters, ammeters and wattmeters show a reading on the schematic. After a transient run with an AC source, they measure over the last whole cycles, like a true-RMS meter. Hover for peak, frequency, distortion and, on a wattmeter, power factor. An **ohmmeter** and a **logic probe** are there too.
-
-## Playing a run back
-
-After a transient run, press **Play on schematic**. Voltages, current dots, lamps and motors follow the run, and a line on the plot marks the moment. Drag the slider to stop at any point, or slow it down to 1/1000 of real time. Editing the circuit ends playback.
-
-## Status and warnings
-
-| Status | Meaning |
+| Setting | Meaning |
 | --- | --- |
-| Done | The run finished |
-| Done · check convergence | The solver needed a fallback. The values can be wrong |
-| Stopped early | ngspice gave up part-way. The plot shows what it reached |
-| Out of date | The circuit changed since this run. Click to run again |
-| Error | Nothing was simulated. The **Log** tab says why |
+| **Sweep** | How points are spread. **Decade** suits most circuits |
+| **Points / decade** | More points give a smoother curve |
+| **Start**, **Stop** | The frequency range |
 
-A run that stops early is tried once more with looser tolerances. If that helped, a note says so.
+At least one source needs an **AC magnitude**. Sine sources have it set to 1, so the output reads directly as gain.
 
-[Troubleshooting](troubleshooting.md) covers the common messages.
+AC analysis assumes small signals. It won't show clipping or an op-amp that is too slow for a large swing.
 
-## Writing your own netlist
+### Transient
 
-The **Netlist** tab shows the SPICE that MackDin generates. Switch to **Custom netlist** to edit it, with highlighting and `Ctrl Space` for suggestions. It can use analyses that the panel doesn't offer. This one measures the noise of an RC filter:
+| Setting | Meaning | How to choose |
+| --- | --- | --- |
+| **Stop time** | How long to simulate | A few cycles of your slowest signal |
+| **Max step** | Largest gap between points | 1/100 of your fastest cycle, or less |
+| **Start saving at** | Skips the beginning of the plot | `0` to see everything |
 
-```spice
-* RC filter noise
-V1 in 0 DC 0 AC 1
-R1 in out 1k
-C1 out 0 1u
-.noise v(out) V1 dec 10 1 1Meg
-.end
-```
+**Example.** For a 50 Hz supply, one cycle is 20 ms. Use a stop time of `100m` (five cycles) and a max step of `50u`.
 
-- The first line is always a title, never a part.
-- While a custom netlist is active, it is what runs, and Live is off. Switch back to **From schematic** to use the drawing again.
-- A custom netlist is **not saved with the circuit**, and opening another circuit leaves custom mode. Copy the text somewhere if you want to keep it.
+## Status messages
+
+The status is at the right of the bottom panel.
+
+| Status | What it means | What to do |
+| --- | --- | --- |
+| **Ready** | Nothing has run yet | Press `Ctrl Enter` |
+| **Loading engine…** | The simulator is downloading | Wait. This is slow only the first time |
+| **Simulating…** | A run is in progress | Wait |
+| **Done** | The run finished | Read the results |
+| **Out of date** | The circuit changed since the run | Click it to run again |
+| **Done · check convergence** | The simulator struggled and the values may be wrong | Click it, then see [Troubleshooting](troubleshooting.md#the-results-look-wrong) |
+| **Stopped early** | The run gave up part of the way | The plot shows what it reached. See [Troubleshooting](troubleshooting.md#the-results-look-wrong) |
+| **Error** | Nothing was simulated | Click the **Log** tab for the reason |
+
+## Extra SPICE directives
+
+This is for people who know SPICE, the language simulators use. Open **Extra SPICE directives** in the Simulation panel to add lines such as:
+
+| Line | Effect |
+| --- | --- |
+| `.param R=1k` | Defines a value you can use as `{R}` in any part |
+| `.ic v(out)=0` | Sets a starting voltage |
+| `.options reltol=1e-4` | Asks for more precision |
+
+They are saved with the circuit. Lines that run scripts or read files are refused, because circuits can come from other people.
+
+## Limitations
+
+- A run is stopped after 30 seconds.
+- If an analysis takes longer than 1.5 seconds, live mode updates only the drawing. Choose **Run simulation** to refresh the plot.
+- Fuses blow in live mode only, not in a transient run. Breakers and RCDs work in both.
+- Regulator models don't show the oscillation that a missing output capacitor causes on a real board.
+
+## Related
+
+- [Reading results](results.md)
+- [Sweeping values](sweeps.md)
+- [Writing a netlist](netlist.md)

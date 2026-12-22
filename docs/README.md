@@ -4,17 +4,9 @@ MackDin is a circuit simulator that runs in the browser: a schematic editor, a r
 
 ## Use MackDin
 
-Start with [Getting started](guide/getting-started.md): build and measure a filter in about ten minutes.
+The **[help center](guide/README.md)** is for everyone who uses MackDin, and needs no technical background. It has a tutorial, a guide to each feature, workflows, troubleshooting, an FAQ and a glossary.
 
-| Guide | Covers |
-| --- | --- |
-| [Drawing circuits](guide/editor.md) | Parts, wires, nets, groups, notes, phones and tablets |
-| [Simulating and reading results](guide/simulation.md) | Live simulation, analyses, sweeps, plots, measurements, custom netlists |
-| [Your own components](guide/components.md) | Make a part from a circuit, or import a SPICE model |
-| [Saving and sharing](guide/saving-and-sharing.md) | Browser, account, Google Drive, files, links and embeds |
-| [AI assistant](guide/ai-assistant.md) | Setup, what it can do, where your key and circuit go |
-| [Exporting for a PCB](guide/pcb-export.md) | KiCad netlist, footprints and parts list |
-| [Troubleshooting](guide/troubleshooting.md) | Error messages, odd results and known limits |
+New here? Start with [Getting started](guide/getting-started.md).
 
 ## Look something up
 
@@ -38,3 +30,4 @@ Start with [Getting started](guide/getting-started.md): build and measure a filt
 | [Deploying](../README.md#deploying) | Building and publishing the site |
 | [Privacy pages](privacy.md) | What to change before running your own site |
 | [Engineering review: open items](ee-review-notes.md) | Simulation features still missing |
+| [Help center: open questions](development/help-center-open-questions.md) | What the user guide still needs answered, and how to retake its pictures |
