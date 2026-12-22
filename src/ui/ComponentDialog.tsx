@@ -118,7 +118,7 @@ export function MakeComponentModal() {
   };
 
   return (
-    <Modal title={existing && !asNew ? `Update “${existing.name}”` : "Make component"} wide>
+    <Modal title={existing && !asNew ? `Update “${existing.name}”` : "Make component"} wide keepTyped>
       <div className="comp-dialog">
         <div className="comp-form">
           <label className="lbl">

@@ -13,7 +13,7 @@ import { setChatOpen } from "./ChatPanel";
 
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
-const REPO_URL = "https://github.com/mcvnh/open-circuits";
+const REPO_URL = "https://github.com/mcvnh/mackdin";
 // Sites without accounts: a new GitHub issue, prefilled as a feature request (the "enhancement" label exists in every new repo).
 const FEATURE_URL =
   `${REPO_URL}/issues/new?labels=enhancement&title=${encodeURIComponent("Feature request: ")}` +
@@ -237,8 +237,7 @@ export function Header() {
             <button
               className="tbtn labeled"
               onClick={share}
-              disabled={!canShare}
-              data-tip={canShare ? "Share a link or embed" : "Sign in to share"}
+              data-tip={canShare ? "Share a link or embed" : "Share (needs an account)"}
             >
               <Icon name="share" />
               <span className="tlabel">Share</span>

@@ -8,6 +8,9 @@
   --accent: #0f766e;
   --accent-2: #14b8a6;
   --accent-soft: #ccfbf1;
+  /* text on an accent background, and accent text on the soft one */
+  --on-accent: #fff;
+  --on-soft: #0f766e;
   --danger: #dc2626;
   --sel: #0ea5e9;
   --wire: #1f2937;
@@ -44,6 +47,8 @@
   --accent: #14b8a6;
   --accent-2: #2dd4bf;
   --accent-soft: #134e4a;
+  --on-accent: #042f2e;
+  --on-soft: #5eead4;
   --wire: #cbd5e1;
   --sym: #e2e8f0;
   --canvas: #11151b;
@@ -351,7 +356,7 @@ a.tbtn {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn.primary:hover:not(:disabled) {
@@ -977,7 +982,7 @@ a.tbtn {
 }
 .pill-done {
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--on-soft);
 }
 .pill-error {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
@@ -1940,11 +1945,14 @@ a.tbtn {
   overflow: hidden;
   flex: 1;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .ex-layout {
   display: grid;
   grid-template-columns: minmax(260px, 340px) 1fr;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
 }
 .ex-list-pane {
   display: flex;
@@ -2267,7 +2275,7 @@ a.tbtn {
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .account-dev-pw {
@@ -4083,4 +4091,22 @@ textarea.note-input {
   max-width: 100%;
   overflow-wrap: anywhere;
   text-align: left;
+}
+
+/* ---------- dialogs on a phone ---------- */
+@media (max-width: 700px) {
+  .shortcut-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sc-row dt {
+    flex: none;
+    max-width: 55%;
+  }
+  .kicad-table td.mono {
+    overflow-wrap: anywhere;
+  }
+  .kicad-table th,
+  .kicad-table td {
+    padding: 3px 5px;
+  }
 }

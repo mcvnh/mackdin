@@ -208,7 +208,7 @@ export function RequestsModal({ id }: { id?: string }) {
   }
 
   return (
-    <Modal title="Feature requests" wide className="requests-modal">
+    <Modal title="Feature requests" wide keepTyped className="requests-modal">
       {writing ? (
         <form className="req-form" onSubmit={submit}>
           <label className="share-row">
