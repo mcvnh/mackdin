@@ -80,6 +80,13 @@ export function useShortcuts() {
       const st = useStore.getState();
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key;
+      // a dialog is open: keys mustn't change the board behind it, where nobody would notice. Esc closes
+      // the dialog and Ctrl S (which My circuits suggests) only saves; the browser's own actions for
+      // our other shortcuts (bookmark, open a file) stay off, but copying text works.
+      if (st.modal && k !== "Escape" && !(mod && !e.shiftKey && k.toLowerCase() === "s")) {
+        if (mod && ["s", "o", "d", "g", "k"].includes(k.toLowerCase())) e.preventDefault();
+        return;
+      }
       const place = (type: string) => st.set({ tool: { kind: "place", type, rot: 0, mirror: false }, selParts: [], selWires: [] });
 
       if (mod && k === "Enter") return e.preventDefault(), void runMain();

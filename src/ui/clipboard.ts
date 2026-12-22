@@ -5,6 +5,7 @@
  */
 import { useStore, type Clip } from "../store/store";
 import { PART_MAP } from "../parts/library";
+import { confirmOpen } from "./ConfirmDialog";
 import type { Group, PartInstance, Wire } from "../model/types";
 
 export const CLIP_PREFIX = "mackdin-clipboard:";
@@ -20,7 +21,8 @@ let keyPastedAt = -1e9;
 /** How long Ctrl V waits for the browser's paste event, which can arrive well after the key. */
 const PASTE_WAIT_MS = 300;
 
-const editable = (t: EventTarget | null) => !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
+/** Not ours to handle: a text field, or the board is behind an open dialog. */
+const editable = (t: EventTarget | null) => !!useStore.getState().modal || confirmOpen() || !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
 const hasSelection = () => {
   const s = useStore.getState();
   return s.selParts.length + s.selWires.length > 0;

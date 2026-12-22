@@ -647,3 +647,21 @@ test("a value with an undefined name is reported at once, and fixing it brings t
   await expect(status(page)).toHaveText("Done", { timeout: 5000 });
   await expect(page.locator(".v-badge")).not.toHaveCount(0);
 });
+
+test("keys don't change the board behind an open dialog", async ({ page }) => {
+  const parts = page.locator("g.part");
+  const before = await parts.count();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("?");
+  const dlg = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(dlg).toBeVisible();
+  for (const k of ["Delete", "Shift+R", "ControlOrMeta+d", "ControlOrMeta+x", "r"]) await page.keyboard.press(k);
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+  await expect(parts).toHaveCount(before);
+  await expect(page.locator(".status-bar")).not.toContainText("Placing");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeDisabled();
+  // and they work again once it's closed
+  await page.keyboard.press("Delete");
+  await expect(parts).toHaveCount(0);
+});
