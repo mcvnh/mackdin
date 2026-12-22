@@ -30,6 +30,7 @@ The app is complete without the Worker. If `/api/config` doesn't answer, everyth
 | `src/sim/` | Engine wrapper, its Web Worker, the runner, sweeps, playback |
 | `src/results/` | Plots, measurements, expressions, CSV |
 | `src/netlist/` | The netlist editor |
+| `src/lessons/` | The guided lessons: their text, and how each task is recognised as done |
 | `src/io/` | File format, saving, sync, links, sign-in, examples |
 | `src/ai/` | The assistant: tools, prompt, providers |
 | `src/store/` | App state, undo and every editing action |
@@ -93,6 +94,7 @@ Each account circuit's `updated` time is its version. A save sends the version i
 | `/` | Landing page |
 | `/app` | The editor, which then switches to the board's own address |
 | `/app?example=<id>` | An example on a new board |
+| `/app?lesson=<id>` | A guided lesson |
 | `/c/<id>` | A board: to edit for its owner, read-only for others if shared |
 | `/s/<id>` | A snapshot link, read-only |
 | `/e/<id>` | The embed view, for either kind of link |

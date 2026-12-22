@@ -54,8 +54,8 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 
 ## Optional
 
-- 21 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, engine management, sensors, a 555 blinker, regulators, op-amp slew rate and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
-- Limits: fuses blow on the live operating point, not during transient runs (breakers and RCDs trip in both). A transient run the simulator gives up on part-way is shown up to where it stopped. Without an account, saved circuits live in one browser.
+- 22 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, engine management, sensors, a 555 blinker, regulators, op-amp slew rate, stability and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
+- Limits: a transient run the simulator gives up on part-way is shown up to where it stopped. Without an account, saved circuits live in one browser.
 `;
 
 const siteFiles: Record<string, { type: string; body: string }> = {

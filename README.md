@@ -45,7 +45,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-99 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+100 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
@@ -58,14 +58,14 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 | ICs | 555 timer, 78xx, LM317 and AMS1117 regulators, optocoupler |
 | Logic | NOT, buffer, tri-state buffer, AND, NAND, OR, NOR, XOR, XNOR, 3-input AND and OR, Schmitt-trigger inverter, SR latch, D, JK and T flip-flops, 4017 decade counter, 4-bit binary counter, logic input and logic probe |
 | Controlled sources | VCVS, VCCS, CCVS, CCCS, behavioural source (a formula) |
-| Probes & wiring | Ground, net label, component pin, note, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), ohmmeter, wattmeter (real power and power factor) |
+| Probes & wiring | Ground, net label, component pin, note, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), ohmmeter, wattmeter (real power and power factor), loop gain probe (phase and gain margin) |
 
 ### Simulating
 
 - **Live** (on by default): after every edit the circuit is re-solved.
   - Node voltages appear on the wires, and wires are coloured by voltage.
   - LEDs, lamps and the RGB LED glow, motors spin, and buzzers sound if you enable it.
-  - Fuses blow when the current exceeds their rating.
+  - Fuses blow when the current exceeds their rating. A transient run also shows when: sooner for a bigger overload, later for a slow-blow type.
   - Moving dots show the current in each wire: conventional current (+ to −) by default, or electron flow (choose in the Simulation panel, or turn it off).
   - Double-click switches and buttons to operate them. Hover a part for its voltage, current and power.
   - Parts driven past their rating get a red outline and a warning: a resistor above its power rating (250 mW by default), an LED above its maximum current, or a lamp well over its wattage. The Inspector shows each part's current and power.
@@ -223,13 +223,17 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 21 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 22 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
-- **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier.
+- **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier, phase margin with a capacitive load.
 - **Logic and transistors:** RGB colour mixing, Schmitt trigger vs plain inverter, common-emitter amplifier, CMOS inverter transfer curve.
+
+### Lessons
+
+**Examples → Lessons** has six short exercises: choosing an LED's resistor, moving a filter's corner, smoothing a supply, sizing a fuse, the missing flyback diode, and op-amp phase margin. Each asks for a prediction, then has you change the circuit and recognises when it's right. They are in `src/lessons/lessons.ts`, and `tests/lessons.test.ts` solves each one with the real engine.
 
 ### Appearance
 
@@ -248,10 +252,10 @@ pnpm build          # production build into dist/
 pnpm preview        # serve dist/ locally
 ```
 
-The first time you run the browser tests, install Chromium for Playwright:
+The first time you run the browser tests, install the browsers for Playwright (WebKit is Safari's engine):
 
 ```bash
-npx playwright install chromium
+npx playwright install chromium firefox webkit
 ```
 
 ### Tests
@@ -328,8 +332,7 @@ npx wrangler deploy
 
 ## Limitations
 
-- 99 built-in parts, plus the ones you make or import. There is no community part library yet.
-- Fuses blow based on the live operating point, not during transient runs. (Circuit breakers and RCDs trip in both.)
+- 100 built-in parts, plus the ones you make or import. There is no community part library yet.
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Without an account, saved circuits live in one browser, so use Export all and Import to move them. A circuit open in two tabs or devices doesn't update live: if it was changed elsewhere, Save asks which version to keep.
 

@@ -2,7 +2,7 @@
 
 Send someone a link and they can run your circuit in their browser, without an account. They can flip switches and press buttons, but not change your original.
 
-You need to [sign in](saving.md#in-your-account) to make a link. Without an account, **Share** is grayed out; [send a file](#share-without-an-account) instead.
+You need to [sign in](saving.md#in-your-account) to make a link. Without an account, you can [send a file](#share-without-an-account) instead.
 
 ## Share a circuit
 

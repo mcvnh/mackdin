@@ -34,6 +34,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 | --- | --- |
 | [Common workflows](workflows.md) | Eight real tasks from start to finish, from an LED resistor to a tolerance check |
 | [Tips and best practices](tips.md) | Work faster, trust your results, avoid common mistakes |
+| [Lessons](interface.md#lessons) | Six short exercises on real circuits that check your answer |
 | [Example circuits](../reference/examples.md) | The bundled examples, how they work and what to try |
 
 ## Get help

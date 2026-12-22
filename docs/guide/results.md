@@ -94,7 +94,7 @@ Type in **Add expression** and press `Enter`.
 | `V(a)-V(b)` | The voltage between two nets |
 | `V(vout)*I(R1)` | Power |
 
-**`V( )` needs the name of a net, not of a probe.** If you see *no signal called V(out) in this run*, name the net first: click ✎ next to the signal, type a name such as `vout`, and run again. The full rules are in [Plot expressions](../reference/values.md#plot-expressions).
+`V( )` takes the name of a net or of a voltage probe. The gray hint in the box is an expression that works for the present run. The full rules are in [Plot expressions](../reference/values.md#plot-expressions).
 
 An expression belongs to the current results. Add it again after a new run.
 

@@ -39,8 +39,8 @@ Start with the **Log** tab at the bottom of the editor. It lists errors and warn
 | The curve is jagged | Too few points | Use a smaller **Max step** |
 | **Stopped early** | The simulator got stuck, often at a very fast switch | Use a smaller **Max step**, or add a little series resistance |
 | **Done · check convergence** | The simulator needed a last resort, so values may be wrong | Look for parts that connect to nothing else, and very sudden switching |
-| A fuse didn't blow in a transient run | Fuses act only in live mode | Read the current, or use a breaker |
-| *no signal called V(out) in this run* | `out` is a probe, not a net | [Name the net](results.md#plot-a-calculation) and run again |
+| A fuse didn't blow in a transient run | It wasn't overloaded for long enough | Run for longer, or check its rating and type. A fuse carries a small overload for seconds |
+| *no signal called V(…) in this run* | No net or voltage probe has that name | Check the spelling against the list of signals, or [name the net](results.md#plot-a-calculation) and run again |
 
 A run that stops early is tried once more with looser settings. If that helped, a note says so.
 
@@ -77,7 +77,6 @@ A run that stops early is tried once more with looser settings. If that helped, 
 
 ## Sharing
 
-**Share is grayed out.** Sign in first, or [send a file](sharing.md#share-without-an-account).
 
 **"That circuit isn't shared…"** The owner stopped sharing it, or never started. If it's yours, sign in.
 

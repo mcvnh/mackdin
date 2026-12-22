@@ -1,13 +1,13 @@
 # MackDin: UI and UX review, 2026-12-22
 
-Tested at commit `b8ba1af` with a fresh browser profile (Chromium), at 1440×900, 1024×700, 768×1024 and 375×812, in light and dark. Account features were tested on the built app with a local Worker and a throwaway database. Findings 1 and 2 have since been fixed; the rest are open.
+Tested at commit `b8ba1af` with a fresh browser profile (Chromium), at 1440×900, 1024×700, 768×1024 and 375×812, in light and dark. Account features were tested on the built app with a local Worker and a throwaway database. Findings 1 to 7, 12 and 14 have since been fixed; the rest are open.
 
 | Severity | Count | Findings |
 | --- | --- | --- |
 | Critical | 1 (fixed) | [1](#1-an-undefined-name-in-a-value-freezes-simulation-for-30-seconds) |
 | High | 1 (fixed) | [2](#2-shortcuts-still-edit-the-board-behind-an-open-dialog) |
-| Medium | 5 | [3](#3-dialogs-dont-keep-or-return-keyboard-focus) to [7](#7-guests-cant-reach-the-sign-in-to-share-screen) |
-| Low | 7 | [Smaller things](#smaller-things) |
+| Medium | 5 (fixed) | [3](#3-dialogs-dont-keep-or-return-keyboard-focus) to [7](#7-guests-cant-reach-the-sign-in-to-share-screen) |
+| Low | 7 (2 fixed) | [Smaller things](#smaller-things) |
 
 The baseline is healthy: 408 of 408 unit tests and 23 of 23 browser tests pass, and all 21 examples run to "Done". The findings below are cases those tests don't cover.
 
@@ -97,9 +97,9 @@ On a site with accounts, Share is disabled for guests, so clicking it does nothi
 | 9 | An unknown address such as `/nope` opens the editor | Show a "page not found" message |
 | 10 | The 555 LED blinker, a bundled example, always ends with "check convergence", which makes the example look broken | Adjust the example or the 555 model so that it starts cleanly |
 | 11 | An empty or `0` resistance runs as almost a short circuit (10⁻¹² Ω) with no message in the app | Mark it as invalid, or warn |
-| 12 | Wording: "Not an MackDin file", "MackDin' servers" (left from the rename) | "a MackDin file", "MackDin's servers". Found in `persist.ts`, `library.ts`, `ChatPanel.tsx` and `privacy.html` |
+| 12 (fixed) | Wording: "Not an MackDin file", "MackDin' servers" (left from the rename) | "a MackDin file", "MackDin's servers". Found in `persist.ts`, `library.ts`, `ChatPanel.tsx` and `privacy.html` |
 | 13 | The ⓘ buttons in the parts list are 18×18 px, below the 24 px minimum in WCAG 2.2. "Play the run" and "Add notes" are 13 px high | Enlarge the clickable area |
-| 14 | Keyboard shortcuts logs React duplicate-key errors, because `<kbd key={x}>` repeats for shortcuts such as `Ctrl G / Ctrl Shift G` | Use the index in the key |
+| 14 (fixed) | Keyboard shortcuts logs React duplicate-key errors, because `<kbd key={x}>` repeats for shortcuts such as `Ctrl G / Ctrl Shift G` | Use the index in the key |
 
 ## Spacing and layout
 

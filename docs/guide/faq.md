@@ -40,7 +40,7 @@ Good enough to check a design's logic and values. Real parts vary, and models le
 ## Compatibility
 
 **Which browsers work?**
-Use a current version of your browser. MackDin is tested in Chromium, which Chrome and Edge are based on. If something looks wrong elsewhere, try one of those and [tell us](feedback.md#report-a-problem).
+Use a current version of your browser. MackDin is tested in Chromium (which Chrome and Edge are based on), Firefox and WebKit (which Safari is based on). If something looks wrong, try another of these and [tell us](feedback.md#report-a-problem).
 
 **Does it work on a phone or tablet?**
 Yes, with a [different layout](interface.md#phones-and-tablets). Drawing is easier on a computer.

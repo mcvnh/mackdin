@@ -82,6 +82,30 @@ AC analysis assumes small signals. It won't show clipping or an op-amp that is t
 
 **Example.** For a 50 Hz supply, one cycle is 20 ms. Use a stop time of `100m` (five cycles) and a max step of `50u`.
 
+### Temperature
+
+**Temperature** in the Simulation panel applies to the whole circuit, in live mode too. It's 27 °C unless you change it. A diode drops about 2 mV less for each degree, for example, and a transistor's bias moves with it. To compare hot and cold in one plot, [sweep the temperature](sweeps.md#sweep-the-temperature).
+
+### Is the feedback loop stable?
+
+1. Put a **Loop gain probe** (in *Probes & wiring*) in series with the feedback path: for an op-amp, between its output and the feedback network. In every other analysis it's a plain wire.
+2. Choose **AC**. No source needs an AC magnitude for this.
+3. Read **Phase margin** and **Gain margin** under the plot.
+
+| Phase margin | What you'll see |
+| --- | --- |
+| 60° or more | Settles quickly |
+| 30° to 45° | Rings after each step |
+| Near 0° | Hardly settles, or oscillates |
+
+The example **Op-amp stability: driving a capacitor** shows how a small resistor brings the margin back.
+
+### Fuses, breakers and relays over time
+
+- **Fuses** heat up during a transient run. The bigger the overload, the sooner they blow, and a slow-blow type takes longer. A line above the results says when: *F1 blew 148 ms into this run*. The fuse on the drawing stays intact, and each run starts with a cold one.
+- **Breakers and RCDs** trip in transient runs too.
+- **Relay coils** have inductance. Switch one off with a transistor and no diode, and you'll see the voltage spike that would destroy the transistor. MackDin warns you when the diode is missing.
+
 ## Status messages
 
 The status is at the right of the bottom panel.
@@ -113,7 +137,7 @@ They are saved with the circuit. Lines that run scripts or read files are refuse
 
 - A run is stopped after 30 seconds.
 - If an analysis takes longer than 1.5 seconds, live mode updates only the drawing. Choose **Run simulation** to refresh the plot.
-- Fuses blow in live mode only, not in a transient run. Breakers and RCDs work in both.
+- A fuse's blow time is typical for its type, not taken from a datasheet curve.
 - Regulator models don't show the oscillation that a missing output capacitor causes on a real board.
 
 ## Related
