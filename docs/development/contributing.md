@@ -33,7 +33,7 @@ Before the first `pnpm test:e2e`:
 npx playwright install chromium firefox webkit
 ```
 
-Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`. GitHub runs the same checks on every pull request and on `main` ([`checks.yml`](../../.github/workflows/checks.yml)). They don't hold back a deploy: Cloudflare builds each push to `main` on its own. To keep a failing change out, make the checks required for `main` in the repository's branch rules.
+Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`. GitHub runs the first two on every pull request and on `main`; the browser tests run only on your machine ([`checks.yml`](../../.github/workflows/checks.yml)). They don't hold back a deploy: Cloudflare builds each push to `main` on its own. To keep a failing change out, make the checks required for `main` in the repository's branch rules.
 
 ## Tests
 
