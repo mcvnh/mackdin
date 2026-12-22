@@ -406,3 +406,105 @@ describe("EE-22: a drop that joins two nets says so", () => {
     expect(joins).toBeLessThan(100);
   }, 60_000);
 });
+
+describe("EE-25: deleting parts leaves no wire attached to nothing", () => {
+  /** three resistors in a row, a wire between each two, and a branch from the first wire's middle to a fourth */
+  const row = () => {
+    const b = new CircuitBuilder("row");
+    const [r1, r2, r3] = [0, 200, 400].map((x) => b.add("resistor", x, 0));
+    const r4 = b.add("resistor", 100, 200);
+    const [a, z] = [b.pin([r1, 1]), b.pin([r2, 0])];
+    const mid = { x: 100, y: a.y };
+    const end = b.pin([r4, 0]);
+    b.c.wires.push({ id: "w12", points: [a, z] }, { id: "w23", points: [b.pin([r2, 1]), b.pin([r3, 0])] });
+    b.c.wires.push({ id: "branch", points: [mid, { x: mid.x, y: 100 }, { x: end.x, y: 100 }, end] }, { id: "loose", points: [{ x: 0, y: 600 }, { x: 100, y: 600 }] });
+    return { c: b.c, r1, r2, r3, r4 };
+  };
+  const after = (c: Circuit, parts: string[], wires: string[] = []) => {
+    open(c);
+    st().set({ selParts: parts, selWires: wires });
+    st().deleteSelection();
+    return st().circuit.wires.map((w) => w.id);
+  };
+
+  it("removes a wire once nothing is left on it, also through a branch, and undoes in one step", () => {
+    const { c, r1, r2, r3, r4 } = row();
+    expect(after(c, [r2, r3])).toEqual(["w12", "branch", "loose"]);
+    expect(after(c, [r1, r2, r4])).toEqual(["w23", "loose"]);
+    expect(st().past).toHaveLength(1);
+    st().undo();
+    expect(st().circuit).toEqual(c);
+  });
+
+  it("keeps a wire that still reaches a part, and those that a deleted wire or an earlier edit left loose", () => {
+    const { c, r1, r2, r4 } = row();
+    expect(after(c, [r2])).toEqual(["w12", "w23", "branch", "loose"]);
+    // R4 still holds the branch, and the branch the wire
+    expect(after(c, [r1, r2])).toEqual(["w12", "w23", "branch", "loose"]);
+    expect(after(c, [], ["w23"])).toEqual(["w12", "branch", "loose"]);
+    expect(after(c, [r1, r2, r4], ["branch"])).toEqual(["w23", "loose"]);
+  });
+
+  it("a copy whose parts are clicked and deleted leaves the original wires only", () => {
+    for (const ex of EXAMPLES) {
+      const c = ex.build();
+      const ids = c.parts.filter((p) => p.type !== "note").map((p) => p.id);
+      open(c);
+      st().set({ selParts: ids, selWires: [] });
+      st().duplicate();
+      const copies = st().circuit.parts.filter((p) => !c.parts.some((q) => q.id === p.id)).map((p) => p.id);
+      expect(after(st().circuit, copies), ex.id).toEqual(c.wires.map((w) => w.id));
+    }
+  });
+});
+
+describe("EE-21: moved wires stay tidy", () => {
+  const drag = (c: Circuit, id: string, d: Pt) => {
+    const out = structuredClone(c);
+    const p = out.parts.find((x) => x.id === id)!;
+    const before = new Map([[id, S.pinPositions(p)]]);
+    p.x += d.x;
+    p.y += d.y;
+    S.reattachWires(out, before, new Set(), d);
+    return out;
+  };
+  const length = (c: Circuit) => c.wires.reduce((n, w) => n + w.points.reduce((m, q, i) => (i ? m + Math.abs(q.x - w.points[i - 1].x) + Math.abs(q.y - w.points[i - 1].y) : 0), 0), 0);
+  /** wires that pass the same point twice */
+  const loops = (c: Circuit) =>
+    c.wires.filter(({ points }) => {
+      const seen = points.slice(1).flatMap((b, i) => {
+        const a = points[i];
+        const n = (Math.abs(b.x - a.x) + Math.abs(b.y - a.y)) / 10;
+        return Array.from({ length: n }, (_, t) => `${a.x + ((b.x - a.x) * t) / n},${a.y + ((b.y - a.y) * t) / n}`);
+      });
+      seen.push(`${points.at(-1)!.x},${points.at(-1)!.y}`);
+      return new Set(seen).size < seen.length;
+    }).length;
+
+  it("no wire of any example crosses or overlaps itself after a move, and moving back adds little", () => {
+    let [was, back] = [0, 0];
+    for (const ex of EXAMPLES) {
+      const c = ex.build();
+      expect(loops(c), ex.id).toBe(0);
+      for (const p of c.parts)
+        for (const step of [20, 40])
+          for (const [x, y] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
+            const out = drag(c, p.id, { x, y });
+            expect(loops(out), `${ex.id} ${p.name} ${x},${y}`).toBe(0);
+            if (step === 20) continue;
+            was += length(c);
+            back += length(drag(out, p.id, { x: -x, y: -y }));
+          }
+    }
+    expect(back / was).toBeLessThan(1.01);
+  }, 120_000);
+
+  it("loops don't build up over 30 moves in a row", () => {
+    for (const ex of EXAMPLES) {
+      let c = ex.build();
+      const ids = c.parts.map((p) => p.id);
+      for (let i = 0; i < 30; i++) c = drag(c, ids[(i * 7) % ids.length], [{ x: 20, y: 0 }, { x: 0, y: 20 }, { x: -20, y: 0 }, { x: 0, y: -20 }][i % 4]);
+      expect(loops(c), ex.id).toBe(0);
+    }
+  }, 120_000);
+});

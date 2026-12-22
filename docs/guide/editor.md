@@ -52,6 +52,8 @@ Wires follow when you move, rotate or mirror a part, and find a new way if they 
 - Moving a probe never changes the circuit. Drag it to any wire or pin to measure there.
 - If there is no room for a wire, a connection is left open and a message says so.
 
+Deleting a part keeps the wires that still reach another part, so you can put a new part in its place. Wires left attached to nothing are deleted with it.
+
 ## Add ground
 
 Every circuit needs a **ground** symbol (`G`), wired in. It is the 0 V point that all other voltages are measured from. You can place several; they are all connected.

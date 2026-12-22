@@ -1,5 +1,5 @@
 import { current, isDraft } from "immer";
-import { routeWire } from "../editor/router";
+import { partBox, routeWire } from "../editor/router";
 import { cleanGroups } from "../model/groups";
 import { extractNets, type NetResult } from "../model/nets";
 import { eq, GRID, key, onSegment, simplify, toWorld, uid, type Circuit, type PartInstance, type Pt, type Wire } from "../model/types";
@@ -11,7 +11,7 @@ export const pinPositions = (p: PartInstance) => getDef(p.type).pins.map((pin) =
 const MARKERS = new Set(["label", "ground", "port", "vprobe"]);
 
 /** Ways to bring a wire along, in the order they are tried. */
-type Way = "shift" | "direct" | "stay";
+type Way = "slide" | "shift" | "direct" | "stay";
 /**
  * "shift" moves the whole wire and leads its far end back, so a small move keeps the drawing's shape.
  * "direct" routes it afresh. "stay" leaves it where it is and only adds a stretch to the moved pin,
@@ -22,6 +22,13 @@ const ORDERS: Way[][] = [
   ["stay", "direct", "shift"],
   ["direct", "stay", "shift"],
 ];
+
+/**
+ * Tried first when dragging: "slide" moves only the wire's first stretch, so a part that goes back finds
+ * its wires as they were. Here the tidiest way is taken, not the first that shorts nothing. The orders
+ * above are for when that doesn't keep every connection.
+ */
+const TIDY: Way[] = ["slide", "shift", "direct", "stay"];
 
 /** What a changed connection counts for: a short is far worse than an open pin, and that than a stray probe (1). */
 const SHORT = 1000;
@@ -38,6 +45,50 @@ const minus = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 const dist = (a: Pt, b: Pt) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 /** do these two wires join: a corner or end of one on the other? (Crossing doesn't join.) */
 export const joins = (a: Pt[], b: Pt[]) => a.some((q) => onWire(q, b)) || b.some((q) => onWire(q, a));
+
+/**
+ * The wires that deleting these parts and wires leaves attached to nothing: they were on a deleted part,
+ * directly or through other wires, and reach no part that stays. Wires that were already loose aren't listed.
+ */
+export function leftLoose(c: Circuit, parts: Set<string>, wires: Set<string>): string[] {
+  const left = new Set(c.wires.filter((w) => !wires.has(w.id) && w.points.length > 1));
+  const pins = (gone: boolean) => c.parts.filter((p) => parts.has(p.id) === gone).flatMap(pinPositions);
+  const [gone, staying] = [pins(true), pins(false)];
+  const touches = (run: Wire[], at: Pt[]) => run.some((w) => at.some((q) => onWire(q, w.points)));
+  const out: string[] = [];
+  for (const first of left) {
+    left.delete(first);
+    const run = [first];
+    for (let i = 0; i < run.length; i++)
+      for (const w of left) if (joins(run[i].points, w.points)) left.delete(w), run.push(w);
+    if (touches(run, gone) && !touches(run, staying)) out.push(...run.map((w) => w.id));
+  }
+  return out;
+}
+
+const length = (pts: Pt[]) => pts.reduce((n, q, i) => (i ? n + dist(q, pts[i - 1]) : 0), 0);
+
+/** Does a wire cross or overlap itself? */
+function hitsItself(pts: Pt[]): boolean {
+  const at = gridPoints(pts).map(key);
+  return new Set(at).size < at.length;
+}
+
+/** Does a wire run through the inside of this box? Along its edge is fine. */
+const runsThrough = (pts: Pt[], b: ReturnType<typeof partBox>) =>
+  pts.some((q, i) => {
+    const p = pts[i - 1];
+    return i > 0 && Math.max(p.x, q.x) > b.x1 + 4 && Math.min(p.x, q.x) < b.x2 - 4 && Math.max(p.y, q.y) > b.y1 + 4 && Math.min(p.y, q.y) < b.y2 - 4;
+  });
+
+/** The wire with its first point moved by `by`, its first corner giving way. Null when it has no corner to do so. */
+function slide(pts: Pt[], by: Pt): Pt[] | null {
+  const [a, b] = pts;
+  const flat = a.y === b.y;
+  if (pts.length < 3 && (flat ? by.y : by.x)) return null;
+  const corner = pts.length < 3 ? b : { x: b.x + (flat ? 0 : by.x), y: b.y + (flat ? by.y : 0) };
+  return simplify([shiftBy(by)(a), corner, ...pts.slice(2)]);
+}
 
 /** The grid points along a wire. */
 function gridPoints(pts: Pt[]): Pt[] {
@@ -90,7 +141,7 @@ export function reattachWires(d: Circuit, before: Map<string, Pt[]>, movedWires:
   }
   let best: Attempt | null = null;
   // turning a part (no delta) sends each pin its own way: sliding whole wires after them makes a tangle
-  for (const order of delta ? ORDERS : [...ORDERS].reverse()) {
+  for (const order of delta ? [TIDY, ...ORDERS] : [...ORDERS].reverse()) {
     const a = attempt(now, was, before, movedWires, order, budget);
     if (!best || a.broken < best.broken) best = a;
     if (!best.broken) break;
@@ -234,6 +285,7 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
   const clash = (pts: Pt[], n: string, self?: string) =>
     [...movedPins, ...fixedPins].some((p) => net(p.net) !== net(n) && (onWire(p.at, pts) || eq(p.at, pts[0]))) ||
     cur.wires.some((w) => w.id !== self && w.points.length > 1 && !waiting.has(w.id) && net(netOf(w.id)) !== net(n) && (joins(pts, w.points) || onWire(pts[0], w.points)));
+  const bodies = order === TIDY ? cur.parts.filter((p) => p.type !== "note" && !MARKERS.has(p.type)).map(partBox) : [];
   const route = (a: Pt, b: Pt, self?: string) => routeWire(cur, a, b, { ignoreWires: new Set(self ? [...waiting, self] : waiting), budget });
   /** the wire with its first point brought to q: cut short if q is on it, else with a stretch added */
   const startAt = (q: Pt, pts: Pt[], self: string) => {
@@ -246,6 +298,9 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
 
   /** wires laid afresh and how far their shape moved, to fix what joins them midway */
   const laid = new Map<string, Pt>([...movedWires].filter((id) => old.has(id)).map((id) => [id, minus(wires.get(id)!.points[0], old.get(id)![0])]));
+
+  /** wires dropped because the pins at their ends now touch, and where */
+  const meets = new Map<string, Pt>();
 
   const lay = (id: string) => {
     const orig = old.get(id)!;
@@ -261,6 +316,8 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
     // a pin that stays, partway along: the wire has to keep running over it
     const over = fixedPins.filter((p) => stayingPins.has(key(p.at)) && inside(p.at, o));
     const ways: Record<Way, () => Pt[] | null> = {
+      // a wire with a free end moves whole instead
+      slide: () => (eq(goal, far) && (!loose || others.length) ? slide(o, by) : null),
       shift: () => {
         const s = o.map(shiftBy(by));
         if (loose || eq(s[s.length - 1], goal)) return s;
@@ -274,13 +331,24 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
       },
     };
     let pts: Pt[] | null = null;
-    for (const way of order) {
+    let took: Way | null = null;
+    let least = Infinity;
+    // a wire that already ran through something may go on doing so
+    const flaws = (p: Pt[]) => (hitsItself(p) ? 1 : 0) + bodies.filter((b) => runsThrough(p, b)).length;
+    const [had, room] = [flaws(o), length(o) + dist(near, start)];
+    // put right on what the wire led to: they touch, so no wire is needed
+    const met = order === TIDY && loc.has(key(near)) && !loose && eq(start, goal);
+    if (met) (pts = []), meets.set(id, start);
+    for (const way of met ? [] : order) {
       const p = ways[way]();
       if (!p || p.length < 2 || clash(p, wireNet(id), id) || over.some((q) => !onWire(q.at, p))) continue;
-      pts = p;
-      if (way === "shift" && loose) loc.set(key(far), shiftBy(by)(far));
-      break;
+      const n = order === TIDY ? flaws(p) * 10_000 + length(p) : 0;
+      if (n >= least) continue;
+      [pts, took, least] = [p, way, n];
+      // good enough: no need to look for another
+      if (n <= had * 10_000 + room) break;
     }
+    if (took === "shift" && loose) loc.set(key(far), shiftBy(by)(far));
     if (!pts) {
       // no way through: keep as much of the far end as touches nothing, and leave the other end open
       const from = gridPoints(o).reverse();
@@ -317,7 +385,7 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
   /** points on a wire to join it at, best first: where the old point went, then the nearest */
   const spots = (q: Pt, on: string) => {
     const pts = wires.get(on)!.points;
-    if (pts.length < 2) return [];
+    if (pts.length < 2) return meets.has(on) ? [meets.get(on)!] : [];
     const went = shiftBy(laid.get(on)!)(q);
     return [...(onWire(went, pts) ? [went] : []), ...gridPoints(pts).sort((a, b) => dist(a, q) - dist(b, q)).slice(0, 8)].filter((t) => !clash([t], wireNet(on), on));
   };
@@ -340,7 +408,8 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
             continue;
           }
           const longer = last ? endAt(t, at, id) : startAt(t, at, id);
-          const fits = [longer, last ? route(at[0], t, id) : route(t, at[at.length - 1], id)].find((p) => p && p.length > 1 && !clash(p, wireNet(id), id));
+          const fit = [longer, last ? route(at[0], t, id) : route(t, at[at.length - 1], id)].filter((p) => p && p.length > 1 && !clash(p, wireNet(id), id));
+          const fits = fit.find((p) => !hitsItself(p!)) ?? fit[0];
           if (!fits) continue;
           wires.get(id)!.points = fits;
           if (!laid.has(id)) laid.set(id, { x: 0, y: 0 });

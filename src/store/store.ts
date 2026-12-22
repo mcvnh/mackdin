@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
-import { joinMessage, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
+import { joinMessage, leftLoose, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
 import { pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
@@ -495,10 +495,10 @@ export const useStore = create<Store>()((set, get) => ({
     });
   },
   deleteSelection() {
-    const { selParts, selWires } = get();
+    const { selParts, selWires, circuit } = get();
     if (!selParts.length && !selWires.length) return;
     const ps = new Set(selParts);
-    const ws = new Set(selWires);
+    const ws = new Set([...selWires, ...leftLoose(circuit, ps, new Set(selWires))]);
     get().commit((d) => {
       d.parts = d.parts.filter((p) => !ps.has(p.id));
       d.wires = d.wires.filter((w) => !ws.has(w.id));
