@@ -118,7 +118,7 @@ export function wireFlows(c: Circuit, nets: NetResult, pinI: Record<string, numb
 }
 
 /** One label per branch: runs of segments joined end to end that carry the same current. */
-export function flowBranches(segs: FlowSegment[], minAmps = 1e-7): { at: Pt; horizontal: boolean; i: number }[] {
+export function flowBranches(segs: FlowSegment[], minAmps = 1e-7): { a: Pt; b: Pt; i: number }[] {
   const parent = segs.map((_, k) => k);
   const find = (k: number): number => (parent[k] === k ? k : (parent[k] = find(parent[k])));
   const touching = new Map<string, number[]>();
@@ -140,11 +140,11 @@ export function flowBranches(segs: FlowSegment[], minAmps = 1e-7): { at: Pt; hor
     const r = find(k);
     if (!best.has(r) || best.get(r)!.len < len) best.set(r, { len, k });
   });
-  const out: { at: Pt; horizontal: boolean; i: number }[] = [];
+  const out: { a: Pt; b: Pt; i: number }[] = [];
   for (const { len, k } of best.values()) {
     const s = segs[k];
     if (Math.abs(s.i) < minAmps || len < 20) continue;
-    out.push({ at: { x: (s.a.x + s.b.x) / 2, y: (s.a.y + s.b.y) / 2 }, horizontal: s.a.y === s.b.y, i: Math.abs(s.i) });
+    out.push({ a: s.a, b: s.b, i: Math.abs(s.i) });
   }
   return out;
 }

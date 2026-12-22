@@ -10,6 +10,7 @@ import { spiceName } from "../model/netlist";
 import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { labelAnchors, routeWire, partBox } from "./router";
+import { isNetLabel, labelObstacles, netLabelBox, placeOnWire, wireSegments, type PlacedText, type Rect } from "./labels";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
@@ -494,31 +495,27 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const ghostParams = useMemo(() => (ghostType ? { ...defaultParams(getDef(ghostType)), ...toolParams } : {}), [ghostType, toolParams]);
   const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: ghostParams } : null;
 
-  const badgeNets = useMemo(() => {
-    if (!live || !liveOp) return [];
-    const out: { net: string; at: Pt; v: number }[] = [];
-    const seen = new Set<string>();
+  const obstacles = useMemo(() => labelObstacles(circuit), [circuit]);
+  // each net's live voltage, on its longest clear stretch of wire. Placed for a full-width value, so
+  // a label doesn't jump about as its digits change
+  const badges = useMemo(() => {
+    const taken = [...obstacles];
+    const out: { net: string; at: PlacedText; v: number }[] = [];
+    if (!live || !liveOp) return { out, taken };
+    const byNet = new Map<string, Pt[][]>();
     for (const w of circuit.wires) {
       const net = nets.wireNets.get(w.id);
-      if (!net || net === "0" || seen.has(net)) continue;
+      if (net && net !== "0") byNet.set(net, [...(byNet.get(net) ?? []), w.points]);
+    }
+    for (const [net, wires] of byNet) {
       const v = liveOp.nodeV[net.toLowerCase()];
       if (v === undefined) continue;
-      let best = 0;
-      let at = w.points[0];
-      for (let i = 1; i < w.points.length; i++) {
-        const a = w.points[i - 1];
-        const b = w.points[i];
-        const len = Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-        if (len > best) {
-          best = len;
-          at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        }
-      }
-      seen.add(net);
-      out.push({ net, at, v });
+      const segs = wires.flatMap(wireSegments).sort((p, q) => segLen(q) - segLen(p));
+      const at = placeOnWire(segs, { w: 36, h: 8 }, taken, "above");
+      if (at) out.push({ net, at, v });
     }
-    return out;
-  }, [live, liveOp, circuit.wires, nets]);
+    return { out, taken };
+  }, [live, liveOp, circuit.wires, nets, obstacles]);
 
   const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
   // a dashed outline around each group that is selected (or partly), under the mouse, or named
@@ -613,7 +610,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
               )}
             </g>
           ))}
-          {flowOn && <FlowLabels segs={flowSegs} electrons={flow === "electron"} />}
+          {flowOn && <FlowLabels segs={flowSegs} electrons={flow === "electron"} taken={badges.taken} />}
           {circuit.parts.map((p) => (
             <PartView
               key={p.id}
@@ -639,9 +636,9 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
           {wirePreview && <polyline points={wirePreview.map((p) => `${p.x},${p.y}`).join(" ")} className="wire preview" />}
           {hoverPin && <circle cx={hoverPin.x} cy={hoverPin.y} r={5} className="pin-hover" />}
           {tool.kind === "wire" && cursor && !hoverPin && <circle cx={cursor.x} cy={cursor.y} r={2.5} className="cursor-dot" />}
-          {badgeNets.map((b) => (
+          {badges.out.map((b) => (
             <g key={b.net} transform={`translate(${b.at.x} ${b.at.y})`} className="v-badge" pointerEvents="none">
-              <text y={-5} textAnchor="middle">
+              <text textAnchor={b.at.anchor}>
                 {liveEng(b.v, "V").replace(" ", "")}
               </text>
             </g>
@@ -823,17 +820,25 @@ function MeterDisplay({ lines, box, horizontal, above }: { lines: string[]; box:
   );
 }
 
-/** Current written on each wire branch (static SVG text; the moving dots are on FlowCanvas). */
-const FlowLabels = memo(function FlowLabels({ segs, electrons }: { segs: FlowSegment[]; electrons: boolean }) {
-  const labels = useMemo(() => flowBranches(segs), [segs]);
+const segLen = (s: { a: Pt; b: Pt }) => Math.abs(s.a.x - s.b.x) + Math.abs(s.a.y - s.b.y);
+
+/** Current written on each wire branch that has room for it (static SVG text; the moving dots are on FlowCanvas). */
+const FlowLabels = memo(function FlowLabels({ segs, electrons, taken }: { segs: FlowSegment[]; electrons: boolean; taken: Rect[] }) {
+  const labels = useMemo(() => {
+    const used = [...taken];
+    return flowBranches(segs).flatMap((l) => {
+      const at = placeOnWire([l], { w: 32, h: 7 }, used, "below", true);
+      return at ? [{ at, i: l.i }] : [];
+    });
+  }, [segs, taken]);
   return (
     <g pointerEvents="none">
       {labels.map((l, k) => (
         <text
           key={k}
-          x={l.horizontal ? l.at.x : l.at.x + 5}
-          y={l.horizontal ? l.at.y + 10 : l.at.y + 3}
-          textAnchor={l.horizontal ? "middle" : "start"}
+          x={l.at.x}
+          y={l.at.y}
+          textAnchor={l.at.anchor}
           className={electrons ? "flow-label electron" : "flow-label"}
         >
           {compact(liveEng(l.i, "A"))}
@@ -922,12 +927,9 @@ export const PartView = memo(function PartView({
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
   let labelEl = null;
-  if (part.type === "label" || part.type === "port") {
-    const dir = toWorld({ x: 1, y: 0 }, { ...part, x: 0, y: 0 });
-    const text = part.params.net || (part.type === "port" ? "pin" : "net");
-    const w = text.length * 6.6 + 10;
-    const lx = dir.x < 0 ? part.x - 6 - w : dir.x > 0 ? part.x + 6 : part.x - w / 2;
-    const ly = dir.y < 0 ? part.y - 22 : dir.y > 0 ? part.y + 8 : part.y - 7;
+  if (isNetLabel(part)) {
+    const { x1: lx, y1: ly, x2, dir, text } = netLabelBox(part);
+    const w = x2 - lx;
     labelEl = (
       <g className={`net-label${part.type === "port" ? " port-label" : ""}${selected ? " selected" : ""}`}>
         {part.type === "port" ? (

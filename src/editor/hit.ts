@@ -1,5 +1,6 @@
 import { getDef } from "../parts/library";
 import { snap, toWorld, type Circuit, type PartInstance, type Pt } from "../model/types";
+import { isNetLabel, netLabelBox } from "./labels";
 import { partBox } from "./router";
 
 export interface PinHit {
@@ -29,6 +30,13 @@ export function hitPart(c: Circuit, p: Pt, pad = 3): PartInstance | null {
     const part = c.parts[i];
     const b = partBox(part);
     if (p.x >= b.x1 - pad && p.x <= b.x2 + pad && p.y >= b.y1 - pad && p.y <= b.y2 + pad) return part;
+  }
+  // then a net label's name, which is drawn outside its small stub
+  for (let i = c.parts.length - 1; i >= 0; i--) {
+    const part = c.parts[i];
+    if (!isNetLabel(part)) continue;
+    const b = netLabelBox(part);
+    if (p.x >= b.x1 && p.x <= b.x2 && p.y >= b.y1 && p.y <= b.y2) return part;
   }
   return null;
 }
