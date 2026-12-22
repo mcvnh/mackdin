@@ -629,3 +629,21 @@ test("meters read live values, then real power and a spectrum after a transient 
   await page.getByRole("button", { name: "Spectrum" }).click();
   await expect(page.getByText(/^Amplitude spectrum/)).toBeVisible();
 });
+
+test("a value with an undefined name is reported at once, and fixing it brings the results back", async ({ page }) => {
+  await expect(status(page)).toHaveText("Done");
+  const c = await centre(page.locator('g.part[data-part="resistor"]'));
+  await page.mouse.click(c.x, c.y);
+  const field = page.getByLabel("Resistance");
+  await field.fill("{R}");
+  await field.press("Enter");
+  // well under the 30 s the engine would hang for
+  await expect(status(page)).toHaveText("Error", { timeout: 5000 });
+  await expect(page.locator(".v-badge")).toHaveCount(0);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".bottom")).toContainText('R1 uses "R", which isn\'t defined', { timeout: 5000 });
+  await field.fill("2k");
+  await field.press("Enter");
+  await expect(status(page)).toHaveText("Done", { timeout: 5000 });
+  await expect(page.locator(".v-badge")).not.toHaveCount(0);
+});

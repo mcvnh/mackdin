@@ -1,6 +1,7 @@
 import { getDef, powerNode } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
+import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
 
 export interface NetlistResult {
@@ -220,10 +221,15 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
     ...(opts.analysis === "main" ? [analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && c.analysis.extra.trim() ? [c.analysis.extra.trim()] : []),
-    // .param values are needed by every run (live, sweeps), not only the main analysis
-    ...(opts.analysis !== "main" ? c.analysis.extra.split("\n").filter((l) => /^\s*\.param\s/i.test(l)).map((l) => l.trim()) : []),
+    // definitions are needed by every run (live, sweeps), not only the main analysis
+    ...(opts.analysis !== "main" ? definitions(c.analysis.extra) : []),
     ".end",
   ].join("\n");
+
+  // ngspice hangs on a name with no value. (A component's inside, "none", is checked where it's used:
+  // its names are its settings.)
+  if (opts.analysis !== "none")
+    for (const u of undefinedNames(text)) errors.push(undefinedMessage(u.name, u.inside ? `${u.at} (inside ${u.inside})` : (used.get(u.at.toUpperCase()) ?? u.at)));
 
   // without one, every signal is zero at every frequency: a flat line that looks like a result
   if (opts.analysis === "main" && c.analysis.kind === "ac" && elements.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {

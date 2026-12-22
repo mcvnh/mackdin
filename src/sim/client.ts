@@ -26,12 +26,15 @@ function getWorker(): Worker {
 
 const TIMEOUT_MS = 30000;
 
-/** Kill a stuck engine; the next request starts a fresh one. */
-function reset(reason: string) {
+/** A run dropped only because the one before it got stuck and took the engine down: worth running again. */
+export class EngineRestarted extends Error {}
+
+/** Kill an engine stuck on request `id`; the next request starts a fresh one. */
+function reset(id: number, reason: string) {
   worker?.terminate();
   worker = null;
   ready = null;
-  for (const p of pending.values()) p.reject(new Error(reason));
+  for (const [k, p] of pending) p.reject(k === id ? new Error(reason) : new EngineRestarted(reason));
   pending.clear();
 }
 
@@ -39,7 +42,7 @@ function send(msg: { type: string }): Promise<SimResult> {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
-      () => reset(msg.type === "warm" ? "The simulation engine failed to load." : "Simulation timed out (30 s). The engine was restarted; try a shorter time span or larger step."),
+      () => reset(id, msg.type === "warm" ? "The simulation engine failed to load." : "Simulation timed out (30 s). The engine was restarted; try a shorter time span or larger step."),
       msg.type === "warm" ? 120000 : TIMEOUT_MS,
     );
     pending.set(id, {

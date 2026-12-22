@@ -1,6 +1,6 @@
 import { useStore, PALETTE, type TraceStyle } from "../store/store";
 import { generateNetlist, type NetlistResult } from "../model/netlist";
-import { simulate, warm } from "./client";
+import { EngineRestarted, simulate, warm } from "./client";
 import type { SimResult } from "./engine";
 import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
@@ -11,6 +11,7 @@ import { opFromValues } from "./snapshot";
 import { isAcZero } from "../results/data";
 import { packageOf } from "../model/power";
 import type { NetlistOptions } from "../model/netlist";
+import { undefinedMessage, undefinedNames } from "../model/undefinedNames";
 
 /**
  * Options for the main run. A transient run measures each pin of the heat-limited multi-pin parts
@@ -257,12 +258,21 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   const sweep = st.netlistMode === "custom" ? null : sweepTarget(st.circuit);
   if (st.netlistMode === "custom") {
     text = st.customNetlist;
+    // ngspice hangs on a name with no value: say which it is instead
+    const undef = undefinedNames(text);
+    if (undef.length) {
+      asked = false;
+      useStore.setState({ status: "error", simError: undef.map((u) => undefinedMessage(u.name, u.at)).join("\n"), simHint: null, ...(opts.fromLive ? {} : { bottomOpen: true }) });
+      return;
+    }
   } else {
     nl = generateNetlist(st.circuit, mainOptions(st.circuit));
     if (nl.errors.length) {
       asked = false;
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
-      useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null });
+      // the user pressed Run: show what's wrong, not only a red "Error"
+      const show = !opts.fromLive && !nl.errors.every(isSetupError);
+      useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null, ...(show ? { bottomOpen: true } : {}) });
       return;
     }
     text = nl.text;
@@ -294,6 +304,8 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     if (r.ok && byUser && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
   } catch (e) {
     if (my !== seq) return;
+    // it never got its turn: an earlier run was stuck
+    if (e instanceof EngineRestarted) return runMain({ fromLive: true });
     asked = false;
     useStore.setState({ status: "error", simError: (e as Error).message });
   }
@@ -352,9 +364,13 @@ async function runLive() {
     if (my !== liveSeq || replaced(st.circuit)) return;
     useStore.setState({ liveOp: r.ok ? toLiveOp(r, nl, st.circuit) : null, engineReady: true });
     if (!r.ok) return void useStore.setState(wiringHint(nl) ?? { status: "error", simError: r.errors.join("\n") });
-  } catch {
-    // the run failed or timed out: don't keep showing values (and current flow) from an older circuit
-    if (my === liveSeq) useStore.setState({ liveOp: null });
+  } catch (e) {
+    if (my !== liveSeq) return; // a newer run is on its way
+    // it never got its turn (an earlier run was stuck): run the board as it is now
+    if (e instanceof EngineRestarted) return scheduleLive(0);
+    // the run failed or timed out: don't keep showing values (and current flow) from an older circuit,
+    // and don't start the main analysis, which would get stuck on the same thing
+    return void useStore.setState({ liveOp: null, status: "error", simError: (e as Error).message, simHint: null });
   }
   // keep plots live too, unless the analysis is slow
   if (kind === "op" || lastMainMs < 1500) return runMain({ fromLive: true });
