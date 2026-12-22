@@ -188,24 +188,21 @@ kbd {
   font-size: 15px;
   letter-spacing: -0.01em;
 }
-/* a fixed width: renaming the circuit must not slide the toolbar under the pointer */
+/* the unsaved dot and the read-only badge; room is kept for the dot, so it never slides the toolbar */
 .title-box {
+  position: relative;
   display: flex;
   align-items: center;
-  flex: 0 0 240px;
-  width: 240px;
-  min-width: 0;
-  color: var(--muted);
+  flex: none;
+  min-width: 16px;
   white-space: nowrap;
-  padding-left: 12px;
-  border-left: 1px solid var(--border);
 }
-/* only the title gives way when space is short; the badge and the unsaved dot stay whole */
 .title-text {
-  min-width: 0;
-  max-width: 220px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
 }
 .toolbar {
   display: flex;
@@ -291,22 +288,11 @@ a.tbtn {
 .header .tbtn.labeled {
   padding: 5px 7px;
 }
-/* with room to spare, the file buttons (New, Open, Save, Examples, PCB) show their names: their
-   icons look alike, and a hover tooltip is a slow way to find "PCB" */
-@media (min-width: 1280px) {
-  .header .tbtn.labeled .tlabel {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    margin-left: 4px;
-    font-size: 12px;
-  }
-  .header .tbtn.labeled {
-    display: inline-flex;
-    align-items: center;
-  }
+.header .btn.primary {
+  padding: 6px 10px;
+}
+.header .btn.primary .icon-svg {
+  margin-right: 0;
 }
 .header [data-tip] {
   position: relative;
@@ -1560,7 +1546,6 @@ a.tbtn {
 .unsaved-dot {
   flex: none;
   color: var(--accent);
-  margin-left: 6px;
   font-weight: 700;
 }
 .lib-toolbar {
@@ -2876,7 +2861,6 @@ label.inline {
 }
 .readonly-badge {
   flex: none;
-  margin-left: 8px;
   padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
@@ -2887,12 +2871,6 @@ label.inline {
   line-height: 1.4;
   letter-spacing: 0.02em;
   user-select: none;
-}
-.duplicate-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
 }
 
 /* the GitHub link beside the brand name, before the circuit title */

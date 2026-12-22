@@ -56,7 +56,8 @@ export function Header() {
           </svg>
         </a>
       </div>
-      <div className="title-box" title={unsaved ? "Unsaved changes" : "Circuit title"}>
+      <div className="title-box" title={unsaved && !viewing ? "Unsaved changes" : undefined}>
+        {/* for screen readers only: the name shows in the properties panel */}
         <span className="title-text">{circuit.title}</span>
         {viewing && (
           <span className="readonly-badge" title="A shared circuit: you can run it and look around. Duplicate it to change it.">
@@ -92,9 +93,8 @@ export function Header() {
         </div>
         <div className="group">
           {viewing && (
-            <button className="btn primary duplicate-btn" title="Make your own copy of this shared circuit to change and save" onClick={st.duplicateShared}>
-              <Icon name="new" size={14} />
-              Duplicate to edit
+            <button className="btn primary duplicate-btn" data-tip="Duplicate to edit: make your own copy to change and save" aria-label="Duplicate to edit" onClick={st.duplicateShared}>
+              <Icon name="new" />
             </button>
           )}
           {!viewing && (
@@ -266,9 +266,8 @@ export function Header() {
           <button className="tbtn icon" data-tip="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => st.set({ modal: { kind: "shortcuts" } })}>
             <Icon name="help" />
           </button>
-          <button className="btn primary" onClick={() => runMain()} title="Run simulation (Ctrl+Enter)">
-            <Icon name="run" size={14} filled />
-            Run
+          <button className="btn primary" onClick={() => runMain()} data-tip="Run simulation (Ctrl+Enter)" aria-label="Run">
+            <Icon name="run" filled />
           </button>
         </div>
       </nav>
