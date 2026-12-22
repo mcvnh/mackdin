@@ -127,16 +127,16 @@ test("build an RC low-pass from scratch, simulate it and export CSV", async ({ p
   await expect(page.locator(".bottom")).toContainText("Transient Analysis");
   await expect(page.locator(".bottom .uplot canvas").first()).toBeVisible();
 
-  // the plot's signals include the input and the filtered output
+  // the plot's signals include the input and the filtered output; unnamed nets are called after a pin on them
   const signals = page.getByRole("complementary", { name: "Signals" });
-  await expect(signals.getByText(/^V\(N00\d\)$/)).toHaveCount(2);
+  await expect(signals.getByText(/^V\(R1\.\d\)$/)).toHaveCount(2);
 
   const csv = await readCsv(page, () => page.getByRole("button", { name: "Export CSV" }).click());
   expect(csv.name).toBe("tran-results.csv");
   expect(csv.heads[0]).toBe("Time (s)");
   expect(csv.rows).toBeGreaterThan(100);
   const peaks = csv.heads
-    .filter((h) => /^V\(N00\d\)/.test(h))
+    .filter((h) => /^V\(R1\.\d\)/.test(h))
     .map((h) => Math.max(...csv.cols[h]))
     .sort((a, b) => b - a);
   expect(peaks).toHaveLength(2);
@@ -570,13 +570,13 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(20);
+  await expect(options).toHaveCount(21);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();
 
   // search reaches part names and descriptions, not only titles
-  await dlg.getByRole("searchbox", { name: "Search examples" }).fill("thermistor");
+  await dlg.getByRole("searchbox", { name: "Search examples" }).fill("thermistor buzzer");
   await expect(options).toHaveCount(1);
   await expect(dlg.getByRole("heading", { name: "Temperature alarm" })).toBeVisible();
   await dlg.getByRole("searchbox", { name: "Search examples" }).fill("zzz-no-such-circuit");
@@ -584,7 +584,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await expect(dlg.getByText(/No example matches/)).toBeVisible();
 
   await dlg.getByRole("searchbox", { name: "Search examples" }).fill("relay");
-  await expect(options).toHaveCount(3);
+  await expect(options).toHaveCount(4);
   await page.keyboard.press("ArrowDown");
   const picked = (await dlg.locator('[aria-selected="true"] b').textContent())!;
   await expect(dlg.getByRole("heading", { name: picked, exact: true })).toBeVisible();
