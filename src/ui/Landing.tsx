@@ -147,7 +147,9 @@ function Nav() {
         <Icon name={menu ? "close" : "menu"} />
       </button>
       <a className="btn primary" href={EDITOR_URL}>
-        Open the editor
+        <span>
+          Open <span className="lp-wide">the </span>editor
+        </span>
       </a>
     </nav>
   );

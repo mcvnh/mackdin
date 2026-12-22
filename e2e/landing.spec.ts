@@ -130,7 +130,12 @@ test.describe("on a phone", () => {
   test("the menu reaches every section, and nothing is wider than the screen", async ({ page }) => {
     await page.goto("/");
     const landing = page.locator(".landing");
-    expect(await landing.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    const spill = () => landing.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(await spill()).toBe(0);
+    // nor on a narrower phone whose system font is a wide one
+    await page.setViewportSize({ width: 360, height: 812 });
+    await page.addStyleTag({ content: ":root, body, .landing { font-family: Verdana, 'DejaVu Sans', sans-serif !important }" });
+    await expect.poll(spill).toBe(0);
     const menu = page.getByRole("button", { name: "Menu" });
     await menu.tap();
     await page.keyboard.press("Escape");
@@ -161,7 +166,8 @@ test.describe("on a phone", () => {
     const cdp = await page.context().newCDPSession(page);
     const stage = (await page.locator(".lp-demo-frame .stage").boundingBox())!;
     await cdp.send("Input.synthesizeScrollGesture", { x: stage.x + 40, y: stage.y + stage.height - 40, yDistance: -200, gestureSourceType: "touch" });
-    expect(await landing.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 100);
+    // the page may hear of the scroll a few frames after the gesture ends
+    await expect.poll(() => landing.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 100);
   });
 });
 

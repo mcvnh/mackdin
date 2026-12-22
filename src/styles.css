@@ -3768,6 +3768,13 @@ textarea.note-input {
   }
 }
 @media (max-width: 640px) {
+  /* the bar has to fit a 360 px screen in a wide system font too */
+  .lp-nav {
+    gap: 6px;
+  }
+  .lp-wide {
+    display: none;
+  }
   .landing .tbtn.icon {
     min-width: 36px;
     min-height: 36px;
