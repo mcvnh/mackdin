@@ -106,7 +106,7 @@ test("the gallery starts short, shows the rest on request, and filters", async (
   const cards = page.locator(".lp-card");
   await expect(cards).toHaveCount(8);
   await page.getByRole("button", { name: /^Show all \d+ examples$/ }).click();
-  await expect(cards).toHaveCount(21);
+  await expect(cards).toHaveCount(22);
   await expect(page.locator(".lp-card-preview").nth(8)).toBeFocused();
   await page.getByRole("button", { name: "Sensors", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Night light (LDR)" })).toBeVisible();
@@ -141,7 +141,8 @@ test.describe("on a phone", () => {
     await expect(page.locator("#examples h2")).toBeInViewport();
   });
 
-  test("swiping up on the circuit scrolls the page, and double-tapping works its switch", async ({ page }) => {
+  test("swiping up on the circuit scrolls the page, and double-tapping works its switch", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "only Chromium can be sent touch gestures by a test");
     await page.goto("/");
     await expect(page.locator(".lp-hint")).toContainText("Double-tap");
     const landing = page.locator(".landing");
