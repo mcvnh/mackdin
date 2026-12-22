@@ -46,6 +46,27 @@ test("the home page leads to the help center", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("help center");
 });
 
+test("help search leads from an error message to its answer", async ({ page }) => {
+  await page.goto("/help/getting-started");
+  await page.keyboard.press("/");
+  const search = page.getByRole("dialog", { name: "Search help" });
+  await search.getByRole("combobox").fill("no ground");
+  await expect(search.getByRole("option").first()).toContainText("Press G and place a ground symbol");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/help\/troubleshooting#no-ground$/);
+  await expect(page.getByRole("row", { name: /^No ground Press/ })).toBeInViewport();
+});
+
+test("on a phone, the help menu opens over the article", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/help/results");
+  const menu = page.getByRole("navigation", { name: "Help articles" });
+  await expect(menu).toBeHidden();
+  await page.getByRole("button", { name: "All articles" }).click();
+  await menu.getByRole("link", { name: "Saving circuits" }).click();
+  await expect(page).toHaveURL(/\/help\/saving$/);
+});
+
 test("the fuse demo blows its fuse, and it can be replaced", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("tab", { name: "Blow a fuse" }).click();
