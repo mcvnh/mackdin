@@ -687,6 +687,10 @@ test("a sweep of two values keeps its plot in view, with the worst-case table un
   await panel.getByLabel("Values to sweep").first().fill("1k ±10%");
   await panel.getByLabel("Values to sweep").first().press("Enter");
   await panel.getByRole("button", { name: /Add a variable/ }).click();
+  // the heading counts every combination, not the first value's alone (EE-28)
+  await panel.getByLabel("Values to sweep").nth(1).fill("1n 2n 3n");
+  await panel.getByLabel("Values to sweep").nth(1).press("Enter");
+  await expect(panel.getByText("Sweep a value · 9 runs")).toBeVisible();
   await panel.getByRole("button", { name: /Run simulation/ }).click();
   const table = page.getByRole("table", { name: "Worst case across the sweep" });
   await expect(table).toBeVisible();

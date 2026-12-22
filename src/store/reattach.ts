@@ -285,7 +285,17 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
   const clash = (pts: Pt[], n: string, self?: string) =>
     [...movedPins, ...fixedPins].some((p) => net(p.net) !== net(n) && (onWire(p.at, pts) || eq(p.at, pts[0]))) ||
     cur.wires.some((w) => w.id !== self && w.points.length > 1 && !waiting.has(w.id) && net(netOf(w.id)) !== net(n) && (joins(pts, w.points) || onWire(pts[0], w.points)));
-  const bodies = order === TIDY ? cur.parts.filter((p) => p.type !== "note" && !MARKERS.has(p.type)).map(partBox) : [];
+  // text and other parts with no pins don't block a wire
+  const symbols = order === TIDY ? cur.parts.filter((p) => getDef(p.type).pins.length && !MARKERS.has(p.type)) : [];
+  const bodies = symbols.map(partBox);
+  /** the same symbols where they were before the move */
+  const oldBodies = symbols.map((p, i) => {
+    const by = minus(oldPins(p)[0], pinPositions(p)[0]);
+    const b = bodies[i];
+    return { x1: b.x1 + by.x, y1: b.y1 + by.y, x2: b.x2 + by.x, y2: b.y2 + by.y };
+  });
+  /** how untidy a wire is: whether it hits itself, and how many symbols it runs through */
+  const flaws = (p: Pt[], among = bodies) => (hitsItself(p) ? 1 : 0) + among.filter((b) => runsThrough(p, b)).length;
   const route = (a: Pt, b: Pt, self?: string) => routeWire(cur, a, b, { ignoreWires: new Set(self ? [...waiting, self] : waiting), budget });
   /** the wire with its first point brought to q: cut short if q is on it, else with a stretch added */
   const startAt = (q: Pt, pts: Pt[], self: string) => {
@@ -333,9 +343,9 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
     let pts: Pt[] | null = null;
     let took: Way | null = null;
     let least = Infinity;
-    // a wire that already ran through something may go on doing so
-    const flaws = (p: Pt[]) => (hitsItself(p) ? 1 : 0) + bodies.filter((b) => runsThrough(p, b)).length;
-    const [had, room] = [flaws(o), length(o) + dist(near, start)];
+    // a wire that already ran through something may go on doing so: judged by where the parts were, or a
+    // part moved onto its own wire would pass for one that was always there
+    const [had, room] = [flaws(o, oldBodies), length(o) + dist(near, start)];
     // put right on what the wire led to: they touch, so no wire is needed
     const met = order === TIDY && loc.has(key(near)) && !loose && eq(start, goal);
     if (met) (pts = []), meets.set(id, start);
@@ -409,7 +419,7 @@ function attempt(now: Circuit, was: Before, before: Map<string, Pt[]>, movedWire
           }
           const longer = last ? endAt(t, at, id) : startAt(t, at, id);
           const fit = [longer, last ? route(at[0], t, id) : route(t, at[at.length - 1], id)].filter((p) => p && p.length > 1 && !clash(p, wireNet(id), id));
-          const fits = fit.find((p) => !hitsItself(p!)) ?? fit[0];
+          const fits = fit.find((p) => !flaws(p!)) ?? fit.find((p) => !hitsItself(p!)) ?? fit[0];
           if (!fits) continue;
           wires.get(id)!.points = fits;
           if (!laid.has(id)) laid.set(id, { x: 0, y: 0 });

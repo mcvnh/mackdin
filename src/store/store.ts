@@ -326,7 +326,8 @@ export const useStore = create<Store>()((set, get) => ({
   undo() {
     const { past, circuit, future, viewing } = get();
     if (!past.length || viewing) return;
-    set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [circuit, ...future], selParts: [], selWires: [] });
+    // a message about the edit taken back no longer holds, and one that says "Undo" would cost the edit before
+    set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [circuit, ...future], selParts: [], selWires: [], toast: null });
   },
   redo() {
     const { past, circuit, future, viewing } = get();

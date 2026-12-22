@@ -216,7 +216,7 @@ export function stressesOf(p: PartInstance): Stress[] {
     const name = transistorName(model);
     const gate = { max: mos.vgs, what: "between its gate and source", advice: `the ${name}'s gate takes ±${mos.vgs} V: clamp it with a Zener, or drive it with less.` };
     return [
-      { pins: [a, b], max: mos.vds, what: "between its drain and source", advice: `the ${name} is rated for ${mos.vds} V: clamp the voltage, or use a higher-voltage MOSFET.` },
+      { pins: [a, b], max: mos.vds, what: "between its drain and source", advice: `the ${name} is rated for ${mos.vds} V. If it switches a coil, put a flyback diode across the coil. Otherwise clamp the voltage, or use a higher-voltage MOSFET.` },
       { pins: [1, 2], ...gate },
       { pins: [2, 1], ...gate },
     ];

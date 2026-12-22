@@ -254,9 +254,11 @@ function SweepSection() {
       d.analysis.sweep = { ...cur, ...patch };
     });
   const values = sweepValues(sw?.values ?? "");
+  // as many as will run: a sweep of several variables makes every combination
+  const runs = sw?.on && values.length ? Math.min(sweepCount(sw), MAX_RUNS) : 0;
   return (
     <details className="extra sweep" open={!!sw?.on}>
-      <summary>Sweep a value{sw?.on && values.length ? ` · ${values.length} run${values.length > 1 ? "s" : ""}` : ""}</summary>
+      <summary>Sweep a value{runs ? ` · ${runs} run${runs > 1 ? "s" : ""}` : ""}</summary>
       {a.kind === "op" ? (
         <p className="muted small">Choose DC sweep, AC or Transient to overlay one curve per value.</p>
       ) : !part || !param ? (
