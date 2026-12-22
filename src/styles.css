@@ -313,6 +313,8 @@ a.tbtn {
 }
 .header [data-tip]::after {
   content: attr(data-tip);
+  /* empty alt text: without it the tooltip is added to the button's accessible name ("Save Save to…") */
+  content: attr(data-tip) / "";
   position: absolute;
   top: calc(100% + 6px);
   left: 50%;
