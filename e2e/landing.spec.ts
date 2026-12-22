@@ -28,3 +28,14 @@ test("old links to the editor at / still open it", async ({ page }) => {
   await page.goto("/#/parts/resistor");
   await expect(page.getByTestId("canvas")).toBeVisible();
 });
+
+test("the home page leads to the help center", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("#help").getByRole("link", { name: "Getting started" }).click();
+  await expect(page).toHaveURL(/\/help\/getting-started$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Getting started");
+  await page.getByRole("navigation", { name: "Help articles" }).getByRole("link", { name: "Glossary" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Glossary");
+  await page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Help" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("help center");
+});

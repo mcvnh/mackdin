@@ -3397,6 +3397,17 @@ textarea.note-input {
   color: var(--accent);
 }
 
+.landing .lp-guide {
+  text-decoration: none;
+}
+.lp-guide:hover {
+  border-color: var(--accent);
+}
+.lp-more {
+  text-align: center;
+  margin: 28px 0 0;
+}
+
 /* recorded videos */
 .lp-videos {
   display: grid;

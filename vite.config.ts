@@ -1,6 +1,7 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
+import { helpFiles, helpUrls } from "./scripts/help-site.ts";
 
 // With OC_API set (`pnpm dev:accounts`), /api goes to the Worker running under `pnpm dev:api`, so
 // sign-in and account saving work in development. Plain `pnpm dev` runs the app without accounts.
@@ -21,7 +22,7 @@ const cleanUrls: Plugin = {
 // The site's public address, for the home page's canonical link, link-preview tags, robots.txt,
 // sitemap.xml and llms.txt. Set SITE_URL when building for another address.
 const site = (process.env.SITE_URL ?? "https://mackdin.com").replace(/\/+$/, "");
-const SITE_PAGES = ["/", "/privacy", "/terms"];
+const SITE_PAGES = ["/", ...helpUrls(), "/privacy", "/terms"];
 // llms.txt (https://llmstxt.org): a plain summary of the site for AI assistants and the tools
 // that read sites on their behalf.
 const llmsTxt = `# MackDin
@@ -34,6 +35,7 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 
 - [Home](${site}/): what MackDin does, with a live demo circuit
 - [App](${site}/app): the simulator itself (schematic editor, simulation, results)
+- [Help center](${site}/help/): tutorial, a guide to each feature, workflows, troubleshooting, FAQ and glossary
 - [Privacy](${site}/privacy): what is stored and where
 - [Terms](${site}/terms): terms of use
 - [Source code](https://github.com/mcvnh/mackdin): the code and full README
@@ -86,9 +88,36 @@ const seo: Plugin = {
   },
 };
 
+// The help center: pages at /help made from docs/guide (scripts/help-site.ts). Cloudflare serves
+// help/x.html at /help/x; the development and preview servers do the same here.
+const help: Plugin = {
+  name: "help-center",
+  configureServer: (server) =>
+    void server.middlewares.use((req, res, next) => {
+      const path = req.url?.split("?")[0] ?? "";
+      if (path !== "/help" && !path.startsWith("/help/")) return next();
+      const name = path.replace(/^\/|\/$/g, "");
+      const files = helpFiles(site);
+      const body = files[name === "help" ? "help/index.html" : name.endsWith(".png") ? name : `${name}.html`];
+      if (!body) return next();
+      res.setHeader("content-type", name.endsWith(".png") ? "image/png" : "text/html; charset=utf-8");
+      res.end(body);
+    }),
+  configurePreviewServer: (server) =>
+    void server.middlewares.use((req, _res, next) => {
+      const path = req.url?.split("?")[0].replace(/\/$/, "") ?? "";
+      if (path === "/help") req.url = "/help/index.html";
+      else if (/^\/help\/[\w-]+$/.test(path)) req.url = `${path}.html`;
+      next();
+    }),
+  generateBundle() {
+    for (const [fileName, source] of Object.entries(helpFiles(site))) this.emitFile({ type: "asset", fileName, source });
+  },
+};
+
 // A plain object (no casts), so tools that read this file, such as Cloudflare's Wrangler, can parse it.
 export default defineConfig({
-  plugins: [react(), cleanUrls, seo],
+  plugins: [react(), cleanUrls, seo, help],
   server: api ? { proxy: { "/api": { target: api } } } : {},
   optimizeDeps: { exclude: ["eecircuit-engine"] },
   worker: { format: "es" },

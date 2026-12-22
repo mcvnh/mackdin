@@ -13,6 +13,7 @@ import { Icon, type IconName } from "./Icon";
 
 const REPO_URL = "https://github.com/mcvnh/open-circuits";
 const EDITOR_URL = "/app";
+const HELP_URL = "/help/";
 /** Opens the editor with this example on a new board; the board that was open stays one undo away. */
 export const exampleUrl = (id: string) => `${EDITOR_URL}?example=${encodeURIComponent(id)}`;
 /** The landing demo's store marker: read-only like a share link, nothing saved. */
@@ -43,6 +44,16 @@ const STEPS = [
   { title: "Draw", text: "Drag parts in and drag from pin to pin. Wires route themselves." },
   { title: "Simulate", text: "It runs as you draw. Press Run for a transient, AC or sweep." },
   { title: "Understand", text: "Read the plots, or play the run back on the schematic." },
+];
+
+/** Where to start in the help center (built from docs/guide by scripts/help-site.ts). */
+const GUIDES: { icon: IconName; href: string; title: string; text: string }[] = [
+  { icon: "run", href: "/help/getting-started", title: "Getting started", text: "Blow a fuse in two minutes, then build, measure and save a filter in ten." },
+  { icon: "parts", href: "/help/interface", title: "The editor window", text: "Every panel, button and icon, with numbered pictures." },
+  { icon: "sliders", href: "/help/workflows", title: "Common workflows", text: "Real tasks, step by step: an LED resistor, supply ripple, part tolerances, a PCB." },
+  { icon: "sparkle", href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the four analyses, and which one answers your question." },
+  { icon: "help", href: "/help/troubleshooting", title: "Troubleshooting", text: "What each message means and how to fix it." },
+  { icon: "idea", href: "/help/faq", title: "Questions and answers", text: "Accounts, limits, browsers, and where your circuits are kept." },
 ];
 
 /** Short recordings of the editor (made by scripts/demo-house.mjs and scripts/demo-wipers.mjs). */
@@ -118,6 +129,7 @@ export function Landing() {
           <a href="#videos">Videos</a>
           <a href="#features">Features</a>
           <a href="#examples">Examples</a>
+          <a href={HELP_URL}>Help</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub
           </a>
@@ -201,6 +213,27 @@ export function Landing() {
         <Gallery onTry={tryHere} />
       </section>
 
+      <section id="help" className="lp-section">
+        <h2>Learn it step by step</h2>
+        <p className="lp-sub">A tutorial, a guide to every feature, and answers when something doesn't work. No SPICE knowledge needed.</p>
+        <div className="lp-features">
+          {GUIDES.map((g) => (
+            <a key={g.href} className="lp-feature lp-guide" href={g.href}>
+              <span className="lp-feature-icon">
+                <Icon name={g.icon} size={20} />
+              </span>
+              <h3>{g.title}</h3>
+              <p>{g.text}</p>
+            </a>
+          ))}
+        </div>
+        <p className="lp-more">
+          <a className="btn" href={HELP_URL}>
+            Browse all help articles
+          </a>
+        </p>
+      </section>
+
       <section className="lp-final">
         <h2>Your next circuit is one click away</h2>
         <p>No sign-up. Your circuits stay in your browser unless you choose to save them to an account.</p>
@@ -213,6 +246,7 @@ export function Landing() {
         <Brand />
         <span className="muted">MIT licensed · simulation by ngspice · built with help from Claude</span>
         <span className="lp-footer-links">
+          <a href={HELP_URL}>Help</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub
           </a>

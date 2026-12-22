@@ -104,6 +104,8 @@ The guides are written by hand. The [parts](../reference/parts.md), [examples](.
 pnpm test tests/docs.test.ts -u
 ```
 
+The site's help center (`/help`) is built from `docs/guide/` and the reference pages it links to, by `scripts/help-site.ts`. `docs/guide/README.md` is its home page and its menu: link a new article there to publish it. With `pnpm dev` running, reload `/help/` to see your changes.
+
 `pnpm test` fails if a generated page is out of date, a link between pages is broken, or a sample netlist or circuit file in the docs doesn't run.
 
 Update by hand when you change:
@@ -126,5 +128,6 @@ These remake pictures and videos. They need the dev server running and Playwrigh
 | Script | Makes |
 | --- | --- |
 | `scripts/screenshot.mjs` | `docs/screenshot.png` |
+| `scripts/docs-screenshots.mjs` | The pictures in `docs/guide/images/` |
 | `scripts/og-image.mjs` | The picture shown when the site is linked |
 | `scripts/demo-house.mjs`, `scripts/demo-wipers.mjs` | The landing page's videos |

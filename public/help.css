@@ -1,0 +1,220 @@
+/* The help center (/help), on top of legal.css. Pages are built by scripts/help-site.ts. */
+html {
+  scroll-padding-top: 72px;
+}
+.help .top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.help .top nav,
+.columns,
+.help footer {
+  max-width: 1120px;
+}
+.help .top a {
+  text-decoration: none;
+}
+.top .open {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #0f766e;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.menu-link {
+  display: none;
+}
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 12px;
+  top: 12px;
+  z-index: 3;
+  padding: 8px 14px;
+  background: var(--panel);
+}
+.columns {
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 24px;
+}
+.help main {
+  grid-column: 2;
+  width: 100%;
+  margin: 0;
+}
+.help h1 {
+  margin-bottom: 0.6em;
+}
+.help h2 {
+  font-size: 1.4rem;
+}
+.help h3 {
+  margin: 1.8em 0 0.4em;
+}
+
+/* menu */
+.menu {
+  grid-column: 1;
+  grid-row: 1;
+  position: sticky;
+  top: 58px;
+  align-self: start;
+  max-height: calc(100vh - 58px);
+  overflow-y: auto;
+  padding: 24px 0 40px 24px;
+  font-size: 0.9rem;
+}
+.help .menu h2 {
+  margin: 1.6em 0 0.4em;
+  font-size: 0.75rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.help .menu h2:first-child {
+  margin-top: 0;
+}
+.menu ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.menu li {
+  margin: 0;
+}
+.menu a {
+  display: block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--fg);
+  text-decoration: none;
+}
+.menu a:hover {
+  background: var(--panel);
+  color: var(--accent);
+}
+.menu a[aria-current="page"] {
+  background: var(--panel);
+  color: var(--accent);
+  font-weight: 600;
+}
+.menu ul ul {
+  margin: 2px 0 6px 10px;
+  border-left: 1px solid var(--border);
+}
+.menu ul ul a {
+  padding: 2px 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* article */
+.table {
+  overflow-x: auto;
+  margin: 1.2em 0;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.94rem;
+}
+th,
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  color: var(--muted);
+  font-weight: 600;
+}
+code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  font: 0.88em ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+pre {
+  overflow-x: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+pre code {
+  padding: 0;
+  border: 0;
+}
+blockquote {
+  margin: 1.4em 0;
+  padding: 2px 18px;
+  border-left: 4px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--panel);
+}
+.shot img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.steps {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 56px;
+}
+.steps a {
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  text-decoration: none;
+}
+.steps a[rel="next"] {
+  text-align: right;
+}
+.steps small {
+  display: block;
+  color: var(--muted);
+}
+.help footer {
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+
+/* narrow screens: the menu goes under the article, one tap away from the top bar */
+@media (max-width: 860px) {
+  .columns {
+    display: block;
+  }
+  .menu {
+    position: static;
+    max-height: none;
+    padding: 24px;
+    border-top: 1px solid var(--border);
+  }
+  .menu a {
+    padding: 8px 10px;
+  }
+  .menu-link {
+    display: inline;
+  }
+  .help .top nav {
+    gap: 14px;
+    padding: 10px 16px;
+    font-size: 0.9rem;
+  }
+  .help main {
+    padding: 24px 16px 40px;
+  }
+}
