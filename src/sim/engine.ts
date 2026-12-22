@@ -75,6 +75,11 @@ async function getSim(): Promise<SimLike> {
     starting = import("eecircuit-engine").then(async ({ Simulation }) => {
       const s = new Simulation() as unknown as SimLike;
       await s.start();
+      // The engine reads its results file after every run. If its very first run fails there is no file
+      // yet, and it never answers; later failures leave the previous run's file, which runNetlist
+      // recognises by its title. So make one with a run that can't fail.
+      s.setNetList("MackDin warm-up\nV1 a 0 1\nR1 a 0 1k\n.op\n.end");
+      await s.runSim();
       sim = s;
       return s;
     });
