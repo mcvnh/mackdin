@@ -659,7 +659,8 @@ test("a value with an undefined name is reported at once, and fixing it brings t
   await expect(page.locator(".bottom")).toContainText('R1 uses "R", which isn\'t defined', { timeout: 5000 });
   await field.fill("2k");
   await field.press("Enter");
-  await expect(status(page)).toHaveText("Done", { timeout: 5000 });
+  // "Ready" on a slow machine: live mode doesn't redo an analysis that takes over 1.5 s
+  await expect(status(page)).toHaveText(/^(Done|Ready)$/, { timeout: 5000 });
   await expect(page.locator(".v-badge")).not.toHaveCount(0);
 });
 
