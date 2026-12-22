@@ -165,7 +165,12 @@ test.describe("on a phone", () => {
     const before = await landing.evaluate((el) => el.scrollTop);
     const cdp = await page.context().newCDPSession(page);
     const stage = (await page.locator(".lp-demo-frame .stage").boundingBox())!;
-    await cdp.send("Input.synthesizeScrollGesture", { x: stage.x + 40, y: stage.y + stage.height - 40, yDistance: -200, gestureSourceType: "touch" });
+    // a finger's own movements: Chromium's ready-made scroll gesture didn't move the page on GitHub's Linux machines
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", dy = 0) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: stage.x + 40, y: stage.y + stage.height - 40 - dy }] });
+    await finger("touchStart");
+    for (let dy = 10; dy <= 200; dy += 10) await finger("touchMove", dy);
+    await finger("touchEnd");
     // the page may hear of the scroll a few frames after the gesture ends
     await expect.poll(() => landing.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 100);
   });
