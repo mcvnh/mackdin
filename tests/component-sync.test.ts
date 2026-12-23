@@ -71,4 +71,35 @@ describe("My components sync", () => {
     expect(server.size).toBe(0);
     expect(useComponents.getState().list).toEqual([]);
   });
+
+  it("never sends one account's components to the next account on a shared browser", async () => {
+    const store = memStore();
+    const signIn = (id: string) => useAuth.setState({ status: "signedIn", user: { id, name: id, email: `${id}@example.test` } });
+    useAuth.setState({ status: "signedOut", user: null });
+    saveComponent(def("before", 1), store);
+    signIn("alice");
+    await syncComponents(store);
+    saveComponent(def("private", 1), store);
+    await flush();
+    const alices = server;
+    expect([...alices.keys()].sort()).toEqual(["before", "private"]);
+
+    // alice signs out and deletes one; bob signs in
+    useAuth.setState({ status: "signedOut", user: null });
+    deleteComponent("before", store);
+    saveComponent(def("made-later", 1), store);
+    server = new Map();
+    signIn("bob");
+    await syncComponents(store);
+    expect([...server.keys()]).toEqual(["made-later"]);
+    // it stays in the browser, and becomes bob's only if he saves it himself
+    expect(useComponents.getState().list.map((c) => c.id).sort()).toEqual(["made-later", "private"]);
+
+    // back to alice: her deletion waited for her, and bob's stays his
+    server = alices;
+    signIn("alice");
+    await syncComponents(store);
+    expect([...server.keys()]).toEqual(["private"]);
+    useAuth.setState({ status: "signedOut", user: null });
+  });
 });

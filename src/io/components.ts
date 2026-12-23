@@ -8,7 +8,7 @@ import type { ComponentDef } from "../model/types";
 import { componentType, registerComponent } from "../parts/user";
 import { parseComponents } from "./persist";
 import { StorageFullError } from "./library";
-import { signedIn } from "./auth";
+import { signedIn, useAuth } from "./auth";
 import { LimitError } from "./circuitStore";
 import { hasToken, setLocalComponents, syncDriveComponents, useDrive } from "./drive";
 
@@ -24,6 +24,8 @@ interface Saved {
   components?: unknown;
   /** ids deleted here while signed out: deleted from the account at the next sync */
   deleted?: string[];
+  /** which account each component belongs to (user id by component id), once it has been in one */
+  accounts?: Record<string, string>;
   /** ids deleted here since the last Google Drive sync */
   driveDeleted?: string[];
 }
@@ -40,6 +42,9 @@ const ids = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typ
 const deletedIds = (store: Store) => ids(raw(store).deleted);
 const driveDeletedIds = (store: Store) => ids(raw(store).driveDeleted);
 
+const accountsOf = (store: Store) => new Map(Object.entries(raw(store).accounts ?? {}).filter((e) => typeof e[1] === "string"));
+const userId = () => useAuth.getState().user?.id;
+
 function read(store: Store): ComponentDef[] {
   try {
     const d = raw(store);
@@ -53,11 +58,14 @@ function read(store: Store): ComponentDef[] {
   }
 }
 
-function write(store: Store, list: ComponentDef[], deleted = deletedIds(store), driveDeleted = driveDeletedIds(store)) {
+function write(store: Store, list: ComponentDef[], deleted = deletedIds(store), driveDeleted = driveDeletedIds(store), accounts = accountsOf(store)) {
+  // forget components that are gone, once their deletion has reached the account
+  const known = new Set([...list.map((c) => c.id), ...deleted]);
+  const owned = [...accounts].filter(([id]) => known.has(id));
   try {
     store.setItem(
       COMPONENTS_KEY,
-      JSON.stringify({ format: "mackdin-components/1", components: list, ...(deleted.length ? { deleted } : {}), ...(driveDeleted.length ? { driveDeleted } : {}) }),
+      JSON.stringify({ format: "mackdin-components/1", components: list, ...(deleted.length ? { deleted } : {}), ...(driveDeleted.length ? { driveDeleted } : {}), ...(owned.length ? { accounts: Object.fromEntries(owned) } : {}) }),
     );
   } catch (e) {
     if ((e as Error)?.name === "QuotaExceededError") throw new StorageFullError();
@@ -80,7 +88,10 @@ export const getComponent = (id: string) => useComponents.getState().list.find((
 export function saveComponent(def: ComponentDef, store: Store = defaultStore()): string {
   const list = read(store).filter((c) => c.id !== def.id);
   list.push(def);
-  write(store, list, deletedIds(store).filter((x) => x !== def.id), driveDeletedIds(store).filter((x) => x !== def.id));
+  const accounts = accountsOf(store);
+  const uid = signedIn() ? userId() : undefined;
+  if (uid) accounts.set(def.id, uid); // saving it while signed in makes it this account's
+  write(store, list, deletedIds(store).filter((x) => x !== def.id), driveDeletedIds(store).filter((x) => x !== def.id), accounts);
   const type = registerComponent(def);
   useComponents.setState({ list: read(store) });
   if (signedIn()) void push(def).catch(syncFailed);
@@ -151,27 +162,37 @@ const push = (def: ComponentDef) => api<{ component: unknown }>(`/${encodeURICom
 
 /**
  * After signing in: merge this browser's components with the account's (the newest version of each
- * wins on both sides) and carry out deletions made here while signed out.
+ * wins on both sides) and carry out deletions made here while signed out. Components that belong to
+ * another account stay in this browser, but are never sent to this one: people share computers.
  */
 export async function syncComponents(store: Store = defaultStore()): Promise<void> {
   try {
-    const gone = deletedIds(store);
+    const uid = userId();
+    const accounts = accountsOf(store);
+    const others = (id: string) => accounts.has(id) && accounts.get(id) !== uid;
+    const gone = deletedIds(store).filter((id) => !others(id));
+    const later = deletedIds(store).filter(others);
     for (const id of gone) await api(`/${encodeURIComponent(id)}`, "DELETE");
     const { components } = await api<{ components: unknown[] }>("");
     const remote = Object.values(parseComponents(Object.fromEntries(components.map((c, i) => [`${i}`, c])))).filter((c) => !gone.includes(c.id));
     const local = read(store);
+    // claimed before anything is sent, so a sync that stops half-way leaves none unclaimed
+    if (uid) {
+      for (const c of [...local, ...remote]) if (!others(c.id)) accounts.set(c.id, uid);
+      write(store, local, [...gone, ...later], undefined, accounts);
+    }
     const merged = new Map(local.map((c) => [c.id, c]));
     for (const r of remote) if ((merged.get(r.id)?.rev ?? 0) < r.rev) merged.set(r.id, r);
     const remoteRev = new Map(remote.map((r) => [r.id, r.rev]));
     // over the account's limit, the rest stay in this browser (and Drive); report it once
     let limited: LimitError | null = null;
     for (const c of merged.values())
-      if ((remoteRev.get(c.id) ?? 0) < c.rev)
+      if (!others(c.id) && (remoteRev.get(c.id) ?? 0) < c.rev)
         await push(c).catch((e) => {
           if (!(e instanceof LimitError)) throw e;
           limited ??= e;
         });
-    write(store, [...merged.values()], []);
+    write(store, [...merged.values()], later, undefined, accounts);
     if (limited) syncFailed(limited);
     const list = read(store);
     list.forEach(registerComponent);
