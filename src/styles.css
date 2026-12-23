@@ -832,12 +832,11 @@ a.tbtn {
   padding: 8px 10px;
   border-radius: 6px;
 }
-/* a heading row spanning both columns: which moment or window the values are for */
+/* a heading row spanning both columns: which moment or window the values are for. Never in capitals:
+   it holds units, and "µs" would read "MS" */
 .kv dt.kv-head {
   grid-column: 1 / -1;
   font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 .kv dt.kv-head + dd {
   display: none;

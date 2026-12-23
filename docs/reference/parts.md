@@ -32,7 +32,7 @@ Ideal linear resistor. Voltage across it equals current times resistance (Ohm's 
 
 ### Capacitor
 
-Ideal capacitor. Optional initial voltage applies at the start of a transient analysis (uses UIC-free IC).
+Ideal capacitor. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.
 
 **Type** `capacitor` · **Pins** `1`, `2`
 
