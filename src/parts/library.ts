@@ -1,5 +1,5 @@
 import type { EmitCtx, PartDef, ParamDef, Symbol } from "./types";
-import { DIODES, LED_COLORS, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS, SCHOTTKY, opts, type DeviceModel } from "./models";
+import { DIODES, LED_COLORS, ledModel, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS, SCHOTTKY, opts, type DeviceModel } from "./models";
 import { parseSpice, spiceValue as sv, eng } from "../model/units";
 
 const H2 = [
@@ -701,8 +701,8 @@ const rgbLed: PartDef = {
   spice: (_i, n, c) => {
     const d = c.name("D");
     return (["red", "green", "blue"] as const).map((col, k) => {
-      const name = `DLED_${col}`.toUpperCase();
-      c.model(`.model ${name} D(Is=${LED_COLORS[col].is} N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)`);
+      const { name, text } = ledModel(col);
+      c.model(text);
       return `${d}_${col[0]} ${n[k]} ${n[3]} ${name}`;
     });
   },
@@ -748,9 +748,8 @@ const seg7: PartDef = {
   summary: (v) => v.color,
   spice: (i, n, c) => {
     const d = c.name("D");
-    const col = LED_COLORS[i.params.color] ?? LED_COLORS.red;
-    const name = `DLED_${i.params.color in LED_COLORS ? i.params.color : "red"}`.toUpperCase();
-    c.model(`.model ${name} D(Is=${col.is} N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)`);
+    const { name, text } = ledModel(i.params.color);
+    c.model(text);
     return SEGS.map((k, j) => `${d}_${k} ${n[j]} ${n[7]} ${name}`);
   },
   channels: (s) => SEGS.map((k) => ({ save: `@${s.toLowerCase()}_${k}[id]`, vector: `i(@${s.toLowerCase()}_${k}[id])` })),
@@ -1920,9 +1919,8 @@ const led: PartDef = {
   ],
   summary: (v) => v.color,
   spice: (i, n, c) => {
-    const col = LED_COLORS[i.params.color] ?? LED_COLORS.red;
-    const name = `DLED_${i.params.color in LED_COLORS ? i.params.color : "red"}`.toUpperCase();
-    c.model(`.model ${name} D(Is=${col.is} N=1.5 Rs=2 Cjo=20p Bv=5 Ibv=10u)`);
+    const { name, text } = ledModel(i.params.color);
+    c.model(text);
     return [`${c.name("D")} ${n[0]} ${n[1]} ${name}`];
   },
   current: diodeCurrent,

@@ -18,13 +18,30 @@ export const DIODES: DeviceModel[] = [
 
 export const SCHOTTKY: DeviceModel[] = [DIODES[2]];
 
-export const LED_COLORS: Record<string, { is: string; color: string }> = {
-  red: { is: "1e-22", color: "#ef4444" },
-  yellow: { is: "1e-24", color: "#eab308" },
-  green: { is: "1e-26", color: "#22c55e" },
-  blue: { is: "1e-35", color: "#3b82f6" },
-  white: { is: "1e-35", color: "#e5e7eb" },
+/**
+ * LED colours, with forward voltages at 20 mA typical of datasheets: red 1.85 V, yellow 2.03 V,
+ * green 2.21 V, blue and white 3.2 V. ngspice silently raises any `Is` below 1e-28 to 1e-28, so a
+ * higher voltage has to come from N and Rs, not from a smaller Is.
+ *
+ * Eg sets only how the voltage moves with temperature (nothing changes at 27 °C): about -2 mV/°C for
+ * red, yellow and green, and -3 mV/°C for blue and white. It is fitted to that, not the material's
+ * band gap. Without it ngspice uses silicon's 1.11, and the voltage rises with heat.
+ */
+export const LED_COLORS: Record<string, { is: string; n: string; rs: string; eg: string; color: string }> = {
+  red: { is: "1e-22", n: "1.5", rs: "2", eg: "2.34", color: "#ef4444" },
+  yellow: { is: "1e-24", n: "1.5", rs: "2", eg: "2.51", color: "#eab308" },
+  green: { is: "1e-26", n: "1.5", rs: "2", eg: "2.69", color: "#22c55e" },
+  blue: { is: "1e-24", n: "2.3", rs: "7", eg: "3.88", color: "#3b82f6" },
+  white: { is: "1e-24", n: "2.3", rs: "7", eg: "3.88", color: "#e5e7eb" },
 };
+
+/** The diode model of an LED colour (red if unknown): its name and its .model line. */
+export function ledModel(color: string): { name: string; text: string } {
+  const key = color in LED_COLORS ? color : "red";
+  const { is, n, rs, eg } = LED_COLORS[key];
+  const name = `DLED_${key}`.toUpperCase();
+  return { name, text: `.model ${name} D(Is=${is} N=${n} Rs=${rs} Eg=${eg} Cjo=20p Bv=5 Ibv=10u)` };
+}
 
 export const NPN: DeviceModel[] = [
   { value: "Q2N3904", label: "2N3904", text: ".model Q2N3904 NPN(Is=6.734f Xti=3 Eg=1.11 Vaf=74.03 Bf=416.4 Ne=1.259 Ise=6.734f Ikf=66.78m Xtb=1.5 Br=0.7371 Nc=2 Isc=0 Ikr=0 Rc=1 Cjc=3.638p Mjc=0.3085 Vjc=0.75 Fc=0.5 Cje=4.493p Mje=0.2593 Vje=0.75 Tr=239.5n Tf=301.2p Itf=0.4 Vtf=4 Xtf=2 Rb=10)" },
