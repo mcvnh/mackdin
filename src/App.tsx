@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Header } from "./ui/Header";
 import { PartsPanel } from "./ui/PartsPanel";
 import { Canvas } from "./editor/Canvas";
@@ -36,6 +36,10 @@ let booted = false;
  * part and request pages (/#/parts/…, /#/requests).
  */
 const landing = location.pathname === "/" && !/[#&]c=/.test(location.hash) && !location.hash.startsWith("#/");
+
+/** The owner's dashboard. Nothing links to it, and anyone else who opens it lands in the editor (src/admin/). */
+const admin = /^\/admin\/?$/.test(location.pathname);
+const Admin = lazy(() => import("./admin/Admin"));
 
 const EDITOR_TITLE = "MackDin — circuit simulator in your browser";
 
@@ -164,7 +168,7 @@ const framed = (() => {
 })();
 
 function boot() {
-  if (booted || landing) return;
+  if (booted || landing || admin) return;
   booted = true;
   const route = shareRoute();
   if (route?.mode === "embed") return bootEmbed(route.id);
@@ -283,6 +287,12 @@ export function App() {
           Open MackDin ↗
         </a>
       </div>
+    );
+  if (admin)
+    return (
+      <Suspense fallback={null}>
+        <Admin />
+      </Suspense>
     );
   return <Editor />;
 }

@@ -26,6 +26,7 @@ Plain values go under `vars` in `wrangler.jsonc`. Secrets are set with `npx wran
 | `GITHUB_CLIENT_SECRET` | For GitHub, secret | GitHub sign-in |
 | `RECAPTCHA_SITE_KEY` | No | Checks feature requests. Set both or neither |
 | `RECAPTCHA_SECRET` | No, secret | As above |
+| `UNLIMITED_EMAILS` | No | Emails of accounts without limits, which can also use the [dashboard](../accounts.md#dashboard) |
 | `DEV_LOGIN` | Never in production | `1` turns on email and password sign-in without verification |
 
 Accounts appear once at least one sign-in provider has both its id and its secret.

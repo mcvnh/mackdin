@@ -8,11 +8,13 @@
  *   /api/components* the signed-in user's components (worker/components.ts)
  *   /api/shares*     short share links: anyone can open one, only signed-in users make them (worker/shares.ts)
  *   /api/requests*   feature requests and votes, for signed-in users (worker/requests.ts)
+ *   /api/admin*      the owner's dashboard, for accounts without limits only (worker/admin.ts)
  *   /c/<id>          a circuit's page: the app, with the circuit's preview tags if its owner shared it
  *                    (worker/circuitShares.ts)
  *   /s/<id>          a share link's page: the app, with that link's title, description and preview
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
+import { handleAdmin } from "./admin";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
@@ -29,6 +31,9 @@ const json = (data: unknown, status = 200) =>
 
 const purgeCircuit = (edge: Cache, origin: string, id: string) =>
   Promise.all(["public", "meta", "image"].map((s) => edge.delete(new Request(`${origin}/api/circuits/${encodeURIComponent(id)}/${s}`))));
+
+const purgeShare = (edge: Cache, origin: string, id: string) =>
+  Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${origin}/api/shares/${encodeURIComponent(id)}${s}`))));
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -107,6 +112,20 @@ export default {
       // costs one database read per location, not one per view
       if (shareId && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(shareId)}`, () => openShare(shareId, db));
 
+      if (/^\/api\/admin(?:\/|$)/.test(url.pathname)) {
+        const session = await auth.api.getSession({ headers: req.headers });
+        // who may use it is checked there: for anyone else the answer is the "Not found." below
+        return handleAdmin(req, url, db, session?.user ?? null, {
+          unlimited: env.UNLIMITED_EMAILS,
+          origin: new URL(env.BETTER_AUTH_URL).origin,
+          images,
+          site: { providers: providers(env), captcha: !!(env.RECAPTCHA_SITE_KEY && env.RECAPTCHA_SECRET), pictures: !!images, rateLimit: !!env.API_LIMITER, devLogin: env.DEV_LOGIN === "1" },
+          purge: (kind, id) => {
+            if (edge) ctx.waitUntil((kind === "circuits" ? purgeCircuit : purgeShare)(edge, url.origin, id));
+          },
+        });
+      }
+
       if (area) {
         // the session cookie is SameSite=Lax; also refuse writes from other sites outright
         const origin = req.headers.get("origin");
@@ -124,7 +143,7 @@ export default {
           const res = await handleShares(req, url, db, session.user.id, Date.now, images, limits);
           // a deleted link stops at once here; other locations drop their copies within 5 minutes
           if (shareId && req.method === "DELETE" && edge)
-            ctx.waitUntil(Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${url.origin}/api/shares/${encodeURIComponent(shareId)}${s}`)))));
+            ctx.waitUntil(purgeShare(edge, url.origin, shareId));
           return res;
         }
         if (/^\/api\/circuits\/[^/]+\/(share|image)\/?$/.test(url.pathname)) {
