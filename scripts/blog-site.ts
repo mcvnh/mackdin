@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import katex from "katex";
 import { Marked, type Token, type Tokens } from "marked";
 import { assetsPath, COVER, LEVELS, listPage, listUrl, pageCount, PER_PAGE, postPage, type Level, type PostPage } from "../worker/blogPages.ts";
 import { esc } from "../worker/pageParts.ts";
@@ -84,6 +85,13 @@ function circuitLink(tokens: Token[] | undefined): Tokens.Link | undefined {
   return link && /^circuits\/[\w-]+\.json$/.test(link.href) ? link : undefined;
 }
 
+/**
+ * LaTeX in a post: `$…$` in a sentence, and `$$…$$` in a paragraph of its own. As in Pandoc, a `$` next to
+ * a space, or closing before a digit, is only a dollar sign, so "$5 to $10" stays as it is; `\$` always is.
+ */
+const INLINE_MATH = /^\$(?!\s)((?:\\[\s\S]|[^\\$`\n])+?)(?<!\s)\$(?!\d)/;
+const BLOCK_MATH = /^ {0,3}\$\$([\s\S]+?)\$\$[ \t]*(?:\n+|$)/;
+
 export function readPost(slug: string, dir = join(BLOG_DIR, slug)): Post {
   const { meta, body } = frontMatter(readFileSync(join(dir, "post.md"), "utf8"));
   const problems: string[] = [];
@@ -95,6 +103,20 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug)): Post {
   const pictures = new Set<string>();
   const seen = new Map<string, number>();
   const steps: number[] = [];
+  /** formulas as HTML, put in at the end so that nothing done to the text touches them */
+  const formulas: string[] = [];
+  const HOLE = /\uE000(\d+)\uE001/g;
+  const formula = (tex: string, displayMode: boolean): string => {
+    try {
+      // HTML to look at and MathML for screen readers
+      const html = katex.renderToString(tex.trim(), { displayMode, strict: false });
+      formulas.push(displayMode ? `<div class="formula" tabindex="0">${html}</div>\n` : html);
+    } catch (e) {
+      problems.push(`formula ${tex.trim()}: ${(e as Error).message.replace(/^KaTeX parse error: /, "")}`);
+      formulas.push(`<code>${esc(tex)}</code>`);
+    }
+    return `\uE000${formulas.length - 1}\uE001`;
+  };
   let lastSection = "";
   let circuitsAt: string[] = [];
 
@@ -138,10 +160,33 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug)): Post {
   };
 
   const marked = new Marked({
+    extensions: [
+      {
+        name: "blockMath",
+        level: "block",
+        start: (src) => /(?:^|\n) {0,3}\$\$/.exec(src)?.index,
+        tokenizer(src) {
+          const m = BLOCK_MATH.exec(src);
+          return m ? { type: "blockMath", raw: m[0], tex: m[1] } : undefined;
+        },
+        renderer: (token) => formula(token.tex, true),
+      },
+      {
+        name: "inlineMath",
+        level: "inline",
+        start: (src) => src.indexOf("$"),
+        tokenizer(src) {
+          const m = INLINE_MATH.exec(src);
+          return m ? { type: "inlineMath", raw: m[0], tex: m[1] } : undefined;
+        },
+        renderer: (token) => formula(token.tex, false),
+      },
+    ],
     renderer: {
       heading({ tokens, depth }) {
         const html = this.parser.parseInline(tokens);
         const text = plain(this.parser.parseInline(tokens, this.parser.textRenderer));
+        if (html.includes("\uE000")) problems.push(`"${text.replace(HOLE, "…")}": no formulas in headings, which also make the list of sections`);
         if (depth === 1) problems.push(`"# ${text}": the title comes from the front matter, so start at ##`);
         if (depth === 2) lastSection = text;
         const base = anchorOf(text);
@@ -179,7 +224,8 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug)): Post {
     .replace(/<table>/g, '<div class="table" tabindex="0"><table>')
     .replace(/<\/table>/g, "</table></div>")
     // "200 Ω" stays on one line; code is left as it is, to be copied
-    .replace(/<code>[\s\S]*?<\/code>|(\d) (?=(?:[pnµmkMG]?(?:V|A|W|Ω|F|H|Hz|s)|dB|°C)(?!\w))/g, (all, digit?: string) => (digit ? `${digit}&nbsp;` : all));
+    .replace(/<code>[\s\S]*?<\/code>|(\d) (?=(?:[pnµmkMG]?(?:V|A|W|Ω|F|H|Hz|s)|dB|°C)(?!\w))/g, (all, digit?: string) => (digit ? `${digit}&nbsp;` : all))
+    .replace(HOLE, (_, n: string) => formulas[Number(n)]);
 
   const level = LEVELS.find((l) => l === meta.level);
   for (const k of ["title", "description", "cover_alt"]) if (!meta[k]) problems.push(`front matter: ${k} is missing`);

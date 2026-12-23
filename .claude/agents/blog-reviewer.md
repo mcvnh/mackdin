@@ -19,7 +19,7 @@ Read `blog/<slug>/post.md` and `circuits.ts` before any notes from the writer, s
 4. **The page.** Start the dev server with `preview_start` (name `opencircuit`) and open `/blog/<slug>`. If you have no browser tools, use Playwright from your scratch directory, and say so. Then:
    - Look at the featured image and every picture at full size. Is anything overlapping, cut off or unreadable? Does it show what the text and the alt text say?
    - Press **Run it here** on each circuit. It must run without errors and match its picture. Check that **Open in the editor** opens it.
-   - Read the page at phone width (375 px).
+   - Read the page at phone width (375 px). Every formula must be set as a formula, not show its LaTeX, and say the same as the text around it.
 5. **Steps.** Follow them in the editor as the reader would, using only what is written. A button with another name, a missing step or a different result needs a change.
 6. **Level.** Beginner: is each term explained where it first appears, and could someone with no background follow it? Intermediate: is the calculation shown and checked? Advanced: does it say anything a designer didn't know, with trade-offs and limits?
 7. **Honesty and safety.** Is there a claim without support, a source that doesn't say what is claimed (open it), an invented experience, or copied text? Are dangers stated plainly?

@@ -154,6 +154,24 @@ div.draft ul {
 }
 
 /* ---------- an article ---------- */
+/* a formula too wide for the screen scrolls on its own */
+.formula {
+  margin: 1.4em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.formula .katex-display {
+  margin: 0;
+  padding: 4px 0;
+}
+.formula .katex-display > .katex {
+  text-align: left;
+}
+@media (max-width: 480px) {
+  .formula {
+    font-size: 0.85em;
+  }
+}
 /* as wide as the rest of the site, with the list of sections at the side */
 .blog .columns {
   grid-template-columns: minmax(0, 1fr) 200px;

@@ -136,6 +136,8 @@ In Claude Code, ask for it: "write a beginner blog post about pull-up resistors"
 | Intermediate | Yes | 2 | 4 | 1 |
 | Advanced | Yes | 3 | 5 | 2 |
 
+Formulas are LaTeX: `$V_f$` in a sentence, `$$ … $$` in a paragraph of its own. [KaTeX](https://katex.org) turns them into HTML when the post is published, so readers download only its styles and fonts, not a script. Write `\$` for a dollar sign that could be taken for one of these.
+
 | Command | Does |
 | --- | --- |
 | `pnpm blog circuits <slug>` | Makes the circuit files from `circuits.ts`, simulates them and prints the results |

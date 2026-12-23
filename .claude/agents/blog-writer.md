@@ -108,6 +108,7 @@ For anything on mains voltage, large capacitors or lithium cells, say plainly wh
 
 - Plain English in short sentences. The site has readers from everywhere, so avoid idioms and jokes that need a culture.
 - "You", and the present tense. Bold for names of buttons and fields.
+- Formulas in LaTeX, which the page sets with KaTeX: `$$ … $$` in a paragraph of its own for each formula the reader works with, and `$V_f$` in a sentence for a symbol or a short formula. Say in words what each symbol is where it first appears; for beginners, words in the formula are often clearer than symbols (`\text{supply voltage}`). Show the numbers going in on a second line. Units are upright with a thin space: `5\,\mathrm{V}`, `200\,\Omega`, `15\,\mathrm{mA}`. A formula must fit a phone without scrolling: `pnpm blog check` can't tell, so look at 375 px, and split or shorten a long one. No formulas in headings, and a plain value in a sentence (5 V) stays text. A dollar sign is `\$`.
 - Units with a space (`10 kΩ`, `4.7 µF`), and only the digits that matter.
 - No hype, no filler, no emoji, no closing summary that repeats the post. Mention MackDin where the reader uses it, not as an advertisement.
 

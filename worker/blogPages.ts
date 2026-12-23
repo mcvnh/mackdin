@@ -45,7 +45,7 @@ const day = (d: string) =>
   d ? `<time datetime="${d}">${new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</time>` : "<span>Not published</span>";
 const facts = (p: PostSummary) => `<p class="facts">${badge(p.level)}${day(p.date)}<span>${p.minutes} min read</span></p>`;
 
-function shell(o: { origin: string; url: string; title: string; description: string; head: string; body: string; home?: boolean }): string {
+function shell(o: { origin: string; url: string; title: string; description: string; head: string; body: string; home?: boolean; math?: boolean }): string {
   return `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -63,7 +63,7 @@ function shell(o: { origin: string; url: string; title: string; description: str
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/legal.css" />
     <link rel="stylesheet" href="/help.css" />
-    <link rel="stylesheet" href="/blog.css" />
+    ${o.math ? `<link rel="stylesheet" href="/katex/katex.css" />\n    ` : ""}<link rel="stylesheet" href="/blog.css" />
     <script src="/site.js" defer></script>
     <script src="/blog.js" defer></script>
     ${THEME_SCRIPT}
@@ -146,6 +146,8 @@ export function postPage(p: PostPage, newer: PostLink | null, older: PostLink | 
     url,
     title: p.title,
     description: p.description,
+    // formulas are HTML already; they only need KaTeX's styles and fonts
+    math: p.html.includes('class="katex"'),
     head: `<meta property="og:type" content="article" />
     <meta property="og:image" content="${origin}${cover(p)}" />
     <meta property="og:image:width" content="${COVER.width}" />
