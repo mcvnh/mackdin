@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { generateNetlist } from "../src/model/netlist";
 import type { Circuit } from "../src/model/types";
@@ -98,4 +99,11 @@ describe("an op-amp's input bias current", () => {
   // PNP inputs: https://www.ti.com/lit/gpn/lm358-n, "the direction of the input current is out of the IC"
   it.each(["LM358", "LM324"])("flows out of a %s, so the input rises", async (m) => expect(await shift(m)).toBeCloseTo(0.045, 3));
   it("flows into an LM741, so the input falls", async () => expect(await shift("LM741")).toBeCloseTo(-0.08, 3));
+});
+
+describe("headings that hold a time", () => {
+  it("aren't set in capitals: µs would read MS", () => {
+    const rule = /\.kv dt\.kv-head \{([^}]*)\}/.exec(readFileSync("src/styles.css", "utf8"))![1];
+    expect(rule).not.toMatch(/uppercase/);
+  });
 });
