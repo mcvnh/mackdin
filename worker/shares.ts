@@ -14,7 +14,7 @@
  * (the small Bucket interface below) so tests run on node.
  */
 import { LIMITS } from "../src/io/limits";
-import { STANDARD, checkBoard, cleanTitle, fail, json, overLimit, readCircuit, readJson, type DB } from "./circuits";
+import { STANDARD, checkBoard, cleanTitle, fail, json, overLimit, readCircuit, readJson, sqlLimit, type DB } from "./circuits";
 
 const ID_LEN = 8;
 const ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no look-alikes (l 1 I O 0 o)
@@ -126,17 +126,20 @@ export async function handleShares(req: Request, url: URL, db: DB, userId: strin
       // any size of board can be shared (a Drive board too), as long as the snapshot fits
       const bad = checkBoard(c, body, limits, false);
       if (bad) return bad;
-      const count = await db.prepare(`select count(*) as n from shares where user_id = ?`).bind(userId).first<{ n: number }>();
-      if ((count?.n ?? 0) >= limits.shares) return overLimit("shares");
+      const atLimit = async () => ((await db.prepare(`select count(*) as n from shares where user_id = ?`).bind(userId).first<{ n: number }>())?.n ?? 0) >= limits.shares;
+      if (await atLimit()) return overLimit("shares");
       const created = now();
-      // 56^8 ids: a clash is very unlikely, but never overwrite one
+      // 56^8 ids: a clash is very unlikely, but never overwrite one. The count is checked again as part
+      // of the insert, so requests sent at once can't all get in.
       for (let i = 0; i < 5; i++) {
         const sid = newShareId();
         const res = await db
-          .prepare(`insert into shares (id, user_id, title, body, created, description, listed) values (?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing`)
-          .bind(sid, userId, title, body, created, cleanDescription(d.description), d.listed === true ? 1 : 0)
+          .prepare(`insert into shares (id, user_id, title, body, created, description, listed) select ?, ?, ?, ?, ?, ?, ?
+             where (select count(*) from shares where user_id = ?) < ? on conflict (id) do nothing`)
+          .bind(sid, userId, title, body, created, cleanDescription(d.description), d.listed === true ? 1 : 0, userId, sqlLimit(limits.shares))
           .run();
         if (res.meta.changes) return json({ id: sid, title, created }, 201);
+        if (await atLimit()) return overLimit("shares");
       }
       return fail(500, "Couldn't make a link. Try again.");
     }

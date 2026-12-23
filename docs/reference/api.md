@@ -84,7 +84,7 @@ A summary has `id`, `title`, `created`, `updated`, `parts` and `wires` (counts).
 | `create: true` | 409 | Adds it under this id |
 | Neither | Overwrites | Adds it under this id |
 
-A 409 for a changed circuit carries `current`, the summary of the stored version. A 409 with `taken: true` means the id belongs to another account.
+A 409 for a changed circuit carries `current`, the summary of the stored version. A 409 with `taken: true` means the id belongs to another account, or did when its circuit was shared: a shared address is never given to someone else, even after the circuit is deleted.
 
 The browser picks ids, so a board has its address before it is first saved. They must match `[A-Za-z0-9_-]{6,64}`.
 

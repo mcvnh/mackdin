@@ -73,6 +73,8 @@ export function googleCaptcha(secret: string, fetcher: typeof fetch = fetch): Ca
   };
 }
 
+const dailyLimit = () => fail(429, `You can make ${LIMITS.requestsPerDay} requests a day. Try again tomorrow.`);
+
 const SELECT = `select r.id, r.title, r.body, r.status, r.created, (r.user_id = ?) as mine,
     coalesce(sum(case when v.value = 1 then 1 else 0 end), 0) as up,
     coalesce(sum(case when v.value = -1 then 1 else 0 end), 0) as down,
@@ -106,12 +108,21 @@ export async function handleRequests(req: Request, url: URL, db: DB, userId: str
       if (captcha && !(await captcha(typeof d.captcha === "string" ? d.captcha : ""))) return fail(400, "The reCAPTCHA check failed. Try again.");
       const t = now();
       const recent = await db.prepare(`select count(*) as n from request_posts where user_id = ? and created > ?`).bind(userId, t - DAY).first<{ n: number }>();
-      if ((recent?.n ?? 0) >= LIMITS.requestsPerDay) return fail(429, `You can make ${LIMITS.requestsPerDay} requests a day. Try again tomorrow.`);
+      if ((recent?.n ?? 0) >= LIMITS.requestsPerDay) return dailyLimit();
       // older entries are no longer needed for the limit
       await db.prepare(`delete from request_posts where user_id = ? and created <= ?`).bind(userId, t - DAY).run();
-      await db.prepare(`insert into request_posts (user_id, created) values (?, ?)`).bind(userId, t).run();
+      // both limits are checked again as part of the inserts, so requests sent at once can't all get in
+      const post = await db
+        .prepare(`insert into request_posts (user_id, created) select ?, ? where (select count(*) from request_posts where user_id = ?) < ?`)
+        .bind(userId, t, userId, LIMITS.requestsPerDay)
+        .run();
+      if (!post.meta.changes) return dailyLimit();
       const rid = crypto.randomUUID();
-      await db.prepare(`insert into requests (id, user_id, title, body, created) values (?, ?, ?, ?, ?)`).bind(rid, userId, title, body, t).run();
+      const made = await db
+        .prepare(`insert into requests (id, user_id, title, body, created) select ?, ?, ?, ?, ? where (select count(*) from requests where user_id = ? and status = 'open') < ?`)
+        .bind(rid, userId, title, body, t, userId, LIMITS.openRequests)
+        .run();
+      if (!made.meta.changes) return fail(409, "You already have an open request.");
       // your own request starts with your up vote
       await db.prepare(`insert into request_votes (request_id, user_id, value) values (?, ?, 1)`).bind(rid, userId).run();
       return json(out({ id: rid, title, body, status: "open", created: t, mine: 1, up: 1, down: 0, my: 1 }), 201);
