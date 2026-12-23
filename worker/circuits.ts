@@ -61,10 +61,15 @@ export const fail = (status: number, error: string) => json({ error }, status);
 /** A save refused by the account limits: the code tells the app to offer Google Drive. */
 export const overLimit = (code: LimitCode) => json({ error: limitMessage(code), limit: code }, 403);
 
+/** Size as stored (UTF-8): a character can take up to 4 bytes. */
+export const byteLength = (s: string) => new TextEncoder().encode(s).byteLength;
+/** A limit as an SQL value: the database has no Infinity. */
+export const sqlLimit = (n: number) => Math.min(n, Number.MAX_SAFE_INTEGER);
+
 /** The limits every stored board (or share) must meet. */
 export function checkBoard(c: CircuitLike, body: string, limits: AccountLimits, parts = true): Response | null {
   if (parts && c.parts.length > limits.parts) return overLimit("parts");
-  if (body.length > limits.bytes) return overLimit("bytes");
+  if (byteLength(body) > limits.bytes) return overLimit("bytes");
   return null;
 }
 
@@ -81,8 +86,11 @@ export function readCircuit(c: unknown): CircuitLike | string {
 }
 
 export async function readJson(req: Request, max = MAX_BODY): Promise<Record<string, unknown> | Response> {
+  const tooLarge = () => fail(413, `The circuit is too large to save (over ${max / 1024} KB).`);
+  // refuse by the declared size where there is one, without reading it all
+  if (Number(req.headers.get("content-length")) > max) return tooLarge();
   const bytes = await req.arrayBuffer();
-  if (bytes.byteLength > max) return fail(413, `The circuit is too large to save (over ${max / 1024} KB).`);
+  if (bytes.byteLength > max) return tooLarge();
   try {
     const d = JSON.parse(new TextDecoder().decode(bytes));
     return d && typeof d === "object" ? d : fail(400, "Expected a JSON object.");
@@ -107,15 +115,21 @@ export async function handleCircuits(req: Request, url: URL, db: DB, userId: str
     const body = JSON.stringify({ ...c, title });
     const bad = checkBoard(c, body, limits);
     if (bad) return bad;
-    const count = await db.prepare(`select count(*) as n from circuits where user_id = ?`).bind(userId).first<{ n: number }>();
-    if ((count?.n ?? 0) >= limits.circuits) return overLimit("circuits");
+    const atLimit = async () => ((await db.prepare(`select count(*) as n from circuits where user_id = ?`).bind(userId).first<{ n: number }>())?.n ?? 0) >= limits.circuits;
+    if (await atLimit()) return overLimit("circuits");
     const t = now();
     const row: Row = { id: newId, title, body, parts: c.parts.length, wires: c.wires.length, created: Math.min(created, t), updated: t };
-    // ids are global: one the browser picked may (very rarely) belong to someone else's circuit
+    // ids are global: one the browser picked may (very rarely) belong to someone else's circuit.
+    // The count is checked again as part of the insert, so requests sent at once can't all get in. An
+    // address someone else once shared stays theirs, even deleted: old links must not show this circuit.
     const res = await db
-      .prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (id) do nothing`)
-      .bind(row.id, userId, row.title, row.body, row.parts, row.wires, row.created, row.updated)
+      .prepare(`insert into circuits (id, user_id, title, body, parts, wires, created, updated) select ?, ?, ?, ?, ?, ?, ?, ?
+         where (select count(*) from circuits where user_id = ?) < ?
+           and not exists (select 1 from shared_addresses where id = ? and user_id is not ?)
+         on conflict (id) do nothing`)
+      .bind(row.id, userId, row.title, row.body, row.parts, row.wires, row.created, row.updated, userId, sqlLimit(limits.circuits), row.id, userId)
       .run();
+    if (!res.meta.changes && (await atLimit())) return overLimit("circuits");
     if (!res.meta.changes) return json({ error: "That circuit address is taken.", taken: true }, 409);
     return json(full(row), 201);
   };

@@ -24,10 +24,13 @@ import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitM
 import { CIRCUIT_ID } from "../src/io/circuitId";
 import { googleCaptcha, handleRequests } from "./requests";
 import { UNLIMITED, isUnlimited } from "./unlimited";
+import { withSecurityHeaders } from "./securityHeaders";
 import type { Env } from "./env";
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+
+const tooMany = () => json({ error: "Too many requests. Wait a moment and try again." }, 429);
 
 const purgeCircuit = (edge: Cache, origin: string, id: string) =>
   Promise.all(["public", "meta", "image"].map((s) => edge.delete(new Request(`${origin}/api/circuits/${encodeURIComponent(id)}/${s}`))));
@@ -35,29 +38,34 @@ const purgeCircuit = (edge: Cache, origin: string, id: string) =>
 const purgeShare = (edge: Cache, origin: string, id: string) =>
   Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${origin}/api/shares/${encodeURIComponent(id)}${s}`))));
 
-export default {
+const app = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     try {
       // a Google client ID isn't secret: the browser needs it to ask for Google Drive access
       if (url.pathname === "/api/config") return json({ providers: providers(env), devLogin: env.DEV_LOGIN === "1", googleClientId: env.GOOGLE_CLIENT_ID ?? null, recaptchaSiteKey: env.RECAPTCHA_SITE_KEY ?? null });
 
-      const auth = makeAuth(env);
-      if (url.pathname.startsWith("/api/auth/")) return auth.handler(req);
 
       const area = /^\/api\/(circuits|components|shares|requests)(?:\/|$)/.exec(url.pathname)?.[1];
       const db = env.DB as unknown as DB;
       const images = env.SHARE_IMAGES as unknown as Bucket | undefined;
       const edge = typeof caches === "undefined" ? null : caches.default;
+      /** 120 requests a minute per address, counted apart for each kind of request */
+      const limitedByAddress = async (area: string) =>
+        !!env.API_LIMITER && !(await env.API_LIMITER.limit({ key: `${area}:${req.headers.get("cf-connecting-ip") ?? "?"}` })).success;
+      const auth = makeAuth(env);
+      if (url.pathname.startsWith("/api/auth/")) {
+        // Signing in writes to the database before we know who it is. Asking who is signed in doesn't, and
+        // every page asks: limiting that would sign out a class that shares one address.
+        if (url.pathname !== "/api/auth/get-session" && (await limitedByAddress("auth"))) return tooMany();
+        return auth.handler(req);
+      }
       /** a public answer kept for 5 minutes at each Cloudflare location */
       const cached = async (key: string, make: () => Promise<Response>) => {
         const k = new Request(`${url.origin}${key}`);
         const hit = await edge?.match(k);
         if (hit) return hit;
-        if (env.API_LIMITER) {
-          const { success } = await env.API_LIMITER.limit({ key: `ip:${req.headers.get("cf-connecting-ip") ?? "?"}` });
-          if (!success) return json({ error: "Too many requests. Wait a moment and try again." }, 429);
-        }
+        if (await limitedByAddress("ip")) return tooMany();
         const res = await make();
         if (res.ok && edge) ctx.waitUntil(edge.put(k, res.clone()));
         return res;
@@ -76,7 +84,7 @@ export default {
         ]);
         const share = meta.ok ? ((await meta.json()) as ShareMeta) : null;
         return new Response(sharePage(await app.text(), share, url.origin, "open"), {
-          status: share ? 200 : 404,
+          status: share ? 200 : meta.status === 429 ? 429 : 404,
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", ...(share?.listed ? {} : { "x-robots-tag": "noindex" }) },
         });
       }
@@ -112,6 +120,10 @@ export default {
       // costs one database read per location, not one per view
       if (shareId && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(shareId)}`, () => openShare(shareId, db));
 
+      // every other address, the dashboard's and ones that don't exist alike, so the limit doesn't tell
+      // them apart; before the session is looked up, which costs a database read
+      if (!area && (await limitedByAddress("other"))) return tooMany();
+
       if (/^\/api\/admin(?:\/|$)/.test(url.pathname)) {
         const session = await auth.api.getSession({ headers: req.headers });
         // who may use it is checked there: for anyone else the answer is the "Not found." below
@@ -134,7 +146,7 @@ export default {
         if (!session) return json({ error: area === "shares" ? "Sign in to make share links." : area === "requests" ? "Sign in to see and make feature requests." : "Sign in to use your account." }, 401);
         if (env.API_LIMITER) {
           const { success } = await env.API_LIMITER.limit({ key: session.user.id });
-          if (!success) return json({ error: "Too many requests. Wait a moment and try again." }, 429);
+          if (!success) return tooMany();
         }
         const limits = isUnlimited(session.user, env.UNLIMITED_EMAILS) ? UNLIMITED : STANDARD;
         if (area === "components") return handleComponents(req, url, db, session.user.id, Date.now, limits);
@@ -162,5 +174,13 @@ export default {
       console.error(e);
       return json({ error: "Server error." }, 500);
     }
+  },
+};
+
+export default {
+  async fetch(req, env, ctx) {
+    const res = await app.fetch(req, env, ctx);
+    // sign-in answers go out exactly as Better Auth made them
+    return new URL(req.url).pathname.startsWith("/api/auth/") ? res : withSecurityHeaders(res);
   },
 } satisfies ExportedHandler<Env>;

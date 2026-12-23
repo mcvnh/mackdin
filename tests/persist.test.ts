@@ -1,4 +1,6 @@
 import { describe, expect, it, beforeAll } from "vitest";
+import { compressToEncodedURIComponent } from "lz-string";
+import { defaultAnalysis } from "../src/model/types";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
 import { EXAMPLES } from "../src/io/examples";
 import { generateNetlist } from "../src/model/netlist";
@@ -26,6 +28,34 @@ describe("save and share", () => {
     const c = parseCircuit({ parts: [{ id: "a", type: "flux-capacitor" }], wires: [] });
     expect(c.parts).toEqual([]);
     expect(fromShareHash("#c=not-valid")).toBeNull();
+  });
+});
+
+describe("analysis settings from a link or file", () => {
+  const link = (a: unknown) => `#c=${compressToEncodedURIComponent(JSON.stringify({ t: "x", p: [], w: [], a }))}`;
+  const defaults = defaultAnalysis();
+
+  it("wrong types become the defaults, so the editor can always draw them", () => {
+    for (const a of [null, 5, "tran", [], { tran: null }, { dc: 5 }, { ac: [] }, { extra: {} }, { kind: "__proto__" }, { ac: { sweep: {} } }, { tran: { stop: {} } }, { temp: {} }, { sweep: 1 }])
+      expect(fromShareHash(link(a))!.analysis, JSON.stringify(a)).toEqual(defaults);
+    expect(fromShareHash(link({ sweep: { on: true, part: 1, param: {}, more: [null, { values: [] }] } }))!.analysis.sweep).toEqual({
+      on: true, part: "1", param: "", values: "",
+      more: [{ part: "", param: "", values: "" }, { part: "", param: "", values: "" }],
+    });
+  });
+
+  it("numbers are read as text, and full settings come back unchanged", () => {
+    expect(fromShareHash(link({ tran: { stop: 5 } }))!.analysis.tran).toEqual({ ...defaults.tran, stop: "5" });
+    const full = {
+      kind: "ac",
+      tran: { step: "1u", stop: "1m", start: "0" },
+      ac: { sweep: "lin", points: "9", fstart: "2", fstop: "3k" },
+      dc: { source: "V1", start: "1", stop: "2", step: "0.1" },
+      extra: ".ic v(a)=1\n",
+      temp: "85",
+      sweep: { on: true, part: "p1", param: "r", values: "1k 2k", more: [{ part: "p2", param: "c", values: "1n" }] },
+    };
+    expect(fromShareHash(link(full))!.analysis).toEqual(full);
   });
 });
 

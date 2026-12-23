@@ -1,5 +1,5 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
-import { NOTES_MAX, defaultAnalysis, emptyCircuit, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
+import { NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
@@ -17,6 +17,8 @@ interface FileV1 {
   circuit: Circuit;
 }
 
+const KINDS = ["op", "dc", "ac", "tran"] as const;
+const AC_SWEEPS = ["dec", "oct", "lin"] as const;
 const SIDES: PortSide[] = ["left", "right", "top", "bottom"];
 const str = (v: unknown, max: number, fallback = "") => (typeof v === "string" ? v.slice(0, max) : fallback);
 
@@ -79,6 +81,34 @@ export function parseComponents(raw: unknown, depth = 0): Record<string, Compone
   return out;
 }
 
+/**
+ * Validate analysis settings from a file or link (untrusted). Every field gets the type the app relies
+ * on: one wrong type would stop the editor from drawing, and the board is autosaved and opened again.
+ */
+function parseAnalysis(data: unknown): AnalysisConfig {
+  const obj = (v: unknown) => (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const field = (v: unknown, fallback = "", max = 10_000) => (typeof v === "number" && Number.isFinite(v) ? String(v) : str(v, max, fallback));
+  const raw = obj(data);
+  const [tran, ac, dc] = [obj(raw.tran), obj(raw.ac), obj(raw.dc)];
+  const d = defaultAnalysis();
+  const temp = str(raw.temp, 40);
+  const dim = (v: unknown) => {
+    const s = obj(v);
+    return { part: field(s.part), param: field(s.param), values: field(s.values) };
+  };
+  return {
+    kind: KINDS.find((k) => k === raw.kind) ?? d.kind,
+    tran: { step: field(tran.step, d.tran.step), stop: field(tran.stop, d.tran.stop), start: field(tran.start, d.tran.start) },
+    ac: { sweep: AC_SWEEPS.find((k) => k === ac.sweep) ?? d.ac.sweep, points: field(ac.points, d.ac.points), fstart: field(ac.fstart, d.ac.fstart), fstop: field(ac.fstop, d.ac.fstop) },
+    dc: { source: field(dc.source, d.dc.source), start: field(dc.start, d.dc.start), stop: field(dc.stop, d.dc.stop), step: field(dc.step, d.dc.step) },
+    extra: field(raw.extra, d.extra, MAX_SPICE),
+    ...(temp ? { temp } : {}),
+    ...(raw.sweep && typeof raw.sweep === "object"
+      ? { sweep: { on: obj(raw.sweep).on === true, ...dim(raw.sweep), ...(Array.isArray(obj(raw.sweep).more) ? { more: (obj(raw.sweep).more as unknown[]).slice(0, 20).map(dim) } : {}) } }
+      : {}),
+  };
+}
+
 /** Validate and normalize anything that claims to be a circuit. */
 export function parseCircuit(data: unknown, depth = 0): Circuit {
   const raw = isCircuitFormat((data as FileV1)?.format) ? (data as FileV1).circuit : (data as Circuit);
@@ -102,9 +132,8 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
     wires: raw.wires
       .filter((w) => Array.isArray(w?.points))
       .map((w) => ({ id: String(w.id), points: w.points.map((q) => ({ x: Number(q.x) || 0, y: Number(q.y) || 0 })) })),
-    analysis: { ...defaultAnalysis(), ...(raw.analysis ?? {}) },
+    analysis: parseAnalysis(raw.analysis),
   };
-  if (c.analysis.temp !== undefined) c.analysis.temp = str(c.analysis.temp, 40) || undefined;
   if (Array.isArray(raw.groups)) {
     const ids = (a: unknown) => (Array.isArray(a) ? a.map(String) : []);
     c.groups = raw.groups.map((g) => ({

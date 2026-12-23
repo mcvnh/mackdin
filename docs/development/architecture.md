@@ -94,13 +94,13 @@ Each account circuit's `updated` time is its version. A save sends the version i
 | --- | --- |
 | `/` | Landing page |
 | `/app` | The editor, which then switches to the board's own address |
-| `/app?example=<id>` | An example on a new board |
-| `/app?lesson=<id>` | A guided lesson |
+| `/app?example=<id>` | An example, read-only until duplicated |
+| `/app?lesson=<id>` | A guided lesson, on a new board. Asks first if there is unsaved work |
 | `/c/<id>` | A board: to edit for its owner, read-only for others if shared |
 | `/s/<id>` | A snapshot link, read-only |
 | `/e/<id>` | The embed view, for either kind of link |
 | `#/parts/<type>`, `#/requests` | A dialog over the editor |
-| `#c=<data>` | A circuit inside the link |
+| `#c=<data>` | A circuit inside the link, opened read-only |
 
 There is no router library. `src/App.tsx` reads the address once, at start-up.
 
@@ -113,6 +113,7 @@ erDiagram
   user ||--o{ circuits : owns
   user ||--o{ components : owns
   user ||--o{ shares : owns
+  user |o--o{ shared_addresses : "keeps, even once deleted"
   user ||--o{ requests : makes
   user ||--o{ request_votes : casts
   user ||--o{ request_posts : "is limited by"

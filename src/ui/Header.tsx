@@ -60,7 +60,7 @@ export function Header() {
         {/* for screen readers only: the name shows in the properties panel */}
         <span className="title-text">{circuit.title}</span>
         {viewing && (
-          <span className="readonly-badge" title="A shared circuit: you can run it and look around. Duplicate it to change it.">
+          <span className="readonly-badge" title={`${st.viewing === "example" ? "An example" : "A shared circuit"}: you can run it and look around. Duplicate it to change it.`}>
             Read-only
           </span>
         )}

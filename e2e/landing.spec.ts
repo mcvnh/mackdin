@@ -25,9 +25,11 @@ test("the home page is the landing page, with a live demo that opens in the edit
   await page.getByRole("button", { name: "Try RC low-pass filter in the demo" }).click();
 
   await demo.getByRole("link", { name: /Open in editor/ }).click();
-  await expect(page).toHaveURL(/\/c\/[\w-]+$/);
+  await expect(page).toHaveURL(/\/app\?example=rc-lowpass$/);
   await expect(page.getByTestId("canvas")).toBeVisible();
   await expect(page.locator(".title-box")).toContainText("RC low-pass filter");
+  await page.getByRole("button", { name: "Duplicate to edit" }).first().click();
+  await expect(page).toHaveURL(/\/c\/[\w-]+$/);
 });
 
 test("old links to the editor at / still open it", async ({ page }) => {
@@ -118,6 +120,7 @@ test("a returning visitor is offered their own board by name", async ({ page }) 
   await expect(page.getByRole("link", { name: "Start building" })).toBeVisible();
   await page.goto("/app?example=led-switch");
   await expect(page.locator(".title-box")).toContainText("LED with a switch");
+  await page.getByRole("button", { name: "Duplicate to edit" }).first().click();
   await page.waitForTimeout(600); // autosave is batched
   await page.goto("/");
   await expect(page.getByRole("link", { name: "Continue “LED with a switch”" })).toBeVisible();

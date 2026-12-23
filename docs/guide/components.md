@@ -68,6 +68,7 @@ Copies you already placed **keep their old version**, so finished circuits don't
 
 - A circuit carries copies of the components it uses, so it opens anywhere.
 - To keep a component from someone else's circuit, select it and choose **Add to My components**.
+- On a shared browser, components from one account stay in the list after signing out, but are never sent to the next person's account.
 - Deleting a component from the list doesn't affect circuits that use it.
 
 ## Problems

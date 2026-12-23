@@ -79,7 +79,7 @@ Keys start with `mackdin:`. Older `opencircuit:` keys are renamed when the app s
 | --- | --- |
 | `autosave` | The open circuit, and which saved entry it belongs to |
 | `library` | Circuits saved in this browser |
-| `components` | My components, and deletions still to sync |
+| `components` | My components, which account each belongs to, and deletions still to sync |
 | `drive` | Google Drive was connected here |
 | `offered-upload:<user id>` | The offer to copy circuits to the account was made |
 | `ai-settings` | AI provider, address, model and effort |

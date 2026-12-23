@@ -9,7 +9,7 @@
  * Definitions are checked fully by the app (parseComponents) whenever it loads them; this only checks
  * their shape and size.
  */
-import { STANDARD, fail, json, overLimit, readJson, type DB } from "./circuits";
+import { STANDARD, byteLength, fail, json, overLimit, readJson, sqlLimit, type DB } from "./circuits";
 
 
 
@@ -43,22 +43,24 @@ export async function handleComponents(req: Request, url: URL, db: DB, userId: s
     const cur = await db.prepare(`select id, rev, body from components where user_id = ? and id = ?`).bind(userId, id).first<Row>();
     if (cur && cur.rev > rev) return json({ component: JSON.parse(cur.body) });
     const body = JSON.stringify(c);
-    if (body.length > limits.bytes) return overLimit("bytes");
+    if (byteLength(body) > limits.bytes) return overLimit("bytes");
     if (!cur) {
       const count = await db.prepare(`select count(*) as n from components where user_id = ?`).bind(userId).first<{ n: number }>();
       if ((count?.n ?? 0) >= limits.components) return overLimit("components");
     }
-    // only replace an older (or the same) version, even if another save lands in between
+    // only replace an older (or the same) version, even if another save lands in between; the count is
+    // checked again here, so new ones sent at once can't all get in
     await db
       .prepare(
-        `insert into components (user_id, id, rev, name, body, updated) values (?, ?, ?, ?, ?, ?)
+        `insert into components (user_id, id, rev, name, body, updated) select ?, ?, ?, ?, ?, ?
+         where (select count(*) from components where user_id = ? and id <> ?) < ? or exists (select 1 from components where user_id = ? and id = ?)
          on conflict (user_id, id) do update set rev = excluded.rev, name = excluded.name, body = excluded.body, updated = excluded.updated
          where excluded.rev >= components.rev`,
       )
-      .bind(userId, id, rev, name, body, now())
+      .bind(userId, id, rev, name, body, now(), userId, id, sqlLimit(limits.components), userId, id)
       .run();
     const stored = await db.prepare(`select body from components where user_id = ? and id = ?`).bind(userId, id).first<Row>();
-    return json({ component: JSON.parse(stored?.body ?? body) });
+    return stored ? json({ component: JSON.parse(stored.body) }) : overLimit("components");
   }
 
   if (method === "DELETE") {

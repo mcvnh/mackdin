@@ -28,7 +28,7 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
    ```bash
    npx wrangler d1 migrations apply DB --remote
    ```
-   Run this again whenever a new file appears in `migrations/` (for example `0004_share_previews.sql`, which adds link previews to share links, or `0007_circuit_sharing.sql`, which lets circuits be shared at their own `/c/<id>` address). If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
+   Run this again whenever a new file appears in `migrations/` (for example `0004_share_previews.sql`, which adds link previews to share links, or `0007_circuit_sharing.sql`, which lets circuits be shared at their own `/c/<id>` address), and **before** deploying the code that comes with it: saving fails while a table is missing. If you deploy from Git, you can make the deploy command `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy`.
 
 4. **Create the R2 bucket for link-preview pictures,** before the next deploy: `wrangler.jsonc` names it, and the deploy fails if it doesn't exist. Turn on R2 in the Cloudflare dashboard first (*R2 Object Storage*); Cloudflare may ask for a payment method even for the free tier. Then:
    ```bash
@@ -131,5 +131,5 @@ Plain `pnpm dev` still runs the app without accounts.
 
 What an account can keep is under [Limits and cost](#limits-and-cost). The Worker also limits requests:
 
-- 120 API requests a minute per signed-in user, and the same per address for opening shared circuits (the `API_LIMITER` binding in `wrangler.jsonc`).
+- 120 API requests a minute per signed-in user, and the same per address for opening shared circuits, for the dashboard's API, and for signing in (the `API_LIMITER` binding in `wrangler.jsonc`).
 - 128 KB for a whole request (`MAX_BODY` in `worker/circuits.ts`). Larger ones are refused before they are read as a circuit.

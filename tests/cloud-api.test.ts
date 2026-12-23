@@ -82,6 +82,47 @@ describe("circuit addresses (/c/<id>)", () => {
     expect(await alice("PUT", `/${newCircuitId()}`, { circuit: small, create: true })).toMatchObject({ status: 403, data: { limit: "circuits" } });
   });
 
+  it("an address that was shared stays its owner's after the circuit, or the account, is deleted", async () => {
+    const db = testDb();
+    const [alice, bob] = [client(db, "alice"), client(db, "bob")];
+    const circuit = { title: "Board", parts: [], wires: [] };
+    const share = (id: string, shared: boolean) => {
+      const url = new URL(`https://oc.test/api/circuits/${id}/share`);
+      return handleCircuitShare(new Request(url, { method: "POST", body: JSON.stringify({ shared }) }), url, db, "bob");
+    };
+    const [once, never] = [newCircuitId(), newCircuitId()];
+    for (const id of [once, never]) expect((await bob("PUT", `/${id}`, { circuit })).status).toBe(201);
+    await share(once, true);
+    await share(once, false); // links made while it was shared are still out there
+    for (const id of [once, never]) await bob("DELETE", `/${id}`);
+
+    expect(await alice("PUT", `/${once}`, { circuit })).toMatchObject({ status: 409, data: { taken: true } });
+    expect((await alice("PUT", `/${never}`, { circuit })).status).toBe(201);
+    // its owner can put a board back there
+    expect((await bob("PUT", `/${once}`, { circuit })).status).toBe(201);
+
+    // the account goes: nothing left says whose it was, and the address stays closed
+    await deleteUserData("bob", db);
+    db.raw.prepare(`delete from "user" where id = 'bob'`).run();
+    expect({ ...db.raw.prepare("select * from shared_addresses").get() }).toEqual({ id: once, user_id: null });
+    expect((await alice("PUT", `/${once}`, { circuit })).status).toBe(409);
+  });
+
+  it("the migration remembers circuits that were shared before it", () => {
+    const raw = new DatabaseSync(":memory:");
+    const files = readdirSync("migrations").sort();
+    const at = files.indexOf("0008_shared_addresses.sql");
+    for (const f of files.slice(0, at)) raw.exec(readFileSync(`migrations/${f}`, "utf8"));
+    raw.exec(`insert into "user" values ('u', 'u', 'u@test', 0, null, '', '')`);
+    const add = (id: string, shared: number, description: string) =>
+      raw.prepare("insert into circuits (id, user_id, title, body, parts, wires, created, updated, shared, description) values (?, 'u', '', '{}', 0, 0, 0, 0, ?, ?)").run(id, shared, description);
+    add("shared-now", 1, "");
+    add("shared-once", 0, "Blinks");
+    add("private", 0, "");
+    raw.exec(readFileSync(`migrations/${files[at]}`, "utf8"));
+    expect(raw.prepare("select id from shared_addresses order by id").all().map((r) => r.id)).toEqual(["shared-now", "shared-once"]);
+  });
+
   it("only its owner shares it; anyone can open it while shared, and not after", async () => {
     const db = testDb();
     const alice = client(db, "alice");
@@ -318,6 +359,36 @@ describe("account limits (worker)", () => {
     expect((await alice("POST", "", { circuit: board(1) })).status).toBe(201);
     // another user has their own allowance
     expect((await client(db, "bob")("POST", "", { circuit: board(1) })).status).toBe(201);
+  });
+
+  it("holds when many requests arrive at once", async () => {
+    const db = testDb();
+    const alice = client(db, "alice");
+    const boards = await Promise.all(Array.from({ length: 12 }, () => alice("PUT", `/${newCircuitId()}`, { circuit: board(1) })));
+    expect(boards.filter((r) => r.status === 201)).toHaveLength(LIMITS.circuits);
+    for (const r of boards.filter((x) => x.status !== 201)) expect(r).toMatchObject({ status: 403, data: { limit: "circuits" } });
+
+    const send = (handle: typeof handleShares | typeof handleComponents, method: string, path: string, body: unknown) => {
+      const url = new URL(`https://oc.test/api${path}`);
+      return handle(new Request(url, { method, body: JSON.stringify(body) }), url, db, "alice");
+    };
+    const links = await Promise.all(Array.from({ length: 25 }, () => send(handleShares, "POST", "/shares", { circuit: board(1) })));
+    expect(links.filter((r) => r.status === 201)).toHaveLength(LIMITS.shares);
+    const put = (i: number, rev = 1) => send(handleComponents, "PUT", `/components/c${i}`, { component: { id: `c${i}`, rev, name: "x" } });
+    const comps = await Promise.all(Array.from({ length: 30 }, (_, i) => put(i)));
+    expect(comps.filter((r) => r.status === 200)).toHaveLength(LIMITS.components);
+    // at the limit, a new version of one already there still saves
+    const { id } = db.raw.prepare("select id from components limit 1").get() as { id: string };
+    expect((await put(Number(id.slice(1)), 2)).status).toBe(200);
+
+    const url = new URL("https://oc.test/api/requests");
+    const asks = await Promise.all(Array.from({ length: 8 }, () => handleRequests(new Request(url, { method: "POST", body: JSON.stringify({ title: "A new part" }) }), url, db, "alice", null)));
+    expect(asks.filter((r) => r.status === 201)).toHaveLength(LIMITS.openRequests);
+  });
+
+  it("measures size in bytes, not characters", async () => {
+    const wide = { ...board(1), notes: "€".repeat(LIMITS.bytes / 2) };
+    expect(await client(testDb(), "alice")("POST", "", { circuit: wide })).toMatchObject({ status: 403, data: { limit: "bytes" } });
   });
 
   it("an unlimited account keeps any number of boards, components and links, of any size the database holds", async () => {

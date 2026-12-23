@@ -57,6 +57,8 @@ export async function handleCircuitShare(req: Request, url: URL, db: DB, userId:
         listed: d.listed === undefined ? r.listed : d.listed === true ? 1 : 0,
         image: r.image,
       };
+      // remembered first: from the moment anyone can have the link, the address is this account's for good
+      if (next.shared) await db.prepare(`insert into shared_addresses (id, user_id) values (?, ?) on conflict (id) do nothing`).bind(id, userId).run();
       await db.prepare(`update circuits set shared = ?, description = ?, listed = ? where id = ? and user_id = ?`).bind(next.shared, next.description, next.listed, id, userId).run();
       return json(shareState(next));
     }

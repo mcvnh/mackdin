@@ -164,7 +164,7 @@ On a site with accounts, sign in and choose **Share** to give the open circuit a
 
 **Snapshot links.** A circuit that can't be in your account gets a snapshot link instead, such as `https://your-site/s/Ab3dEf9h`. This happens when the circuit is saved in this browser or in Google Drive, has more than 20 parts, or your account is full. A snapshot shows the circuit as it was when you made the link, so make a new link after changes. You can have 10, each up to 32 KB. **Your snapshot links** in the Share dialog lists them, and you can delete any of them.
 
-Links made earlier with the long `#c=…` format still open.
+Links with the long `#c=…` format open read-only too. Your own board stays as it was until you choose **Duplicate**.
 
 ### Exporting for a PCB
 
@@ -188,7 +188,7 @@ The component then sits under **My components** at the top of the parts list. Pl
 - **Editing:** the ✎ button in the parts list, or **Edit inside** on a placed copy, opens its circuit. Change it and choose **Update component…** to save a new version.
 - **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit. When you update, wires follow pins that moved. Where a wire can't follow without touching another, a pair of net labels makes the connection instead.
 - **Sharing:** saved circuits, files and share links carry copies of the components they use, so they open anywhere. Someone who opens one can choose **Add to My components**.
-- **Your account:** when you're signed in, up to 20 of My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in. Beyond 20, the rest stay in this browser, or in Google Drive if you connect it.
+- **Your account:** when you're signed in, up to 20 of My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in. Beyond 20, the rest stay in this browser, or in Google Drive if you connect it. Components from one account are never sent to another account that signs in on the same browser.
 - Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code.
 
 #### Symbol editor
@@ -328,7 +328,7 @@ pnpm build
 npx wrangler deploy
 ```
 
-`public/_headers` caches the hashed files in `/assets/` for a year, so returning visitors don't download the engine again. It always revalidates the page, so a new deploy shows up straight away.
+`public/_headers` caches the hashed files in `/assets/` for a year, so returning visitors don't download the engine again. It always revalidates the page, so a new deploy shows up straight away. It also sends protective headers, such as a content security policy; the Worker sends the same ones (`worker/securityHeaders.ts`).
 
 ## Limitations
 
