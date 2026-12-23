@@ -26,8 +26,8 @@ function handVfFrom(color: string, supply: number, r: number): number {
   return handVf(color, lo);
 }
 
-async function nodeVoltage(b: NetBuilder, net: string): Promise<number> {
-  b.b.analysis({ kind: "op" });
+async function nodeVoltage(b: NetBuilder, net: string, temp?: string): Promise<number> {
+  b.b.analysis({ kind: "op", temp });
   const nl = generateNetlist(b.c);
   expect(nl.errors).toEqual([]);
   const r = await runNetlist(nl.text);
@@ -72,6 +72,25 @@ describe("LED forward voltage", () => {
 
     const from5V = fed((b) => b.part("led", ["a", "0"], { color }));
     expect(await nodeVoltage(from5V, "a")).toBeCloseTo(handVfFrom(color, 5, 220), 3);
+  });
+
+  it.each([
+    ["red", -2],
+    ["yellow", -2],
+    ["green", -2],
+    ["blue", -3],
+    ["white", -3],
+  ])("%s falls with temperature by about %d mV/°C", async (color, slope) => {
+    // a constant 10 mA, so that only the LED's own voltage moves
+    const vf = (temp: string) => {
+      const b = new NetBuilder();
+      b.part("idc", ["a", "0"], { I: "10m" });
+      b.part("led", ["a", "0"], { color });
+      return nodeVoltage(b, "a", temp);
+    };
+    const [cold, room, hot] = [await vf("-40"), await vf("27"), await vf("85")];
+    expect(room).toBeCloseTo(handVf(color, 0.01), 3);
+    for (const mV of [((room - cold) / 67) * 1000, ((hot - room) / 58) * 1000]) expect(Math.abs(mV - slope)).toBeLessThan(0.4);
   });
 
   it("keeps the red LED's published numbers: 1.83 V at 14.4 mA from 5 V through 220 Ω", async () => {
