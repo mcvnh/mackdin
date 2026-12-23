@@ -9,7 +9,7 @@ import { publishSql } from "../scripts/blog-sql";
 import { EXAMPLES } from "../src/io/examples";
 import { fromShareHash, shareUrl } from "../src/io/persist";
 import type { Circuit } from "../src/model/types";
-import { handleBlog } from "../worker/blog";
+import { forBrowser, handleBlog } from "../worker/blog";
 import { assetsPath, LEVELS, PER_PAGE, type Level } from "../worker/blogPages";
 import type { DB, Stmt } from "../worker/circuits";
 import type { Bucket } from "../worker/shares";
@@ -180,6 +180,22 @@ describe("the published blog", () => {
     }
     for (const path of ["/blog/nothing", "/blog/page/0", "/blog/page/x", "/blog/A'--", `/blog/a-post/${p.version}/none.png`, `/blog/a-post/${p.version}/../../shares/x.png`, "/blog/a-post/post.md"])
       expect((await s.get(path)).status, path).toBe(404);
+  });
+});
+
+describe("how long pages are kept", () => {
+  const PNG = "public, max-age=31536000, immutable";
+  it("browsers ask for a page on every visit, whatever Cloudflare made of its max-age, but keep pictures", () => {
+    const sent = (type: string, cache: string, status = 200) => forBrowser(new Response("x", { status, headers: { "content-type": type, "cache-control": cache } })).headers.get("cache-control");
+    expect(sent("text/html; charset=utf-8", "public, max-age=14400")).toBe("no-cache");
+    expect(sent("application/xml", "public, max-age=14400")).toBe("no-cache");
+    expect(sent("image/png", PNG)).toBe(PNG);
+    expect(sent("text/html; charset=utf-8", "no-store", 404)).toBe("no-store");
+  });
+
+  it("Cloudflare still keeps pages for 5 minutes", async () => {
+    const s = site();
+    expect((await s.get("/blog/")).headers.get("cache-control")).toBe("public, max-age=300");
   });
 });
 
