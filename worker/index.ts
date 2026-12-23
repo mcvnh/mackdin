@@ -16,7 +16,8 @@
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { handleAdmin } from "./admin";
-import { forBrowser, handleBlog } from "./blog";
+import { handleBlog } from "./blog";
+import { forBrowser } from "./browserCache";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
@@ -62,18 +63,18 @@ const app = {
         if (url.pathname !== "/api/auth/get-session" && (await limitedByAddress("auth"))) return tooMany();
         return auth.handler(req);
       }
-      /** a public answer kept for 5 minutes at each Cloudflare location */
+      /** a public answer, kept at each Cloudflare location for as long as its max-age says, but not in browsers */
       const cached = async (key: string, make: () => Promise<Response>) => {
         const k = new Request(`${url.origin}${key}`);
         const hit = await edge?.match(k);
-        if (hit) return hit;
+        if (hit) return forBrowser(hit);
         if (await limitedByAddress("ip")) return tooMany();
         const res = await make();
         if (res.ok && edge) ctx.waitUntil(edge.put(k, res.clone()));
-        return res;
+        return forBrowser(res);
       };
 
-      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return forBrowser(await cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images)));
+      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images));
 
       // a share link's page: the app's index.html with this link's preview tags. The page itself is
       // never cached (it names the current build's files); the link's details are.
