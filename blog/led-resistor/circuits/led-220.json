@@ -1,0 +1,197 @@
+{
+ "format": "mackdin/1",
+ "link": "#c=N4IgLiBcIEoKYBMAEAZAogESQewHZIFYkA1JAdwEswALJAJjoAYlBK4BABoQAHKAbV5AA3BAGMOIYgEYOkxo3ZN5S9qGJQQBcQEMx0EAF8AuuwFaAtmbhg4AJ3EBBALLSFs9pIAsy+aBtwtCBS4AObqWgCuYNgGxgJ+AM4U8VF2nDAuAMxM7l7syqAw6gyM4lw2WtYIRQSMZjEmIAA2iOIYLh65iu55KiAi2I3YdtB+VZwU5ZVFteIUZloAHuoZM0YNwTbY4bhjIADiAHJtMnIKAOzeKmsCG1s74ocYdBwd8nQXPT7XQmXYAEZwcTxcJcLiNACeMlynkuwG+gl+APEzTGXnkMM+V0MxhAZD4vFk6I+hJy6IAHOivLE6NDOgBOSmMWIZGqk9ivNkcyQXWIcugrdmdHkmEn89Gnd5MnFaKCgADWQSq0GwPE4YHKuFlIGScB40Fk4SBUT1IFkdU4yS0Ngg0BK+k4Oi18TIcF16gQcDEnC42CCYHi6hq4gAZpbreoXCBQ8aI444KF7SBRE6tjYRIC9BawFabSASlmVYGjW7bQA6RiaRNwBbqmV6fT6IA",
+ "circuit": {
+  "title": "Red LED on 5 V with 220 Ω",
+  "parts": [
+   {
+    "id": "p0",
+    "type": "vdc",
+    "name": "V1",
+    "x": 100,
+    "y": 200,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "V": "5",
+     "ac": ""
+    }
+   },
+   {
+    "id": "p1",
+    "type": "ammeter",
+    "name": "AM1",
+    "x": 210,
+    "y": 140,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "reading": "auto"
+    }
+   },
+   {
+    "id": "p2",
+    "type": "resistor",
+    "name": "R1",
+    "x": 320,
+    "y": 140,
+    "rot": 0,
+    "mirror": false,
+    "params": {
+     "R": "220",
+     "prated": "250m"
+    }
+   },
+   {
+    "id": "p3",
+    "type": "led",
+    "name": "D1",
+    "x": 440,
+    "y": 200,
+    "rot": 1,
+    "mirror": false,
+    "params": {
+     "color": "red",
+     "irated": "20m",
+     "imax": "30m"
+    }
+   },
+   {
+    "id": "p4",
+    "type": "ground",
+    "name": "GND1",
+    "x": 100,
+    "y": 270,
+    "rot": 0,
+    "mirror": false,
+    "params": {}
+   },
+   {
+    "id": "p5",
+    "type": "ground",
+    "name": "GND2",
+    "x": 440,
+    "y": 270,
+    "rot": 0,
+    "mirror": false,
+    "params": {}
+   },
+   {
+    "id": "p6",
+    "type": "vprobe",
+    "name": "supply",
+    "x": 140,
+    "y": 140,
+    "rot": 0,
+    "mirror": false,
+    "params": {}
+   },
+   {
+    "id": "p7",
+    "type": "vprobe",
+    "name": "led",
+    "x": 400,
+    "y": 140,
+    "rot": 0,
+    "mirror": false,
+    "params": {}
+   }
+  ],
+  "wires": [
+   {
+    "id": "w0",
+    "points": [
+     {
+      "x": 100,
+      "y": 170
+     },
+     {
+      "x": 100,
+      "y": 140
+     },
+     {
+      "x": 180,
+      "y": 140
+     }
+    ]
+   },
+   {
+    "id": "w1",
+    "points": [
+     {
+      "x": 240,
+      "y": 140
+     },
+     {
+      "x": 290,
+      "y": 140
+     }
+    ]
+   },
+   {
+    "id": "w2",
+    "points": [
+     {
+      "x": 350,
+      "y": 140
+     },
+     {
+      "x": 440,
+      "y": 140
+     },
+     {
+      "x": 440,
+      "y": 170
+     }
+    ]
+   },
+   {
+    "id": "w3",
+    "points": [
+     {
+      "x": 440,
+      "y": 230
+     },
+     {
+      "x": 440,
+      "y": 270
+     }
+    ]
+   },
+   {
+    "id": "w4",
+    "points": [
+     {
+      "x": 100,
+      "y": 230
+     },
+     {
+      "x": 100,
+      "y": 270
+     }
+    ]
+   }
+  ],
+  "analysis": {
+   "kind": "op",
+   "tran": {
+    "step": "10u",
+    "stop": "10m",
+    "start": "0"
+   },
+   "ac": {
+    "sweep": "dec",
+    "points": "50",
+    "fstart": "1",
+    "fstop": "1Meg"
+   },
+   "dc": {
+    "source": "",
+    "start": "0",
+    "stop": "5",
+    "step": "0.05"
+   },
+   "extra": ""
+  }
+ }
+}
