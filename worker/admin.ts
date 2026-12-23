@@ -18,6 +18,9 @@
  *   GET    /api/admin/requests             feature requests, with who made them; ?sort=new|top&status=
  *   PATCH  /api/admin/requests/:id         { status }
  *   DELETE /api/admin/requests/:id
+ *   GET    /api/admin/posts                blog posts; ?sort=new|old|title&level=&hidden=0|1
+ *   PATCH  /api/admin/posts/:slug          { hidden } takes a post down, or puts it back
+ *   DELETE /api/admin/posts/:slug          the post, what it was made from, and its pictures
  *
  * Every list takes ?q= (search), ?user= (one account's) and ?offset=, and answers { items, total }.
  * What a board or component contains is never returned, nor are IP addresses, tokens or browsers: the
@@ -27,6 +30,7 @@ import { deleteUserData } from "./accountCleanup";
 import { circuitImageKey } from "./circuitShares";
 import { fail, json, readJson, type DB } from "./circuits";
 import { STATUSES } from "./requests";
+import { assetsPath } from "./blogPages.ts";
 import { imageKey, type Bucket } from "./shares";
 import { isUnlimited } from "./unlimited";
 
@@ -42,8 +46,8 @@ export interface AdminOptions {
   images?: Bucket;
   /** which optional parts of the site are set up, for the overview */
   site?: Record<string, unknown>;
-  /** drops the cached public copies of a board or link that changed */
-  purge?: (kind: "circuits" | "shares", id: string) => void;
+  /** drops the cached public copies of a board, link or blog post that changed */
+  purge?: (kind: "circuits" | "shares" | "posts", id: string) => void;
   now?: () => number;
 }
 
@@ -237,6 +241,47 @@ export async function handleAdmin(req: Request, url: URL, db: DB, me: AdminUser 
     }
     return fail(405, "Method not allowed.");
   }
+
+  // only what readers may see changes here: the text is written, reviewed and published with `pnpm blog`
+  if (area === "posts") {
+    if (!id) {
+      if (method !== "GET") return fail(405, "Method not allowed.");
+      const f = filters(url, ["p.title", "p.description", "p.slug"], "null");
+      for (const k of ["level", "hidden"]) {
+        const v = url.searchParams.get(k);
+        if (!v) continue;
+        f.where.push(`p.${k} = ?`);
+        f.args.push(k === "hidden" ? Number(v) : v);
+      }
+      const order = pick({ new: "p.date desc", old: "p.date", title: "lower(p.title)" }, sort);
+      const from = `from blog_posts p ${f.sql()}`;
+      const { results } = await db
+        .prepare(`select p.slug as id, p.title, p.description, p.level, p.date, p.minutes, p.hidden ${from} order by ${order}, p.slug limit ${PAGE} offset ?`)
+        .bind(...f.args, offset)
+        .all<{ hidden: number }>();
+      return json({ items: results.map((r) => ({ ...r, hidden: !!r.hidden })), total: await count(`select count(*) as n ${from}`, f.args) });
+    }
+    if (extra !== undefined) return notFound();
+    if (method === "PATCH") {
+      const d = await readJson(req);
+      if (d instanceof Response) return d;
+      if (typeof d.hidden !== "boolean") return fail(400, "Nothing to change.");
+      const res = await db.prepare(`update blog_posts set hidden = ? where slug = ?`).bind(d.hidden ? 1 : 0, id).run();
+      if (!res.meta.changes) return gone();
+      opts.purge?.("posts", id);
+      return done();
+    }
+    if (method === "DELETE") {
+      const { results } = await db.prepare(`select name, version from blog_files where slug = ? and content is null`).bind(id).all<{ name: string; version: string }>();
+      const res = await db.prepare(`delete from blog_posts where slug = ?`).bind(id).run();
+      if (!res.meta.changes) return gone();
+      await db.prepare(`delete from blog_files where slug = ?`).bind(id).run();
+      if (results.length) await opts.images?.delete(results.map((f) => `${assetsPath({ slug: id, version: f.version })}/${f.name}`));
+      opts.purge?.("posts", id);
+      return done();
+    }
+    return fail(405, "Method not allowed.");
+  }
   return notFound();
 }
 
@@ -262,6 +307,8 @@ async function overview(db: DB, opts: AdminOptions): Promise<Response> {
          (select count(*) from components) as components,
          (select count(*) from requests) as requests,
          (select count(*) from requests where status = 'open') as openRequests,
+         (select count(*) from blog_posts) as posts,
+         (select count(*) from blog_posts where hidden = 1) as hiddenPosts,
          (select coalesce(sum(length(body)), 0) from circuits) + (select coalesce(sum(length(body)), 0) from shares) + (select coalesce(sum(length(body)), 0) from components) as bytes`,
     )
     .bind(new Date(now - 7 * DAY).toISOString())

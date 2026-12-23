@@ -41,6 +41,10 @@ const purgeCircuit = (edge: Cache, origin: string, id: string) =>
 const purgeShare = (edge: Cache, origin: string, id: string) =>
   Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${origin}/api/shares/${encodeURIComponent(id)}${s}`))));
 
+/** The list's later pages and the neighbours' links to it follow within BLOG_MAX_AGE. */
+const purgePost = (edge: Cache, origin: string, slug: string) =>
+  Promise.all(["/blog/", "/blog/sitemap.xml", `/blog/${encodeURIComponent(slug)}`].map((p) => edge.delete(new Request(origin + p))));
+
 const app = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -138,7 +142,7 @@ const app = {
           images,
           site: { providers: providers(env), captcha: !!(env.RECAPTCHA_SITE_KEY && env.RECAPTCHA_SECRET), pictures: !!images, rateLimit: !!env.API_LIMITER, devLogin: env.DEV_LOGIN === "1" },
           purge: (kind, id) => {
-            if (edge) ctx.waitUntil((kind === "circuits" ? purgeCircuit : purgeShare)(edge, url.origin, id));
+            if (edge) ctx.waitUntil({ circuits: purgeCircuit, shares: purgeShare, posts: purgePost }[kind](edge, url.origin, id));
           },
         });
       }

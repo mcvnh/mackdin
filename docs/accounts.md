@@ -88,11 +88,13 @@ Never set `DEV_LOGIN` in production: it turns on email and password sign-in with
 
 ## Dashboard
 
-`https://YOUR-SITE/admin` lists every account, board, snapshot link, component and feature request, and lets you sign accounts out, delete things, stop sharing, and answer requests. Only accounts without limits can use it: those whose verified email is in this secret (separate several with commas).
+`https://YOUR-SITE/admin` lists every account, board, snapshot link, component, feature request and blog post, and lets you sign accounts out, delete things, stop sharing, answer requests, and hide posts. Only accounts without limits can use it: those whose verified email is in this secret (separate several with commas).
 ```bash
 npx wrangler secret put UNLIMITED_EMAILS
 ```
 Everyone in the list gets both: no account limits, and the dashboard. Nothing in the app links to it. For anyone else, `/admin` opens the editor and `/api/admin/*` answers 404, as if it didn't exist. Sign in to the app first, then open the address.
+
+A hidden blog post can be shown again; a deleted one is gone, with its files and pictures. Either can take 5 minutes to reach every reader, and Cloudflare may keep a deleted post's pictures at their own addresses for longer. Posts are written and published with [`pnpm blog`](development/contributing.md#write-a-blog-post), not here.
 
 It shows titles and sizes, never what a private board or component contains. It can't delete an account without limits; take its email out of the secret first.
 

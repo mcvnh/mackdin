@@ -9,6 +9,8 @@ export interface Totals {
   components: number;
   requests: number;
   openRequests: number;
+  posts: number;
+  hiddenPosts: number;
   bytes: number;
 }
 export interface Overview {
@@ -61,6 +63,16 @@ export interface RequestRow extends Owned {
   created: number;
   up: number;
   down: number;
+}
+export interface PostRow {
+  /** its address: /blog/<id> */
+  id: string;
+  title: string;
+  description: string;
+  level: "beginner" | "intermediate" | "advanced";
+  date: string;
+  minutes: number;
+  hidden: boolean;
 }
 export interface Page<T> {
   items: T[];
