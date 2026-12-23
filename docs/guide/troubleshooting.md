@@ -32,8 +32,8 @@ Start with the **Log** tab at the bottom of the editor. It lists errors and warn
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| Everything after a transformer reads 0 | Live values are DC, which a transformer doesn't pass | Run **Transient** |
-| A sine source shows a steady voltage | Live values use its RMS value | Run **Transient** |
+| Everything after a transformer reads 0 | Steady live values are DC, which a transformer doesn't pass | Choose **Running** under **Live values**, or run **Transient** |
+| A sine source shows a steady voltage | Steady live values use its RMS value | Choose **Running** under **Live values**, or run **Transient** |
 | The plot doesn't match the drawing | The status is **Out of date**, or a custom netlist is active | Run again. In the **Netlist** tab, choose **From schematic** |
 | A value is a billion times off | `m` means milli and `M` mega | Write `Meg` for a million |
 | The curve is jagged | Too few points | Use a smaller **Max step** |
@@ -92,7 +92,6 @@ A run that stops early is tried once more with looser settings. If that helped, 
 
 ## Known limitations
 
-- Live mode shows steady values only.
 - A run is limited to 30 seconds.
 - Models are simplified. Regulators, for example, don't show oscillation from a missing output capacitor.
 - A custom netlist isn't saved with the circuit.

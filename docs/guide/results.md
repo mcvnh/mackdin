@@ -79,7 +79,7 @@ After a transient run, choose **▶ Play on schematic**. Voltages, current, lamp
 
 Place a voltmeter, ammeter or wattmeter from *Probes & wiring* to show a reading on the board.
 
-- In live mode, a meter shows the steady value.
+- In live mode, a meter shows the steady value. While the circuit is [running](simulation.md#watch-it-run), it reads the last stretch of time.
 - After a transient run with an AC source, it reads like a true-RMS meter. Point at it for the peak, frequency and distortion, and for a wattmeter the power factor.
 
 Connect an ammeter in line with the circuit, and a voltmeter across two points.

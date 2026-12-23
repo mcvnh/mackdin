@@ -26,7 +26,7 @@ Not its program. You can stand in for one output pin with a **Pulse** source: th
 [Import its SPICE model](components.md#import-a-spice-model), or use a similar built-in part and change its values.
 
 **Why don't I see a wave on the schematic?**
-Live mode shows steady values. Run a **Transient** analysis and choose **▶ Play on schematic**.
+Live mode starts with steady values. Under **Live values**, choose [**Running**](simulation.md#watch-it-run). To go through a stretch of time again and again, run a **Transient** analysis and choose **▶ Play on schematic**.
 
 **Can two people edit the same circuit at once?**
 No. Share a link, and the other person can duplicate the circuit.

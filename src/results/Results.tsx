@@ -8,6 +8,9 @@ import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data"
 import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
 import { NotesView } from "./NotesView";
+import { LiveScope } from "./LiveScope";
+import { runningOn } from "../sim/liveMode";
+import { useRunning } from "../sim/running";
 import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
@@ -45,25 +48,28 @@ export function BottomPanel() {
   // while the circuit is still being drawn (no ground yet), loose pins are expected: no warning dot
   const warned = useStore((s) => !s.simHint && (!!s.resultNetlist?.warnings.length || !!s.result?.warnings.length));
   const hasNotes = useStore((s) => !!s.circuit.notes?.trim());
+  const phase = useRunning((s) => s.phase);
+  const shown = useRunning((s) => s.scope);
+  const scope = useStore(runningOn) && shown;
   return (
     <section className={`bottom${open ? "" : " collapsed"}`} aria-label="Results">
       {open && <ResizeHandle />}
       <div className="tabs" role="tablist">
         {(["plot", "netlist", "log", "notes"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => set({ bottomTab: t, bottomOpen: true })}>
-            {t === "plot" ? "Results" : t === "netlist" ? "Netlist" : t === "log" ? "Log" : "Notes"}
+            {t === "plot" ? (scope ? "Scope" : "Results") : t === "netlist" ? "Netlist" : t === "log" ? "Log" : "Notes"}
             {t === "notes" && hasNotes && tab !== "notes" && <span className="dot-note" aria-label="has notes" />}
             {t === "log" && simError && <span className="dot-err" aria-label="has errors" />}
             {t === "log" && !simError && warned && <span className="dot-warn" aria-label="has warnings" />}
           </button>
         ))}
         <div className="tabs-right">
-          {result && (
+          {result && !scope && (
             <span className="muted small">
               {result.plotName} · {result.points} pts · {result.ms.toFixed(0)} ms
             </span>
           )}
-          <StatusPill status={status} />
+          {scope ? <RunPill phase={phase} /> : <StatusPill status={status} />}
           <button className="icon-btn" title={open ? "Collapse panel" : "Expand panel"} onClick={() => set({ bottomOpen: !open })}>
             {open ? "▾" : "▴"}
           </button>
@@ -129,6 +135,12 @@ function StaleStrip() {
       </button>
     </div>
   );
+}
+
+/** The state of a running simulation. */
+function RunPill({ phase }: { phase: string }) {
+  const label = { loading: "Starting…", running: "Running", paused: "Paused", waiting: "Waiting", error: "Error" }[phase] ?? phase;
+  return <span className={`pill pill-${phase === "running" ? "done" : phase === "error" ? "error" : "idle"}`}>{label}</span>;
 }
 
 function StatusPill({ status }: { status: string }) {
@@ -217,7 +229,11 @@ function useTrips(): string[] {
 
 /** Schematic warnings (loose pins…) shown with the results, not only in the Log. */
 function WarningStrip() {
-  const schematic = useStore((s) => s.resultNetlist?.warnings);
+  const shown = useRunning((s) => s.scope);
+  const running = useStore(runningOn) && shown;
+  const mainWarnings = useStore((s) => s.resultNetlist?.warnings);
+  const runWarnings = useRunning((s) => s.nl?.warnings);
+  const schematic = running ? runWarnings : mainWarnings;
   const live = useStore((s) => s.live);
   const liveOp = useStore((s) => s.liveOp);
   const circuit = useStore((s) => s.circuit);
@@ -227,15 +243,16 @@ function WarningStrip() {
   // misses a supply's load or a switch's on-state
   const tranOver = useTranOverloads();
   const over = useMemo(() => {
-    const op = live ? overloads(circuit, liveOp) : new Map();
+    const op = live && !running ? overloads(circuit, liveOp) : new Map();
     for (const id of tranOver.keys()) op.delete(id);
     return [...tranOver.values(), ...op.values()].map((o) => o.message);
-  }, [live, circuit, liveOp, tranOver]);
+  }, [live, running, circuit, liveOp, tranOver]);
   const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
   const conv = useStore((s) => s.result?.convergence ?? null);
   const retried = useStore((s) => s.result?.retried ?? null);
   const trips = useTrips();
-  const warnings = [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...trips, ...over, ...(retried ? [retried] : []), ...(schematic ?? [])];
+  const ofRun = running ? [] : [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...trips];
+  const warnings = [...ofRun, ...over, ...(!running && retried ? [retried] : []), ...(schematic ?? [])];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">
@@ -256,6 +273,15 @@ function ResultsView() {
   const simError = useStore((s) => s.simError);
   const simHint = useStore((s) => s.simHint);
   const status = useStore((s) => s.status);
+  const running = useStore(runningOn);
+  const scope = useRunning((s) => s.scope);
+  if (running && scope)
+    return (
+      <>
+        {simError ? <ErrorBox msg={simError} compact /> : simHint ? <HintBox msg={simHint} /> : <WarningStrip />}
+        <LiveScope />
+      </>
+    );
   if (!result) {
     return (
       <div className="results-empty">

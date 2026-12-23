@@ -3,7 +3,7 @@ import { produce } from "immer";
 import { useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
-import { flowBranches, wireFlows, type FlowSegment } from "../model/flow";
+import { flowBranches, flowSolver, type FlowSegment } from "../model/flow";
 import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
@@ -15,6 +15,9 @@ import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
+import { showsRunning } from "../sim/liveMode";
+import { useRunning } from "../sim/running";
+import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
 import { LED_COLORS } from "../parts/models";
 import { eng, liveEng, parseSpice } from "../model/units";
@@ -47,16 +50,24 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const liveOn = useStore((s) => s.live);
   // transient playback draws the run's values at the chosen time in place of the live ones
   const play = usePlayback();
-  const liveOp = play?.op ?? liveValues;
+  // a running simulation gives two sets of values: this frame's, for what moves and glows, and `play`'s
+  // calmer ones, for text
+  const running = useStore(showsRunning);
+  const frame = useRunning((s) => s.op);
+  const vheld = useRunning((s) => s.vmax);
+  const liveOp = (running ? frame : null) ?? play?.op ?? liveValues;
+  const textOp = play?.op ?? liveOp;
   const live = liveOn || !!play;
   // a fuse or breaker that opens during the run is drawn open from that moment on
   const run = useStore((s) => (s.playT === null ? null : s.result));
   const runNames = useStore((s) => s.resultNetlist?.spiceNames);
   const trips = useMemo(() => (run ? tripsIn(run, runNames, circuit.parts) : []), [run, runNames, circuit.parts]);
-  const opened = new Map(play ? trips.filter((t) => t.t <= play.t).map((t) => [t.id, t.state]) : []);
+  const opened = new Map(play && !running ? trips.filter((t) => t.t <= play.t).map((t) => [t.id, t.state]) : []);
   const flow = useStore((s) => s.flow);
   const traces = useStore((s) => s.traces);
-  const resultNetlist = useStore((s) => s.resultNetlist);
+  const mainNetlist = useStore((s) => s.resultNetlist);
+  const runNetlist = useRunning((s) => s.nl);
+  const resultNetlist = running ? runNetlist : mainNetlist;
 
   const svgRef = useRef<SVGSVGElement>(null);
   const gesture = useRef<Gesture>({ kind: "none" });
@@ -81,9 +92,14 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const readings = useMeterReadings(circuit, nets.pinNets);
   // flow geometry follows the circuit the simulation ran on, so it is recomputed per result, not per edit
   const flowOn = live && flow !== "off" && !!liveOp?.pinI && !!liveOp.circuit;
-  const flowSegs = useMemo<FlowSegment[]>(
-    () => (flowOn ? wireFlows(liveOp!.circuit!, extractNets(liveOp!.circuit!), liveOp!.pinI!) : []),
-    [flowOn, liveOp],
+  const flowCircuit = flowOn ? liveOp.circuit : undefined;
+  const flows = useMemo(() => (flowCircuit ? flowSolver(flowCircuit, extractNets(flowCircuit)) : null), [flowCircuit]);
+  const flowSegs = useMemo<FlowSegment[]>(() => (flows && liveOp?.pinI ? flows(liveOp.pinI) : []), [flows, liveOp]);
+  const textSegs = useMemo<FlowSegment[]>(
+    () => (textOp === liveOp ? flowSegs : flows && textOp?.pinI && textOp.circuit === flowCircuit ? flows(textOp.pinI) : []),
+    // the frames in between don't concern the text
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [flows, textOp, running ? null : flowSegs],
   );
   const rotors = useMemo<Rotor[]>(() => {
     if (!live || !liveOp) return [];
@@ -97,8 +113,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   }, [live, liveOp, circuit]);
   // buzzers that are sounding: sound waves on the canvas, and a tone for those with Sound on
   const buzzing = useMemo(
-    () => (live && liveOp ? circuit.parts.filter((p) => p.type === "buzzer" && buzzerOn(p.params, liveOp.partI[p.id])) : []),
-    [live, liveOp, circuit],
+    () => (live && textOp ? circuit.parts.filter((p) => p.type === "buzzer" && buzzerOn(p.params, textOp.partI[p.id])) : []),
+    [live, textOp, circuit],
   );
   const waves = useMemo<Wave[]>(() => buzzing.map((p) => ({ at: { x: p.x, y: p.y }, sideways: p.rot % 2 === 0 })), [buzzing]);
   useBuzzerSound(buzzing.filter((p) => p.params.sound === "on").map((p) => ({ id: p.id, freq: parseSpice(p.params.freq) || 2300 })));
@@ -485,9 +501,10 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
 
   // voltage colouring
   const vmax = useMemo(() => {
+    if (running) return vheld;
     if (!liveOp) return 1;
     return Math.max(1e-9, ...Object.values(liveOp.nodeV).map((v) => Math.abs(v)));
-  }, [liveOp]);
+  }, [running, vheld, liveOp]);
   const netColor = (net: string | undefined) => {
     if (!live || !liveOp || !net) return undefined;
     const v = net === "0" ? 0 : liveOp.nodeV[net.toLowerCase()];
@@ -508,26 +525,25 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const ghost = tool.kind === "place" && cursor ? { id: "ghost", type: tool.type, name: "", x: cursor.x, y: cursor.y, rot: tool.rot, mirror: tool.mirror, params: ghostParams } : null;
 
   const obstacles = useMemo(() => labelObstacles(circuit), [circuit]);
-  // each net's live voltage, on its longest clear stretch of wire. Placed for a full-width value, so
-  // a label doesn't jump about as its digits change
-  const badges = useMemo(() => {
+  // where each net's live voltage goes: on its longest clear stretch of wire. Placed for a full-width
+  // value, so a label doesn't jump about as its digits change
+  const known = live && textOp ? circuit.wires.map((w) => (textOp.nodeV[nets.wireNets.get(w.id)?.toLowerCase() ?? ""] === undefined ? 0 : 1)).join("") : null;
+  const places = useMemo(() => {
     const taken = [...obstacles];
-    const out: { net: string; at: PlacedText; v: number }[] = [];
-    if (!live || !liveOp) return { out, taken };
+    const out: { net: string; at: PlacedText }[] = [];
+    if (known === null) return { out, taken };
     const byNet = new Map<string, Pt[][]>();
-    for (const w of circuit.wires) {
+    circuit.wires.forEach((w, k) => {
       const net = nets.wireNets.get(w.id);
-      if (net && net !== "0") byNet.set(net, [...(byNet.get(net) ?? []), w.points]);
-    }
+      if (net && net !== "0" && known[k] === "1") byNet.set(net, [...(byNet.get(net) ?? []), w.points]);
+    });
     for (const [net, wires] of byNet) {
-      const v = liveOp.nodeV[net.toLowerCase()];
-      if (v === undefined) continue;
       const segs = wires.flatMap(wireSegments).sort((p, q) => segLen(q) - segLen(p));
       const at = placeOnWire(segs, { w: 36, h: 8 }, taken, "above");
-      if (at) out.push({ net, at, v });
+      if (at) out.push({ net, at });
     }
     return { out, taken };
-  }, [live, liveOp, circuit.wires, nets, obstacles]);
+  }, [known, circuit.wires, nets, obstacles]);
 
   const hovered = hoverPart ? circuit.parts.find((p) => p.id === hoverPart) : null;
   // a dashed outline around each group that is selected (or partly), under the mouse, or named
@@ -560,10 +576,10 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   // the transient run's averages once settled (which hold during playback too)
   const tranOver = useTranOverloads();
   const over = useMemo(() => {
-    const m = liveOn && !play ? overloads(circuit, liveValues) : new Map();
+    const m = liveOn && !running && !play ? overloads(circuit, liveValues) : new Map();
     for (const [id, o] of tranOver) m.set(id, o);
     return m;
-  }, [liveOn, play, circuit, liveValues, tranOver]);
+  }, [liveOn, running, play, circuit, liveValues, tranOver]);
 
   return (
     <div className="canvas-wrap" onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
@@ -602,12 +618,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         <rect width="100%" height="100%" fill="url(#grid-major)" />
         <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           {circuit.wires.map((w) => (
-            <polyline
-              key={w.id}
-              points={w.points.map((p) => `${p.x},${p.y}`).join(" ")}
-              className={`wire${selW.has(w.id) ? " selected" : ""}`}
-              style={selW.has(w.id) ? undefined : { stroke: netColor(nets.wireNets.get(w.id)) }}
-            />
+            <WireLine key={w.id} points={w.points} selected={selW.has(w.id)} stroke={netColor(nets.wireNets.get(w.id))} />
           ))}
           {nets.junctions.map((j) => (
             <circle key={`j${j.x},${j.y}`} cx={j.x} cy={j.y} r={3} className="junction" />
@@ -622,7 +633,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
               )}
             </g>
           ))}
-          {flowOn && <FlowLabels segs={flowSegs} electrons={flow === "electron"} taken={badges.taken} />}
+          {flowOn && <FlowLabels segs={textSegs} electrons={flow === "electron"} taken={places.taken} />}
           {circuit.parts.map((p) => (
             <PartView
               key={p.id}
@@ -632,7 +643,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
               energized={isRelay(p.type) && live ? relayEnergized(p.params, liveOp?.partI[p.id]) : undefined}
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               overload={over.has(p.id)}
-              rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, liveOp?.nodeV) : undefined}
+              rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, textOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               reading={readings.get(p.id)?.display}
               pinNets={nets.pinNets.get(p.id)}
@@ -648,13 +659,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
           {wirePreview && <polyline points={wirePreview.map((p) => `${p.x},${p.y}`).join(" ")} className="wire preview" />}
           {hoverPin && <circle cx={hoverPin.x} cy={hoverPin.y} r={5} className="pin-hover" />}
           {tool.kind === "wire" && cursor && !hoverPin && <circle cx={cursor.x} cy={cursor.y} r={2.5} className="cursor-dot" />}
-          {badges.out.map((b) => (
-            <g key={b.net} transform={`translate(${b.at.x} ${b.at.y})`} className="v-badge" pointerEvents="none">
-              <text textAnchor={b.at.anchor}>
-                {liveEng(b.v, "V").replace(" ", "")}
-              </text>
-            </g>
-          ))}
+          {textOp && <VoltageBadges places={places.out} nodeV={textOp.nodeV} />}
           {marquee && <rect x={marquee.x1} y={marquee.y1} width={marquee.x2 - marquee.x1} height={marquee.y2 - marquee.y1} className="marquee" />}
         </g>
       </svg>
@@ -835,6 +840,22 @@ function MeterDisplay({ lines, box, horizontal, above }: { lines: string[]; box:
   );
 }
 
+/** The live voltage of each net, written on its wire. */
+const VoltageBadges = memo(function VoltageBadges({ places, nodeV }: { places: { net: string; at: PlacedText }[]; nodeV: Record<string, number> }) {
+  return places.map(({ net, at }) => {
+    const v = nodeV[net.toLowerCase()];
+    return v === undefined ? null : (
+      <g key={net} transform={`translate(${at.x} ${at.y})`} className="v-badge" pointerEvents="none">
+        <text textAnchor={at.anchor}>{liveEng(v, "V").replace(" ", "")}</text>
+      </g>
+    );
+  });
+});
+
+const WireLine = memo(function WireLine({ points, selected, stroke }: { points: Pt[]; selected: boolean; stroke?: string }) {
+  return <polyline points={points.map((p) => `${p.x},${p.y}`).join(" ")} className={`wire${selected ? " selected" : ""}`} style={selected ? undefined : { stroke }} />;
+});
+
 const segLen = (s: { a: Pt; b: Pt }) => Math.abs(s.a.x - s.b.x) + Math.abs(s.a.y - s.b.y);
 
 /** Current written on each wire branch that has room for it (static SVG text; the moving dots are on FlowCanvas). */
@@ -885,19 +906,7 @@ function glowOf(p: PartInstance, i: number | undefined, ch?: number[], pinV?: nu
   return undefined;
 }
 
-export const PartView = memo(function PartView({
-  part,
-  selected,
-  glow,
-  energized,
-  lit,
-  overload,
-  rpm,
-  probeColor,
-  reading,
-  pinNets,
-  dangling,
-}: {
+interface PartViewProps {
   part: PartInstance;
   selected: boolean;
   glow?: { color: string; level: number };
@@ -910,7 +919,40 @@ export const PartView = memo(function PartView({
   reading?: string[];
   pinNets?: string[];
   dangling?: Set<string>;
-}) {
+}
+
+/** The same drawing: brightness within a step the eye can't see, a speed that rounds to the same text. */
+function sameLook(a: PartViewProps, b: PartViewProps): boolean {
+  return (
+    a.part === b.part &&
+    a.selected === b.selected &&
+    a.energized === b.energized &&
+    a.lit === b.lit &&
+    a.overload === b.overload &&
+    a.probeColor === b.probeColor &&
+    a.pinNets === b.pinNets &&
+    a.dangling === b.dangling &&
+    a.glow?.color === b.glow?.color &&
+    Math.abs((a.glow?.level ?? 0) - (b.glow?.level ?? 0)) < 0.01 &&
+    (a.rpm === undefined) === (b.rpm === undefined) &&
+    Math.abs((a.rpm ?? 0) - (b.rpm ?? 0)) < 0.5 &&
+    (a.reading === b.reading || a.reading?.join("|") === b.reading?.join("|"))
+  );
+}
+
+export const PartView = memo(function PartView({
+  part,
+  selected,
+  glow,
+  energized,
+  lit,
+  overload,
+  rpm,
+  probeColor,
+  reading,
+  pinNets,
+  dangling,
+}: PartViewProps) {
   if (part.type === "note") return <NoteView part={part} selected={selected} />;
   const def = getDef(part.type);
   const b = partBox(part);
@@ -1008,7 +1050,7 @@ export const PartView = memo(function PartView({
         )}
     </g>
   );
-});
+}, sameLook);
 
 /**
  * What moment the values on the schematic belong to. With a transient (or sweep) selected, live
@@ -1019,7 +1061,9 @@ function ViewBadge() {
   const playT = useStore((s) => s.playT);
   const playing = useStore((s) => s.playing);
   const tranRun = useStore((s) => (s.result?.kind === "tran" && s.result.x?.re.length ? s.result.x.re : null));
+  const embed = useStore((s) => s.embed);
   const set = useStore((s) => s.set);
+  if (useStore(showsRunning)) return <RunControls />;
   if (playT !== null)
     return (
       <div className="view-badge playback" role="status">
@@ -1029,7 +1073,13 @@ function ViewBadge() {
         </button>
       </div>
     );
-  if (kind === "op") return null;
+  const runLive = (
+    <button className="link" title="Let the circuit run on in time, as on a bench" onClick={() => set({ liveMode: "running" })}>
+      Run live
+    </button>
+  );
+  // the editor offers it in the simulation panel, which an embed doesn't have
+  if (kind === "op") return embed ? <div className="view-badge">{runLive}</div> : null;
   return (
     <div className="view-badge" role="status" title="Live values on the schematic are the DC operating point (sources at their t = 0 / DC values)">
       Schematic shows DC op (t = 0)
@@ -1038,6 +1088,7 @@ function ViewBadge() {
           ▶ Play the run
         </button>
       )}
+      {runLive}
     </div>
   );
 }

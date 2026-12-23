@@ -13,6 +13,9 @@ import { isAcZero } from "../results/data";
 import { isLoopGain, withLoopGains } from "./loopGain";
 import { packageOf } from "../model/power";
 import type { NetlistOptions } from "../model/netlist";
+import { isSetupError, setupState, wiringHint } from "./simState";
+import { runningOn } from "./liveMode";
+import { followStore, setPaused, useRunning } from "./running";
 import { undefinedMessage, undefinedNames } from "../model/undefinedNames";
 
 /**
@@ -289,40 +292,16 @@ export function togglePlotVector(vec: string) {
   const r = useStore.getState().result;
   const has = !!r && r.kind !== "op" && r.vectors.some((v) => v.name === vec);
   // `vec` is a name in the circuit as it is now, which the traces may not have caught up with
-  if (!has && traced) followNets(generateNetlist(useStore.getState().circuit), useStore.getState().circuit);
+  if (!has && traced && !runningOn(useStore.getState())) followNets(generateNetlist(useStore.getState().circuit), useStore.getState().circuit);
   const st = useStore.getState();
   const cur = st.traces[vec];
-  const visible = !(has && cur?.visible);
+  const running = runningOn(st);
+  const visible = !((has || running) && cur?.visible);
   const used = new Set(Object.values(st.traces).map((t) => t.color));
   const color = cur?.color ?? PALETTE.find((c) => !used.has(c)) ?? PALETTE[Object.keys(st.traces).length % PALETTE.length];
   useStore.setState({ traces: { ...st.traces, [vec]: { color, visible } }, ...(visible ? { bottomOpen: true, bottomTab: "plot" as const } : {}) });
-  if (visible && !has) void runMain();
-}
-
-/**
- * Netlist errors that only mean "still drawing" (nothing placed yet, or no ground yet) are shown
- * as a hint, not as a red error; anything else is a real error.
- */
-export const isSetupError = (e: string) => /^(The circuit is empty|No ground)/.test(e);
-function setupState(errors: string[]) {
-  return errors.every(isSetupError)
-    ? { status: "idle" as const, simError: null, simHint: errors.join("\n") }
-    : { status: "error" as const, simError: errors.join("\n"), simHint: null };
-}
-
-/**
- * A failed live run on a circuit that still has loose pins: the solver's own message ("timestep too
- * small", "singular matrix") is about the unfinished wiring, so say that instead, as a hint.
- */
-function wiringHint(nl: NetlistResult | null) {
-  const loose = nl?.warnings.filter((w) => /isn't connected/.test(w)) ?? [];
-  if (!loose.length) return null;
-  const list = loose.slice(0, 3).map((w) => w.replace(/ \(net [^)]*\)/, "").replace(/\.$/, ""));
-  return {
-    status: "idle" as const,
-    simError: null,
-    simHint: `Finish wiring: ${loose.length} unconnected pin${loose.length === 1 ? "" : "s"} (${list.join("; ")}${loose.length > 3 ? "; …" : ""}). Results appear once everything is connected.`,
-  };
+  // the scope of a running simulation has every signal already
+  if (visible && !has && !running) void runMain();
 }
 
 /**
@@ -360,6 +339,12 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     text = nl.text;
   }
   if (!opts.fromLive) asked = true;
+  // an analysis asked for while the circuit runs: hold the circuit still and show its results
+  // (not while it is only starting: the first run of a page comes by itself, when the engine is ready)
+  if (!opts.fromLive && runningOn(st) && ["running", "paused"].includes(useRunning.getState().phase)) {
+    setPaused(true);
+    useRunning.setState({ scope: false });
+  }
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
@@ -432,7 +417,7 @@ function toLiveOp(r: SimResult, nl: NetlistResult, circuit: Circuit) {
 
 async function runLive() {
   const st = useStore.getState();
-  if (!st.live || st.netlistMode === "custom") return;
+  if (!st.live || st.netlistMode === "custom" || runningOn(st)) return;
   const my = ++liveSeq;
   const kind = st.circuit.analysis.kind;
   // pin currents are always measured: the current-flow view draws them, and every part's power
@@ -444,7 +429,7 @@ async function runLive() {
   }
   try {
     const r = await simulate(nl.text);
-    if (my !== liveSeq || replaced(st.circuit)) return;
+    if (my !== liveSeq || replaced(st.circuit) || runningOn(useStore.getState())) return;
     useStore.setState({ liveOp: r.ok ? toLiveOp(r, nl, st.circuit) : null, engineReady: true });
     if (!r.ok) return void useStore.setState(wiringHint(nl) ?? { status: "error", simError: r.errors.join("\n") });
   } catch (e) {
@@ -483,7 +468,7 @@ export function initSimulation() {
     .catch((e) => useStore.setState({ status: "error", simError: `Engine failed to load: ${(e as Error).message}` }));
   useStore.subscribe((s, prev) => {
     // a fuse carrying more than its rating opens; the change re-runs the simulation
-    if (s.live && s.liveOp && s.liveOp !== prev.liveOp && !s.gestureBase) {
+    if (s.live && !runningOn(s) && s.liveOp && s.liveOp !== prev.liveOp && !s.gestureBase) {
       const blow = fusesToBlow(s.circuit.parts, s.liveOp.partI);
       if (blow.length) {
         const next = new Map(blow.map((b) => [b.id, b.state]));
@@ -495,7 +480,11 @@ export function initSimulation() {
     }
     // playback shows the run's values on the circuit it ran on: an edit ends it
     if (s.circuit !== prev.circuit && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
-    if (s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow) {
+    const running = runningOn(s);
+    const mode = running !== runningOn(prev);
+    if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
+    if (running) return;
+    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });
     }

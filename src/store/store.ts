@@ -7,6 +7,7 @@ import { pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
+import type { LiveMode } from "../sim/liveMode";
 import type { NetlistResult } from "../model/netlist";
 import { fingerprint } from "../io/library";
 import { ConflictError, LimitError, localStore, type CircuitStore, type Where } from "../io/circuitStore";
@@ -115,6 +116,8 @@ interface State {
   /** Not an error yet: the circuit is still being drawn (empty, or no ground). */
   simHint: string | null;
   live: boolean;
+  /** what live shows: the DC operating point (steady), or the circuit running on in time */
+  liveMode: LiveMode;
   flow: FlowMode;
   liveOp: LiveOp | null;
   /** transient playback: the time shown on the schematic (null: not playing back) */
@@ -265,6 +268,7 @@ export const useStore = create<Store>()((set, get) => ({
   simError: null,
   simHint: null,
   live: true,
+  liveMode: "steady",
   flow: loadFlow(),
   liveOp: null,
   playT: null,

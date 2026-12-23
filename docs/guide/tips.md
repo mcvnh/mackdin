@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | No ground | Nothing runs | Press `G`, and wire it in |
 | Wires that only cross | They aren't connected | End the wire on the other one. Look for the dot |
-| Reading live values for an AC circuit | Steady numbers, or 0 after a transformer | Run **Transient** |
+| Reading live values for an AC circuit | Steady numbers, or 0 after a transformer | Choose **Running** under **Live values**, or run **Transient** |
 | `4,7k` with a comma | The value is refused | `4.7k` or `4k7` |
 | `1m` for a million | A thousandth instead | `1Meg` |
 | An LED with no resistor | Far too much current | Add one in series |
