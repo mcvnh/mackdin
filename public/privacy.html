@@ -6,6 +6,8 @@
     <meta name="description" content="What MackDin stores about you, why, and how to delete it." />
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/legal.css" />
+    <link rel="stylesheet" href="/help.css" />
+    <script src="/site.js" defer></script>
     <title>Privacy Policy · MackDin</title>
     <script>
       try {
@@ -15,15 +17,21 @@
       } catch (e) {}
     </script>
   </head>
-  <body>
+  <body class="help legal">
+    <a class="skip" href="#content">Skip to the content</a>
     <header class="top">
-      <nav>
-        <a class="brand" href="/">MackDin</a>
-        <a href="/privacy" aria-current="page">Privacy</a>
-        <a href="/terms">Terms</a>
+      <nav aria-label="Site">
+        <a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>
+        <a class="help-home" href="/privacy" aria-current="page">Privacy</a>
+        <a class="site-link" href="/help/">Help</a>
+        <a class="site-link" href="/blog/">Blog</a>
+        <button type="button" class="icon-btn theme" data-theme-button hidden><svg data-for="system" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><svg data-for="light" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><svg data-for="dark" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+        <a class="open" href="/app" aria-label="Open the editor"><span>Open the </span>editor</a>
       </nav>
     </header>
-    <main>
+    <div class="columns">
+    <main id="content">
+      <article>
       <h1>Privacy Policy</h1>
       <p class="updated">Last updated 23 December 2026</p>
 
@@ -31,14 +39,14 @@
         <p><b>In short:</b> MackDin works without an account, and then nothing you draw leaves your browser. If you sign in, we keep your name, email address and what you save to your account, only to run the service. We don't sell it, show ads or use tracking cookies. You can delete your account and everything in it at any time.</p>
       </div>
 
-      <h2>Who we are</h2>
+      <h2 id="who-we-are">Who we are</h2>
       <p>MackDin at <a href="https://mackdin.com">mackdin.com</a> is run by Anh Mac ("we", "us"). MackDin is open source: you can read exactly what it does in its <a href="https://github.com/mcvnh/mackdin">source code</a>. To ask about this policy or your data, see <a href="#contact">Contact</a>.</p>
 
-      <h2>Without an account</h2>
+      <h2 id="without-an-account">Without an account</h2>
       <p>MackDin runs in your browser, and simulations run on your own computer. Circuits you save without signing in stay in your browser's storage and are never sent to us. Links made without an account carry the circuit in the part of the address after <code>#</code>, which browsers don't send to servers.</p>
       <p>Opening a short share link (<code>/s/…</code>) or an embedded circuit fetches that circuit from our server. This needs no account.</p>
 
-      <h2>What we store when you sign in</h2>
+      <h2 id="what-we-store-when-you-sign-in">What we store when you sign in</h2>
       <p>You can sign in with Google or GitHub. We then store:</p>
       <ul>
         <li><b>Your profile:</b> your name, email address and profile picture link, as your Google or GitHub account provides them.</li>
@@ -51,14 +59,14 @@
       </ul>
       <p>From Google and GitHub we ask only for your basic profile and email address (the <code>openid</code>, <code>email</code> and <code>profile</code> scopes on Google).</p>
 
-      <h2>How we use it</h2>
+      <h2 id="how-we-use-it">How we use it</h2>
       <p>We use this data only to sign you in, keep your circuits and components, serve the share links you make, list feature requests and votes, enforce the account limits, and protect the service from abuse (for example, rate limits). We don't use it for advertising or profiling, we don't sell it, and we don't share it, except with the service providers below.</p>
 
-      <h2>Share links are public</h2>
+      <h2 id="share-links-are-public">Share links are public</h2>
       <p><b>Anyone who has a share link can open that circuit</b>, and pages that embed it show it to their visitors. When the link is pasted into a chat app or social site, they show its title, description and preview picture. A share link doesn't show your name or email address.</p>
       <p>Search engines are asked not to list share links, unless you tick <b>Let search engines list this link</b> when you make one. Embedded circuits are never listed. You can delete your links in the Share dialog: they stop working, and their preview pictures are deleted too.</p>
 
-      <h2>Service providers</h2>
+      <h2 id="service-providers">Service providers</h2>
       <ul>
         <li><b>Cloudflare</b> hosts the site and stores account data in a Cloudflare D1 database, and share links' preview pictures in Cloudflare R2. Like any web host, it processes your IP address and request details to deliver the site. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</li>
         <li><b>Google</b> or <b>GitHub</b>, whichever you choose to sign in with, under their own privacy policies.</li>
@@ -66,34 +74,60 @@
       </ul>
       <p>Cloudflare may store and process data outside your country.</p>
 
-      <h2>AI assistant</h2>
+      <h2 id="ai-assistant">AI assistant</h2>
       <p>The AI assistant uses an API key you enter, with a provider you choose (such as Anthropic, OpenAI or Google). The key is stored only in your browser, for the current tab unless you choose to remember it on your device, and is sent only to that provider. When you use the assistant, your messages and the circuit on the board are sent directly from your browser to that provider and handled under its terms and privacy policy. None of this passes through or is stored on our servers.</p>
 
-      <h2>Google Drive</h2>
+      <h2 id="google-drive">Google Drive</h2>
       <p>If you connect Google Drive, the circuits and components you save there are files in an "MackDin" folder in your own Drive, kept under Google's terms and privacy policy. MackDin asks Google only for access to files it creates (the <code>drive.file</code> scope), so it can't read anything else in your Drive. Google's access token stays in your browser for up to an hour and is sent only to Google. None of these files or tokens pass through or are stored on our servers. To stop access, choose <b>Disconnect</b> in My circuits, or remove MackDin in your <a href="https://myaccount.google.com/permissions">Google Account's third-party connections</a>.</p>
       <p>MackDin's use of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including its Limited Use requirements. We don't use Google user data to train AI models.</p>
 
-      <h2>Cookies and browser storage</h2>
+      <h2 id="cookies-and-browser-storage">Cookies and browser storage</h2>
       <p>Signing in sets one cookie that keeps you signed in. It is needed for accounts to work and isn't used for tracking. The site uses no analytics or advertising cookies, and no third-party trackers.</p>
       <p>The app also keeps your circuits, settings and theme in your browser's local storage. That stays on your device; clear your site data to remove it.</p>
 
-      <h2>How long we keep it</h2>
+      <h2 id="how-long-we-keep-it">How long we keep it</h2>
       <p>We keep account data until you delete it or delete your account. Expired sessions are removed. If you delete your account, everything in it is deleted straight away, apart from the bare addresses (<code>/c/…</code>) of circuits you had shared, kept without anything about you so that nobody else can reuse your old links, and copies in Cloudflare's short-lived caches and backups, which expire on their own.</p>
 
-      <h2>Deleting your data and your rights</h2>
+      <h2 id="deleting-your-data-and-your-rights">Deleting your data and your rights</h2>
       <p>You can delete your account at any time: open <b>Account</b> (your picture in the toolbar) and choose <b>Delete account</b>. This immediately deletes your profile, sessions, every circuit and component saved in your account, and your share links, which stop working. Circuits saved in your browser or your Google Drive are not affected. Use <b>Export all</b> in My circuits first if you want to keep a copy.</p>
       <p>Depending on where you live, you may have the right to access, correct, export or delete your data, or to object to how it is used. Most of this you can do yourself in the app: <b>Export all</b> gives you your circuits, and <b>Delete account</b> erases everything. For anything else, <a href="#contact">contact us</a>. You can also complain to your local data protection authority.</p>
 
-      <h2>Children</h2>
+      <h2 id="children">Children</h2>
       <p>MackDin is for learning and anyone can use it without an account. You must be at least 13 (or the minimum age in your country) to create an account.</p>
 
-      <h2>Changes to this policy</h2>
+      <h2 id="changes-to-this-policy">Changes to this policy</h2>
       <p>If we change this policy, we'll update the date at the top. If a change affects how we use data we already hold, we'll say so in the app before it takes effect.</p>
 
       <h2 id="contact">Contact</h2>
       <p>For questions about this policy or your data, <a href="https://github.com/mcvnh/mackdin/issues/new">open an issue on GitHub</a>. Please don't post personal details in a public issue: ask there for a private way to reach us.</p>
 
-      <footer>See also the <a href="/terms">Terms of Service</a>.</footer>
+      <p class="see-also">See also the <a href="/terms">Terms of Service</a>.</p>
+      </article>
     </main>
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ul>
+        <li><a href="#who-we-are">Who we are</a></li>
+        <li><a href="#without-an-account">Without an account</a></li>
+        <li><a href="#what-we-store-when-you-sign-in">What we store when you sign in</a></li>
+        <li><a href="#how-we-use-it">How we use it</a></li>
+        <li><a href="#share-links-are-public">Share links are public</a></li>
+        <li><a href="#service-providers">Service providers</a></li>
+        <li><a href="#ai-assistant">AI assistant</a></li>
+        <li><a href="#google-drive">Google Drive</a></li>
+        <li><a href="#cookies-and-browser-storage">Cookies and browser storage</a></li>
+        <li><a href="#how-long-we-keep-it">How long we keep it</a></li>
+        <li><a href="#deleting-your-data-and-your-rights">Deleting your data and your rights</a></li>
+        <li><a href="#children">Children</a></li>
+        <li><a href="#changes-to-this-policy">Changes to this policy</a></li>
+        <li><a href="#contact">Contact</a></li>
+      </ul>
+    </nav>
+    </div>
+    <footer class="site-footer">
+      <a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>
+      <span>MIT licensed · simulation by ngspice · built with help from Claude</span>
+      <span class="footer-links"><a href="/help/">Help</a><a href="/blog/">Blog</a><a href="https://github.com/mcvnh/mackdin" target="_blank" rel="noreferrer">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+    </footer>
   </body>
 </html>

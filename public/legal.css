@@ -1,4 +1,6 @@
-/* Shared style for the static legal pages (privacy.html, terms.html). Colours match src/styles.css. */
+/* Colours and base type for the site's pages that aren't the app, matching src/styles.css, and the legal
+   pages' own rules (.legal, at the end). privacy.html and terms.html load help.css on top, as the help
+   center and the blog do, for the home page's top bar, gutters and footer. */
 :root {
   --bg: #f7f8fa;
   --panel: #ffffff;
@@ -85,4 +87,40 @@ footer {
   font-size: 0.9rem;
   margin-top: 3em;
   padding-top: 1em;
+}
+
+/* ---------- privacy.html and terms.html ---------- */
+/* as wide as the rest of the site, with the list of sections at the side */
+.legal .columns {
+  grid-template-columns: minmax(0, 1fr) 200px;
+}
+.legal .columns main {
+  max-width: none;
+}
+.legal .columns h1 {
+  margin-bottom: 6px;
+  font-size: clamp(1.9rem, 4.4vw, 2.6rem);
+  letter-spacing: -0.03em;
+}
+.legal .top .site-link {
+  padding: 6px 8px;
+  color: var(--fg);
+}
+.legal .top .site-link:hover {
+  color: var(--accent);
+}
+.legal .see-also {
+  margin-top: 3em;
+  color: var(--muted);
+}
+@media (max-width: 1140px) {
+  .legal .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* the footer has these links too */
+@media (max-width: 480px) {
+  .legal .top .site-link {
+    display: none;
+  }
 }

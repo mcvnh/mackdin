@@ -6,6 +6,8 @@
     <meta name="description" content="The terms for using MackDin, the free circuit simulator in your browser." />
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/legal.css" />
+    <link rel="stylesheet" href="/help.css" />
+    <script src="/site.js" defer></script>
     <title>Terms of Service · MackDin</title>
     <script>
       try {
@@ -15,15 +17,21 @@
       } catch (e) {}
     </script>
   </head>
-  <body>
+  <body class="help legal">
+    <a class="skip" href="#content">Skip to the content</a>
     <header class="top">
-      <nav>
-        <a class="brand" href="/">MackDin</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/terms" aria-current="page">Terms</a>
+      <nav aria-label="Site">
+        <a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>
+        <a class="help-home" href="/terms" aria-current="page">Terms</a>
+        <a class="site-link" href="/help/">Help</a>
+        <a class="site-link" href="/blog/">Blog</a>
+        <button type="button" class="icon-btn theme" data-theme-button hidden><svg data-for="system" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"/></svg><svg data-for="light" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/></svg><svg data-for="dark" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+        <a class="open" href="/app" aria-label="Open the editor"><span>Open the </span>editor</a>
       </nav>
     </header>
-    <main>
+    <div class="columns">
+    <main id="content">
+      <article>
       <h1>Terms of Service</h1>
       <p class="updated">Last updated 17 December 2026</p>
 
@@ -31,15 +39,15 @@
         <p><b>In short:</b> MackDin is free and comes with no guarantees. Your circuits are yours. Don't misuse the service. <b>Simulation results are an approximation: never rely on them alone for anything where safety matters</b>, especially mains wiring.</p>
       </div>
 
-      <h2>1. About these terms</h2>
+      <h2 id="about-these-terms">1. About these terms</h2>
       <p>These terms apply to the MackDin website at <a href="https://mackdin.com">mackdin.com</a> (the "service"), run by Anh Mac ("we", "us"). By using the service you agree to them. If you don't agree, please don't use it.</p>
       <p>The MackDin source code is a separate matter: it is published under the <a href="https://github.com/mcvnh/mackdin/blob/main/LICENSE">MIT License</a>, and that license, not these terms, governs what you can do with the code.</p>
 
-      <h2>2. The service</h2>
+      <h2 id="the-service">2. The service</h2>
       <p>MackDin is a free circuit simulator that runs in your browser. You can use it without an account. With an account you can save circuits and components on our server, make short share links and embeds, and connect your Google Drive.</p>
       <p>We may change, limit or stop any part of the service at any time, and we may not be able to give notice. If we plan to shut down account storage, we'll try to give you time to export your circuits first.</p>
 
-      <h2>3. Your account</h2>
+      <h2 id="your-account">3. Your account</h2>
       <ul>
         <li>You sign in with a Google or GitHub account, and you're responsible for keeping that account secure.</li>
         <li>You must be at least 13 years old (or the minimum age in your country) to create an account.</li>
@@ -47,12 +55,12 @@
         <li>You can delete your account at any time from <b>Account → Delete account</b>.</li>
       </ul>
 
-      <h2>4. Your circuits</h2>
+      <h2 id="your-circuits">4. Your circuits</h2>
       <p>You keep all rights to the circuits, components and other content you make. So we can run the service, you give us permission to store, copy and display your content as needed to save it for you, to show it on the share links and embeds you make, and to deliver it back to you. This permission ends when you delete the content or your account, except for share links already opened and cached elsewhere.</p>
       <p>When you make a share link, anyone who has the link can open the circuit, and pages that embed it show it to their visitors. Don't share a link to anything you want to keep private.</p>
       <p>Please keep your own copies of anything important: use <b>Export all</b> in My circuits. We don't promise that saved data will never be lost.</p>
 
-      <h2>5. Acceptable use</h2>
+      <h2 id="acceptable-use">5. Acceptable use</h2>
       <p>Don't use the service to:</p>
       <ul>
         <li>store or share anything illegal, or that infringes someone else's rights;</li>
@@ -62,26 +70,49 @@
       </ul>
       <p>We may remove content, delete share links, or suspend or close accounts that break these rules or put the service or its users at risk.</p>
 
-      <h2>6. Third-party services</h2>
+      <h2 id="third-party-services">6. Third-party services</h2>
       <p>Signing in uses Google or GitHub. Google Drive storage is in your own Drive. The AI assistant sends your messages and circuit straight from your browser to the AI provider you choose, using your own API key, and that usage is billed to you by that provider. Each of these is governed by that provider's own terms and privacy policy, and we aren't responsible for them. Designs the AI assistant suggests can be wrong: check them yourself.</p>
 
-      <h2>7. No warranty; not for safety-critical use</h2>
+      <h2 id="no-warranty-not-for-safety-critical-use">7. No warranty; not for safety-critical use</h2>
       <p>The service is provided <b>"as is" and "as available"</b>, without warranties of any kind, express or implied, including fitness for a particular purpose, accuracy and non-infringement.</p>
       <p>Simulations use models that simplify real components. Results can be wrong or incomplete, and a circuit that works in MackDin may not work, or may be dangerous, when built. <b>Don't rely on MackDin as the only check of any circuit where failure could cause injury, fire or damage</b>, including anything connected to mains electricity. Follow your local electrical codes and use a qualified electrician where they require one.</p>
 
-      <h2>8. Limitation of liability</h2>
+      <h2 id="limitation-of-liability">8. Limitation of liability</h2>
       <p>To the fullest extent the law allows, we are not liable for any indirect, incidental, special or consequential damages, or for any loss of data, profits or business, arising from your use of the service or your inability to use it. Because the service is free, our total liability for any claim relating to it is limited to USD 50. Some places don't allow these limits, so they may not all apply to you, and nothing in these terms limits liability that can't be limited by law.</p>
 
-      <h2>9. Ending your use</h2>
+      <h2 id="ending-your-use">9. Ending your use</h2>
       <p>You can stop using the service and delete your account at any time. We may suspend or end your access if you break these terms. Sections 7 and 8 continue to apply afterwards.</p>
 
-      <h2>10. Changes to these terms</h2>
+      <h2 id="changes-to-these-terms">10. Changes to these terms</h2>
       <p>We may update these terms. We'll change the date at the top, and for significant changes we'll tell you in the app before they take effect. If you keep using the service after that, the new terms apply.</p>
 
-      <h2>11. Contact</h2>
+      <h2 id="contact">11. Contact</h2>
       <p>Questions about these terms? <a href="https://github.com/mcvnh/mackdin/issues/new">Open an issue on GitHub</a>.</p>
 
-      <footer>See also the <a href="/privacy">Privacy Policy</a>.</footer>
+      <p class="see-also">See also the <a href="/privacy">Privacy Policy</a>.</p>
+      </article>
     </main>
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ul>
+        <li><a href="#about-these-terms">1. About these terms</a></li>
+        <li><a href="#the-service">2. The service</a></li>
+        <li><a href="#your-account">3. Your account</a></li>
+        <li><a href="#your-circuits">4. Your circuits</a></li>
+        <li><a href="#acceptable-use">5. Acceptable use</a></li>
+        <li><a href="#third-party-services">6. Third-party services</a></li>
+        <li><a href="#no-warranty-not-for-safety-critical-use">7. No warranty; not for safety-critical use</a></li>
+        <li><a href="#limitation-of-liability">8. Limitation of liability</a></li>
+        <li><a href="#ending-your-use">9. Ending your use</a></li>
+        <li><a href="#changes-to-these-terms">10. Changes to these terms</a></li>
+        <li><a href="#contact">11. Contact</a></li>
+      </ul>
+    </nav>
+    </div>
+    <footer class="site-footer">
+      <a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>
+      <span>MIT licensed · simulation by ngspice · built with help from Claude</span>
+      <span class="footer-links"><a href="/help/">Help</a><a href="/blog/">Blog</a><a href="https://github.com/mcvnh/mackdin" target="_blank" rel="noreferrer">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+    </footer>
   </body>
 </html>

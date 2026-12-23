@@ -1,4 +1,4 @@
-/* Shared by the help center and the blog: the theme button, dialogs that close, and larger pictures.
+/* Shared by the help center, the blog and the legal pages: the theme button, dialogs that close, and larger pictures.
    Pages work without this file; the theme button starts hidden. */
 (() => {
   const $ = (sel, el = document) => el.querySelector(sel);
