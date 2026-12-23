@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc -b && tsc -p worker",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "blog": "node scripts/blog.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",

@@ -4,12 +4,13 @@
  * docs/guide/README.md is the home page and the only table of contents: its headings and links
  * become the menu. To publish a new article, link to it from there.
  *
- * public/help.css and public/help.js style the pages and add search, the theme button, larger
- * pictures and the "On this page" highlight. Without scripts the pages still read and navigate.
+ * public/help.css styles the pages. public/help.js adds search and the "On this page" highlight, and
+ * public/site.js the theme button and larger pictures. Without scripts the pages still read and navigate.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { Marked } from "marked";
+import { BRAND, CLOSE_ICON, esc, icon, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "../worker/pageParts.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const GUIDE = join(ROOT, "docs/guide");
@@ -25,14 +26,13 @@ type Part = { id: string; title: string; subs: { id: string; title: string }[] }
 export type SearchEntry = { u: string; p: string; t: string; x: string };
 
 /** A heading's anchor, as GitHub makes it, so links work the same in both places. */
-const slug = (text: string) =>
+export const slug = (text: string) =>
   text
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{N}\s_-]/gu, "")
     .replace(/\s/g, "-");
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const plain = (md: string) =>
+export const plain = (md: string) =>
   md
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[*`]/g, "")
@@ -52,15 +52,8 @@ const words = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const icon = (path: string, size = 18) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 const SEARCH_ICON = icon('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>');
 const MENU_ICON = icon('<path d="M4 7h16M4 12h16M4 17h16"/>', 20);
-const CLOSE_ICON = icon('<path d="M6 6l12 12M18 6 6 18"/>', 20);
-const THEME_ICONS =
-  icon('<path d="M3 5h18v11H3zM8 20h8M12 16v4"/>').replace("<svg", '<svg data-for="system"') +
-  icon('<path d="M12 4V2M12 22v-2M4 12H2M22 12h-2M5.6 5.6 4.2 4.2M19.8 19.8l-1.4-1.4M5.6 18.4l-1.4 1.4M19.8 4.2l-1.4 1.4M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z"/>').replace("<svg", '<svg data-for="light"') +
-  icon('<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>').replace("<svg", '<svg data-for="dark"');
 
 /** Searches offered before anything is typed, as examples of what it can answer. */
 const COMMON_SEARCHES = ["No ground", "Fuse didn't blow", "Share a circuit", "Import a SPICE model"];
@@ -106,7 +99,7 @@ export function helpSections(): Section[] {
 export const helpUrls = () => ["/help/", ...helpSections().flatMap((s) => s.pages.map((p) => p.url))];
 
 /** Width and height from a PNG's header, so pages don't jump while pictures load. */
-function pngSize(file: string) {
+export function pngSize(file: string) {
   const b = readFileSync(file);
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
@@ -298,24 +291,19 @@ function render(page: Page, art: Article, sections: Section[], site: string): st
     <link rel="icon" href="/favicon.svg" />
     <link rel="stylesheet" href="/legal.css" />
     <link rel="stylesheet" href="/help.css" />
+    <script src="/site.js" defer></script>
     <script src="/help.js" defer></script>
-    <script>
-      try {
-        var t = localStorage.getItem("mackdin:theme") || localStorage.getItem("opencircuit:theme");
-        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.dataset.theme = t;
-      } catch (e) {}
-    </script>
+    ${THEME_SCRIPT}
   </head>
   <body class="help">
     <a class="skip" href="#content">Skip to the ${home ? "content" : "article"}</a>
     <header class="top">
       <nav aria-label="Site">
         ${home ? "" : `<button type="button" class="icon-btn menu-open" popovertarget="articles" aria-label="All articles">${MENU_ICON}</button>`}
-        <a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>
+        ${BRAND}
         <a class="help-home" href="/help/"${home ? ' aria-current="page"' : ""}>Help</a>
         <button type="button" class="search-open" data-search hidden aria-label="Search help">${SEARCH_ICON}<span>Search help</span><kbd>/</kbd></button>
-        <button type="button" class="icon-btn theme" data-theme-button hidden>${THEME_ICONS}</button>
+        ${THEME_BUTTON}
         <a class="open" href="/app" aria-label="Open the editor"><span>Open the </span>editor</a>
       </nav>
     </header>
@@ -328,7 +316,7 @@ function render(page: Page, art: Article, sections: Section[], site: string): st
       <div id="search-results" role="listbox" aria-label="Results"></div>
       <div class="search-try">${COMMON_SEARCHES.map((q) => `<button type="button" data-search="${esc(q)}">${esc(q)}</button>`).join("")}</div>
     </dialog>
-    <dialog class="viewer" id="viewer" aria-label="Picture"><button type="button" class="icon-btn" data-close aria-label="Close the picture">${CLOSE_ICON}</button><div><img alt="" /></div></dialog>
+    ${VIEWER}
   </body>
 </html>
 `;

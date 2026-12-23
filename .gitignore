@@ -9,3 +9,5 @@ blob-report
 .wrangler
 # security-auditor reports: this repository is public, so findings stay on this machine
 security-reports/
+# blog posts being written: published ones are in D1 and R2 (scripts/blog-site.ts)
+/blog/

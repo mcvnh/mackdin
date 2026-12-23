@@ -26,6 +26,7 @@ The editor is at <http://localhost:5173/app>. This runs everything except accoun
 | `pnpm typecheck` | Types, for the app and the Worker |
 | `pnpm build` | Type-check and build into `dist/` |
 | `pnpm preview` | Serve `dist/` |
+| `pnpm blog` | List the blog posts being written and what each still lacks. [More](#write-a-blog-post) |
 
 Before the first `pnpm test:e2e`:
 
@@ -122,6 +123,35 @@ Update by hand when you change:
 | A setting, limit or storage key | [Configuration](configuration.md) |
 | What is saved in a circuit | [Circuit file format](../reference/file-format.md) |
 | What is stored about people | `public/privacy.html` |
+
+## Write a blog post
+
+In Claude Code, ask for it: "write a beginner blog post about pull-up resistors". The `new-blog-post` skill has the `blog-writer` agent write a draft and the `blog-reviewer` agent check it, repeats that until it is approved, shows it to you, and publishes it when you say so. The agents are in `.claude/agents/`.
+
+**Posts aren't in git.** While you write one, it is a folder on your computer, `blog/<slug>/`, which git ignores: its text is in `post.md` and its circuits in `circuits.ts`. `scripts/blog-site.ts` explains each file, and the dev server shows the folders at `/blog`. Publishing stores the post in D1 and its pictures in R2, and the Worker makes the pages from there (`worker/blog.ts`). Every post has a level, and the level sets the least it must contain:
+
+| Level | Featured image | Pictures | Steps | Circuits to run |
+| --- | --- | --- | --- | --- |
+| Beginner | Yes | 1 | 3 | 1 |
+| Intermediate | Yes | 2 | 4 | 1 |
+| Advanced | Yes | 3 | 5 | 2 |
+
+| Command | Does |
+| --- | --- |
+| `pnpm blog circuits <slug>` | Makes the circuit files from `circuits.ts`, simulates them and prints the results |
+| `pnpm blog simulate <slug>` | Prints the results of the saved circuits |
+| `pnpm blog images <slug>` | Takes the pictures of circuits and plots, and makes the featured image. Needs Playwright's Chromium |
+| `pnpm blog check <slug>` | Lists what is missing, and the post's version |
+| `pnpm blog live` | Lists the published posts |
+| `pnpm blog publish <slug>` | Publishes an approved post, or replaces its published version |
+| `pnpm blog pull <slug>` | Brings a published post back into `blog/`, to change it |
+| `pnpm blog unpublish <slug>` | Takes a post down. Its files are kept, so `pull` still works |
+
+The last four use the local database that `pnpm dev:api` serves. Add `--remote` for the live site; that needs your Cloudflare sign-in (`npx wrangler login`), and the tables from `migrations/0009_blog.sql` [applied](../accounts.md).
+
+**A post can't be published if it breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`. Pages are kept for 5 minutes, so a change can take that long to show. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
+
+A folder in `blog/` is the only copy of a draft. Back it up if it matters to you.
 
 ## Commits
 

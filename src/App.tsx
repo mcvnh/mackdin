@@ -21,7 +21,7 @@ import type { Circuit } from "./model/types";
 import { initSimulation, runMain } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
-import { openShare, openSharedCircuit, shareRoute } from "./io/shares";
+import { LINK_EMBED, openShare, openSharedCircuit, shareRoute } from "./io/shares";
 import { circuitPath, circuitRoute } from "./io/circuitId";
 import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
@@ -118,7 +118,16 @@ function bootEmbed(id: string) {
   useStore.setState({ embed: id, bottomOpen: false });
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
-  void loadEmbed(id);
+  const loaded = loadEmbed(id);
+  // a blog post's circuit shows its plot by itself: the reader has already pressed Run on the page
+  if (id === LINK_EMBED)
+    void loaded.then(() => {
+      const { circuit } = useStore.getState();
+      if (!circuit.parts.length || circuit.analysis.kind === "op") return;
+      useStore.setState({ bottomOpen: true });
+      requestAnimationFrame(fitView);
+      runWhenReady();
+    });
 }
 
 /**
