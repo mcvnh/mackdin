@@ -1,7 +1,8 @@
 /**
  * Pieces shared by the site's pages that aren't the app: the help center (scripts/help-site.ts) and the
  * blog (worker/blogPages.ts). Plain strings, so they work in the Worker and in Node. public/site.js makes
- * the buttons work, and public/help.css styles them.
+ * the buttons work, and public/help.css styles them. public/privacy.html and public/terms.html are plain
+ * files with copies of the bar and footer: change those too.
  */
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
