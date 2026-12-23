@@ -10,5 +10,10 @@ WebAssembly build of ngspice and its JavaScript wrapper.
 Licence: MIT. Copyright (c) Danial Chitnis.
 Source: https://github.com/eelab-dev/EEcircuit-engine
 
+## KaTeX
+Sets the formulas in blog posts. The site serves its styles and fonts.
+Licence: MIT. Copyright (c) 2013-2020 Khan Academy and other contributors.
+Source: https://github.com/KaTeX/KaTeX
+
 ## Other runtime libraries (MIT unless noted)
 React, Zustand, Immer, uPlot, lz-string, CodeMirror 6 (MIT), Lezer (MIT).

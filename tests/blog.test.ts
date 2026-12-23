@@ -212,6 +212,36 @@ describe("the text", () => {
     expect(readPost("a-post", write("a-post", { edit: (s) => s.replace("Opening.", "Use 200 Ω, 4.7 µF and 2 Volumes, or `5 V`.") })).html).toContain("Use 200&nbsp;Ω, 4.7&nbsp;µF and 2 Volumes, or <code>5 V</code>.");
   });
 
+  const html = (text: string) => readPost("a-post", write("a-post", { edit: (s) => s.replace("Opening.", () => text) }));
+
+  it("renders LaTeX in a sentence and on its own, and leaves dollars and code alone", () => {
+    const { html: out, problems } = html("With $R = \\frac{V}{I}$ you pay $5 to $10, or \\$3, `$x$`.\n\n$$\nP = I^2 R = 5\\,\\mathrm{W}\n$$\n\nAfter.");
+    expect(problems).toEqual([]);
+    expect(out.match(/<annotation encoding="application\/x-tex">/g)).toHaveLength(2);
+    expect(out).toMatch(/<p>With <span class="katex">[\s\S]*<\/span> you pay \$5 to \$10, or \$3, <code>\$x\$<\/code>\.<\/p>/);
+    expect(out).toMatch(/<div class="formula" tabindex="0"><span class="katex-display">/);
+    expect(out).toContain("<p>After.</p>");
+    expect(out).not.toMatch(/[\uE000\uE001]/);
+  });
+
+  it("reports a formula with a mistake, and one in a heading", () => {
+    expect(html("$\\frac{1}{$").problems.join()).toMatch(/formula/);
+    expect(html("## About $x$\n").problems.join()).toMatch(/no formulas in headings/);
+  });
+
+  it("a post full of formulas is stored whole, and only it loads the styles for them", async () => {
+    const s = site();
+    write("plain");
+    s.publish("plain");
+    write("full", { edit: (md) => md.replace("Opening.", () => Array.from({ length: 60 }, (_, i) => `$$R_{${i}} = \\frac{V_s - V_f}{I} = 200\\,\\Omega$$`).join("\n\n")) });
+    const p = s.publish("full");
+    expect(p.html.length).toBeGreaterThan(100_000);
+    const page = (await s.get("/blog/full")).text;
+    expect(page).toContain(p.html);
+    expect(page).toContain("/katex/katex.css");
+    expect((await s.get("/blog/plain")).text).not.toContain("/katex/katex.css");
+  });
+
   it("shows HTML in a post as text", () => {
     expect(readPost("a-post", write("a-post", { edit: (s) => s.replace("Opening.", "<script>alert(1)</script>") })).html).not.toContain("<script>alert");
   });

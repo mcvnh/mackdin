@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
@@ -93,12 +94,12 @@ const seo: Plugin = {
 
 // The help center: pages at /help made from docs/guide (scripts/help-site.ts). Cloudflare serves
 // help/x.html at /help/x; the development and preview servers do the same here.
-const TYPES: Record<string, string> = { png: "image/png", json: "application/json", html: "text/html; charset=utf-8" };
+const TYPES: Record<string, string> = { png: "image/png", css: "text/css", woff2: "font/woff2", json: "application/json", html: "text/html; charset=utf-8" };
 /** Answers addresses under /name from files made for each request. */
 const serve = (name: string, files: () => Record<string, string | Uint8Array>) => (req: { url?: string }, res: ServerResponse, next: () => void) => {
   const path = (req.url?.split("?")[0] ?? "").replace(/^\/|\/$/g, "");
   if (path !== name && !path.startsWith(`${name}/`)) return next();
-  const file = path === name ? `${name}/index.html` : /\.(png|json)$/.test(path) ? path : `${path}.html`;
+  const file = path === name ? `${name}/index.html` : /\.(png|json|css|woff2)$/.test(path) ? path : `${path}.html`;
   const body = files()[file];
   if (!body) return next();
   res.setHeader("content-type", TYPES[file.split(".").at(-1)!]);
@@ -126,9 +127,24 @@ const blog: Plugin = {
   configurePreviewServer: (server) => void server.middlewares.use(serve("blog", () => previewFiles(site))),
 };
 
+// Styles and fonts for the formulas in blog posts (KaTeX; scripts/blog-site.ts makes their HTML). Every
+// browser the app runs in reads woff2, so the older font files are left out.
+const KATEX = "node_modules/katex/dist";
+const katexFiles = (): Record<string, string | Uint8Array> => ({
+  "katex/katex.css": readFileSync(`${KATEX}/katex.min.css`, "utf8").replace(/,url\([^)]+\.(?:woff|ttf)\) format\("(?:woff|truetype)"\)/g, ""),
+  ...Object.fromEntries(readdirSync(`${KATEX}/fonts`).filter((f) => f.endsWith(".woff2")).map((f) => [`katex/fonts/${f}`, readFileSync(`${KATEX}/fonts/${f}`)])),
+});
+const katexAssets: Plugin = {
+  name: "katex-assets",
+  configureServer: (server) => void server.middlewares.use(serve("katex", katexFiles)),
+  generateBundle() {
+    for (const [fileName, source] of Object.entries(katexFiles())) this.emitFile({ type: "asset", fileName, source });
+  },
+};
+
 // A plain object (no casts), so tools that read this file, such as Cloudflare's Wrangler, can parse it.
 export default defineConfig({
-  plugins: [react(), cleanUrls, seo, help, blog],
+  plugins: [react(), cleanUrls, seo, help, blog, katexAssets],
   server: api ? { proxy: { "/api": { target: api } } } : {},
   optimizeDeps: { exclude: ["eecircuit-engine"] },
   worker: { format: "es" },
