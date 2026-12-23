@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SECURITY_HEADERS } from "../worker/securityHeaders";
 
 // loaded by a computed path: the Worker's own types (Cloudflare's) aren't part of the tests' type check
@@ -47,5 +47,35 @@ describe("request limit by address", () => {
     expect((await call("/api/auth/callback/google?state=x", { API_LIMITER })).status).toBe(429);
     expect(keys[0]).toBe("auth:192.0.2.1");
     expect((await call("/api/auth/get-session", { API_LIMITER })).status).toBe(200);
+  });
+});
+
+describe("public answers in browsers", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const HOURS = "public, max-age=14400";
+
+  // Cloudflare raises a short max-age on the copies it keeps to 4 hours
+  const kept = (cacheControl: string) =>
+    vi.stubGlobal("caches", { default: { match: async () => new Response("{}", { headers: { "cache-control": cacheControl } }), put: async () => {} } });
+
+  it.each(["/api/circuits/abcdEFGH23/public", "/api/circuits/abcdEFGH23/image", "/api/shares/ab3dEf9h", "/api/shares/ab3dEf9h/image", "/blog/"])("%s is asked for again every time", async (path) => {
+    kept(HOURS);
+    const res = await call(path);
+    expect([res.status, res.headers.get("cache-control")]).toEqual([200, "no-cache"]);
+  });
+
+  it("a blog picture, whose address changes with it, stays in the browser", async () => {
+    const forGood = "public, max-age=31536000, immutable";
+    kept(forGood);
+    expect((await call("/blog/a-post/0123456789abcdef/cover.png")).headers.get("cache-control")).toBe(forGood);
+  });
+
+  it("Cloudflare is given the answer with its own time", async () => {
+    const put: Response[] = [];
+    vi.stubGlobal("caches", { default: { match: async () => undefined, put: async (_: Request, r: Response) => void put.push(r) } });
+    const first = { bind: () => first, first: async () => ({ n: 0 }), all: async () => ({ results: [] }) };
+    const res = await call("/blog/", { DB: { prepare: () => first, batch: async () => [], exec: async () => ({}) } });
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    expect(put.map((r) => r.headers.get("cache-control"))).toEqual(["public, max-age=300"]);
   });
 });

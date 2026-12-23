@@ -20,18 +20,6 @@ const page = (html: string, status = 200) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": status === 200 ? `public, max-age=${BLOG_MAX_AGE}` : "no-store" } });
 const moved = (origin: string, to: string) => new Response(null, { status: 308, headers: { location: origin + to } });
 
-/**
- * A page as it goes to the browser, which must ask for it again on every visit. Cloudflare raises a short
- * max-age on the copies it keeps to hours, and a reader would miss new posts for that long. Pictures stay
- * in the browser: a changed one has another address.
- */
-export function forBrowser(res: Response): Response {
-  if (!res.ok || res.headers.get("content-type") === "image/png") return res;
-  const out = new Response(res.body, res);
-  out.headers.set("cache-control", "no-cache");
-  return out;
-}
-
 const SUMMARY = `slug, title, description, level, date, minutes, version`;
 
 export async function handleBlog(path: string, origin: string, db: DB, images?: Bucket): Promise<Response> {
