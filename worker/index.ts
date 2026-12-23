@@ -1,6 +1,6 @@
 /**
- * MackDin' Worker. Cloudflare serves the built app (dist/) as static files; only /api/* reaches
- * this code (see run_worker_first in wrangler.jsonc).
+ * MackDin' Worker. Cloudflare serves the built app (dist/) as static files; only the addresses
+ * below reach this code (see run_worker_first in wrangler.jsonc).
  *
  *   /api/auth/*      sign in, sign out, session, delete account (Better Auth)
  *   /api/config      which sign-in methods this deployment offers, and its Google client ID (for Drive)
@@ -11,10 +11,12 @@
  *   /api/admin*      the owner's dashboard, for accounts without limits only (worker/admin.ts)
  *   /c/<id>          a circuit's page: the app, with the circuit's preview tags if its owner shared it
  *                    (worker/circuitShares.ts)
+ *   /blog*           the blog: posts from the database, pictures from R2 (worker/blog.ts)
  *   /s/<id>          a share link's page: the app, with that link's title, description and preview
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { handleAdmin } from "./admin";
+import { handleBlog } from "./blog";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
@@ -70,6 +72,8 @@ const app = {
         if (res.ok && edge) ctx.waitUntil(edge.put(k, res.clone()));
         return res;
       };
+
+      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images));
 
       // a share link's page: the app's index.html with this link's preview tags. The page itself is
       // never cached (it names the current build's files); the link's details are.

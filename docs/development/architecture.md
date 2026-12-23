@@ -140,7 +140,7 @@ erDiagram
   }
 ```
 
-`user`, `session`, `account` and `verification` belong to Better Auth. Deleting a user deletes the rows that belong to them. Preview pictures are in R2, under `circuits/<id>` and `shares/<id>`.
+`blog_posts` has the published blog posts and `blog_files` what they were made from; neither belongs to a user. `user`, `session`, `account` and `verification` belong to Better Auth. Deleting a user deletes the rows that belong to them. Preview pictures are in R2, under `circuits/<id>` and `shares/<id>`, and the blog's under `blog/<slug>/<version>/`.
 
 ## User components
 

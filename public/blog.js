@@ -1,4 +1,4 @@
-/* The blog's circuits (/blog): "Run it here" swaps a circuit's picture for the live simulator, which is
+/* The blog's circuits (worker/blogPages.ts): "Run it here" swaps a circuit's picture for the live simulator, which is
    too large to load for everyone who opens the page. Without this file, "Open in the editor" still works. */
 for (const button of document.querySelectorAll("[data-run]")) {
   button.hidden = false;

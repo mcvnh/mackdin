@@ -1,4 +1,4 @@
-/* The blog (/blog), on top of legal.css and help.css. Pages are built by scripts/blog-site.ts. */
+/* The blog (/blog), on top of legal.css and help.css. Pages are built by worker/blogPages.ts. */
 :root {
   --beginner: #15803d;
   --intermediate: #1d4ed8;
@@ -112,9 +112,6 @@ div.draft ul {
 }
 .card p:not(.facts) {
   margin: 0;
-}
-.card .draft {
-  margin-top: 8px;
 }
 .pager {
   display: flex;

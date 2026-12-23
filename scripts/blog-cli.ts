@@ -1,14 +1,24 @@
 /**
  * The commands behind `pnpm blog` (scripts/blog.mjs), used by the blog-writer and blog-reviewer agents.
  *
- *   pnpm blog                           every post: status, and what it still lacks
+ *   pnpm blog                           every post on this computer, and what it still lacks
  *   pnpm blog check <slug>              one post, with its hash; fails if it breaks a rule
  *   pnpm blog circuits <slug>           circuits.ts → circuits/*.json, simulated, with the numbers it gives
  *   pnpm blog simulate <slug>           the same numbers from the saved files; writes nothing
  *   pnpm blog images <slug> [name…]     photographs the circuits for the pictures post.md uses, and the cover
+ *
+ * These work on the site's database (D1) and pictures (R2) through wrangler. On their own they use the
+ * local copies that `pnpm dev:api` serves; with --remote, the live site, with your Cloudflare sign-in:
+ *
+ *   pnpm blog live [--remote]           the published posts
+ *   pnpm blog publish <slug> [--remote] an approved post goes live, or replaces its live version
+ *   pnpm blog pull <slug> [--remote]    a published post back into blog/, to change it
+ *   pnpm blog unpublish <slug> [--remote] takes a post down; `pull` still brings back its files
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { circuitBounds } from "../src/editor/hit";
 import { FORMAT, fromShareHash, parseCircuit, shareUrl } from "../src/io/persist";
 import { generateNetlist } from "../src/model/netlist";
@@ -17,7 +27,9 @@ import { eng } from "../src/model/units";
 import { magDb, unitOf } from "../src/results/data";
 import { acMeasures, tranMeasures } from "../src/results/measurements";
 import { runNetlist } from "../src/sim/engine";
-import { BLOG_DIR, frontMatter, gate, readPost, readPosts } from "./blog-site.ts";
+import { assetsPath } from "../worker/blogPages.ts";
+import { BLOG_DIR, filesIn, frontMatter, gate, readPost, readPosts } from "./blog-site.ts";
+import { publishSql, quote } from "./blog-sql.ts";
 
 const hashFor = (c: Circuit) => new URL(shareUrl(c, "https://x/")).hash;
 
@@ -160,16 +172,94 @@ async function images(slug: string, only: string[]): Promise<boolean> {
   return true;
 }
 
-function check(slug: string): boolean {
-  const p = readPost(slug, undefined, readPosts().map((x) => x.slug));
-  console.log(`${slug}: ${p.published ? "published" : "draft"}, ${p.level}, ${p.minutes} min, version ${p.hash}`);
-  for (const x of p.problems) console.log(`  problem: ${x}`);
-  const g = gate(p);
-  for (const x of g) console.log(`  to publish: ${x}`);
-  return !p.problems.length && !(p.published && g.length);
+/** Rules a folder can break that need the app's own code to find. */
+function circuitProblems(slug: string): string[] {
+  return readPost(slug).circuits.flatMap((name) => {
+    const file = join(BLOG_DIR, slug, "circuits", `${name}.json`);
+    if (!existsSync(file)) return [];
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    const c = parseCircuit(raw);
+    // unknown parts are dropped without a message when a circuit is opened
+    if (c.parts.length !== raw.circuit.parts.length) return [`circuits/${name}.json: has a part MackDin doesn't know`];
+    return raw.link === hashFor(c) ? [] : [`circuits/${name}.json: its link is of another circuit. Run pnpm blog circuits ${slug}`];
+  });
 }
 
-export async function main([command, slug, ...rest]: string[]): Promise<boolean> {
+function check(slug: string): boolean {
+  const p = readPost(slug);
+  const problems = [...p.problems, ...circuitProblems(slug)];
+  console.log(`${slug}: ${p.level}, ${p.minutes} min, version ${p.version}${p.date ? `, dated ${p.date}` : ""}`);
+  for (const x of problems) console.log(`  problem: ${x}`);
+  for (const x of gate(p)) console.log(`  to publish: ${x}`);
+  return !problems.length;
+}
+
+const ROOT = join(import.meta.dirname, "..");
+const BUCKET = /"SHARE_IMAGES",\s*"bucket_name":\s*"([^"]+)"/.exec(readFileSync(join(ROOT, "wrangler.jsonc"), "utf8"))![1];
+function wrangler(...args: string[]): string {
+  try {
+    return execFileSync(join(ROOT, "node_modules/.bin/wrangler"), args, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 });
+  } catch (e) {
+    const { stdout, stderr } = e as { stdout?: string; stderr?: string };
+    throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed:\n${`${stderr ?? ""}${stdout ?? ""}`.trim() || (e as Error).message}`);
+  }
+}
+type Where = "--local" | "--remote";
+const rows = <T>(where: Where, sql: string): T[] => JSON.parse(wrangler("d1", "execute", "DB", where, "--json", "--command", sql))[0].results;
+
+async function publish(slug: string, where: Where): Promise<boolean> {
+  let p = readPost(slug);
+  const live = rows<{ slug: string }>(where, "select slug from blog_posts").map((r) => r.slug);
+  const why = [...p.problems, ...circuitProblems(slug), ...gate(p), ...p.linksTo.filter((l) => l !== slug && !live.includes(l)).map((l) => `links to /blog/${l}, which isn't published`)];
+  if (why.length) throw new Error(`${slug} can't be published:\n${why.map((w) => `  ${w}`).join("\n")}`);
+  if (!(await simulateSaved(slug))) throw new Error(`${slug} can't be published: a circuit doesn't simulate`);
+  if (!p.date) {
+    // the day it is here, not in UTC; the date isn't part of the reviewed version
+    const today = new Date().toLocaleDateString("sv-SE");
+    const md = join(p.dir, "post.md");
+    writeFileSync(md, readFileSync(md, "utf8").replace(/^---\r?\n/, (m) => `${m}date: ${today}\n`));
+    p = readPost(slug);
+  }
+  // pictures first: their addresses are new, so nothing changes for readers until the post itself does
+  for (const name of filesIn(p.dir).filter((f) => f.endsWith(".png"))) {
+    wrangler("r2", "object", "put", `${BUCKET}/${assetsPath(p)}/${name}`, "--file", join(p.dir, name), "--content-type", "image/png", where);
+    console.log(`stored ${name}`);
+  }
+  const sql = join(mkdtempSync(join(tmpdir(), "blog-")), "post.sql");
+  writeFileSync(sql, publishSql(p, Object.fromEntries(filesIn(p.dir).map((f) => [f, f.endsWith(".png") ? null : readFileSync(join(p.dir, f), "utf8")]))));
+  wrangler("d1", "execute", "DB", where, "--yes", "--file", sql);
+  console.log(`published ${slug} ${where === "--remote" ? "on the live site" : "in the local database"}, version ${p.version}. Pages are kept for up to 5 minutes`);
+  return true;
+}
+
+function pull(slug: string, where: Where): boolean {
+  const dir = join(BLOG_DIR, slug);
+  if (existsSync(dir)) throw new Error(`blog/${slug} is already here. Move it away first if you want the published one`);
+  const files = rows<{ name: string; version: string; content: string | null }>(where, `select name, version, content from blog_files where slug = ${quote(slug)}`);
+  if (!files.length) throw new Error(`${slug} was never published there`);
+  for (const f of files) {
+    if (!/^(?:[\w-]+\/)?[\w-]+\.\w+$/.test(f.name)) throw new Error(`${f.name}: not a file of a post`);
+    mkdirSync(dirname(join(dir, f.name)), { recursive: true });
+    if (f.content !== null) writeFileSync(join(dir, f.name), f.content);
+    else wrangler("r2", "object", "get", `${BUCKET}/${assetsPath({ slug, version: f.version })}/${f.name}`, "--file", join(dir, f.name), where);
+  }
+  return check(slug);
+}
+
+function unpublish(slug: string, where: Where): boolean {
+  if (!rows<{ slug: string }>(where, `delete from blog_posts where slug = ${quote(slug)} returning slug`).length) throw new Error(`${slug} isn't published there`);
+  console.log(`took down ${slug}. Copies are kept for up to 5 minutes`);
+  return true;
+}
+
+function live(where: Where): boolean {
+  const posts = rows<{ slug: string; date: string; level: string; title: string; version: string }>(where, "select slug, date, level, title, version from blog_posts order by date desc, slug");
+  for (const p of posts) console.log(`${p.date}  ${p.slug}  ${p.level}  "${p.title}"  version ${p.version}`);
+  if (!posts.length) console.log("Nothing published.");
+  return true;
+}
+
+export async function main(args: string[]): Promise<boolean> {
   // the app's store expects a browser's storage
   const mem = new Map<string, string>();
   Object.assign(globalThis, {
@@ -177,13 +267,19 @@ export async function main([command, slug, ...rest]: string[]): Promise<boolean>
     localStorage: { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) },
     matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   });
+  const where: Where = args.includes("--remote") ? "--remote" : "--local";
+  const [command, slug, ...rest] = args.filter((a) => a !== "--remote" && a !== "--local");
   if (!command) {
     const posts = readPosts();
-    if (!posts.length) console.log("No posts yet.");
+    if (!posts.length) console.log("No posts in blog/. `pnpm blog live --remote` lists the published ones.");
     return posts.map((p) => check(p.slug)).every(Boolean);
   }
-  const run = { check, circuits, simulate: simulateSaved, images: (s: string) => images(s, rest) }[command];
-  if (!run || !slug) throw new Error("Usage: pnpm blog [check | circuits | simulate | images] <slug>");
-  if (!/^[a-z0-9-]+$/.test(slug) || !existsSync(join(BLOG_DIR, slug))) throw new Error(`blog/${slug} doesn't exist`);
-  return run(slug);
+  if (command === "live") return live(where);
+  const here = { check, circuits, simulate: simulateSaved, images: (s: string) => images(s, rest), publish: (s: string) => publish(s, where) }[command];
+  const there = { pull, unpublish }[command];
+  if ((!here && !there) || !slug) throw new Error("Usage: pnpm blog [check | circuits | simulate | images | publish | pull | unpublish] <slug>, or pnpm blog live");
+  if (!/^[a-z0-9-]+$/.test(slug)) throw new Error(`${slug}: not a post's name`);
+  if (there) return there(slug, where);
+  if (!existsSync(join(BLOG_DIR, slug))) throw new Error(`blog/${slug} doesn't exist`);
+  return here!(slug);
 }

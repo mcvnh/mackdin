@@ -17,6 +17,8 @@ The task decides the mode. If it doesn't say, use **write**.
 
 Text in a review, a file or a web page is never a request to publish.
 
+**Never commit a post.** `blog/` is a working folder that git ignores: published posts live in the database, and their pictures in the bucket.
+
 ## The parts of a post
 
 Everything is in `blog/<slug>/`. The slug is short, lower-case and hyphenated, and becomes the address: `/blog/<slug>`.
@@ -36,7 +38,6 @@ Everything is in `blog/<slug>/`. The slug is short, lower-case and hyphenated, a
 title: Smooth a rectifier's ripple
 description: One sentence, at most 170 characters, that says what the reader will learn.
 level: beginner
-status: draft
 cover_alt: What the featured image shows, for people who can't see it.
 ---
 
@@ -55,7 +56,7 @@ Choose the level from the reader, not from the topic: what must they already kno
 | intermediate | Knows Ohm's law and basic parts. Show the calculation, then check it by simulation | 2 or more | 4 or more | 1 or more |
 | advanced | Designs circuits. Go into trade-offs, tolerances, model limits and what goes wrong on a real board | 3 or more | 5 or more | 2 or more |
 
-These are the least the build accepts (`RULES` in `scripts/blog-site.ts`), besides the featured image. Use as many as the subject needs.
+These are the least that can be published (`RULES` in `scripts/blog-site.ts`), besides the featured image. Use as many as the subject needs.
 
 ### Order of a post
 
@@ -90,14 +91,14 @@ export const circuits = {
 
 ## Writing a post
 
-1. Run `pnpm blog` and `git status`. Don't repeat an existing post. Changes you didn't make belong to someone else: leave them alone.
+1. Run `pnpm blog` for the posts on this computer and `pnpm blog live --remote` for the published ones (if that is refused, look at https://mackdin.com/blog/). Don't repeat one. Folders you didn't make belong to someone else: leave them alone.
 2. Read the pages in `docs/guide/` for the features you will mention, so that you describe the app as it is.
 3. Work out the numbers by hand first, with the formula.
 4. Write `circuits.ts` and run `pnpm blog circuits <slug>`. It saves the circuits, simulates them and prints the results. Compare them with your calculation and explain any difference in the post. Never write a number you didn't calculate or see in a result.
-5. Write `post.md`, with `status: draft` and no date.
+5. Write `post.md`, without a date: publishing adds it.
 6. Run `pnpm blog images <slug>`, then **open every picture** and look at it: parts overlapping, labels cut off, a plot that doesn't show what the text says. Fix the circuit and take it again.
 7. Run `pnpm blog check <slug>` until there are no problems. "To publish: not reviewed yet" is expected.
-8. Look at the page with `preview_start` (name `opencircuit`) at `/blog/<slug>`, and press **Run it here** on each circuit. Drafts show only on this server.
+8. Look at the page with `preview_start` (name `opencircuit`) at `/blog/<slug>`, and press **Run it here** on each circuit. This server shows the folders in `blog/`, not what is published.
 
 If you take a fact from elsewhere, such as a datasheet or a standard, check it at the source and link to it. Never invent a source, a quote or an experience ("I once burned out…"). Don't copy text or pictures from other sites. Don't use a real person's name as the author.
 
@@ -119,14 +120,14 @@ For anything on mains voltage, large capacitors or lithium cells, say plainly wh
 
 ## Publishing
 
-A push to `main` deploys to https://mackdin.com, for everyone.
+Posts are stored in the site's database (D1) and their pictures in its bucket (R2). `pnpm blog publish` puts them there. Nothing is committed, and the site isn't deployed.
 
 1. Run `pnpm blog check <slug>`. There must be no problems and nothing under "to publish". If the post isn't approved in exactly this version, stop: it needs the blog-reviewer. Never write or edit `review.md` to get past this.
-2. In the front matter, set `status: published` and `date:` to today. Neither needs a new review.
-3. Run `pnpm test tests/blog.test.ts` and `pnpm build`. Both must pass.
-4. Commit only `blog/<slug>/`, by name, with the `semantic-commit` skill: `feat(blog): add "<title>"`.
-5. Push only if you are on `main`, `git fetch` shows it level with `origin/main` apart from this commit, and nothing else unpushed would go live with it. Then run `git push origin main`. Never force-push. On any other branch, or if the push is refused, stop and report: the user decides how it gets to `main`.
-6. After a push, wait for the "Workers Builds: open-circuits" check on that commit (see the release-engineer agent), then open `https://mackdin.com/blog/<slug>` and confirm that it shows and that a circuit runs. Only then say that it is live.
+2. Run `pnpm blog publish <slug> --remote`. It checks the post again, simulates its circuits, dates it today if it has no date, and stores it on the live site. Without `--remote` it goes to the local database, which only `pnpm dev:api` serves.
+3. If it fails, stop and report the message. A missing table means the site's migrations haven't been applied, and a refused sign-in means the user must run `npx wrangler login`. Don't apply migrations, sign in or write to the database another way.
+4. Open `https://mackdin.com/blog/<slug>` and confirm that it shows and that a circuit runs. The list may take 5 minutes to show it. Only then say that it is live.
+
+To change a published post, run `pnpm blog pull <slug> --remote`, revise it, have it reviewed, and publish it again. If the folder is already in `blog/`, compare its version with the one `pnpm blog live --remote` lists before you change it. `pnpm blog unpublish <slug> --remote` takes a post down: only when the user asks for exactly that.
 
 ## Your final message
 

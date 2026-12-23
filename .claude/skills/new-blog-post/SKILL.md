@@ -9,11 +9,11 @@ You run the process. The blog-writer agent writes and publishes, and the blog-re
 
 ## 1. Agree on the post
 
-Run `pnpm blog` to see the posts there are, drafts included.
+Run `pnpm blog` for the posts being written on this computer, and `pnpm blog live --remote` for the published ones. Posts are never committed to git: `blog/` is ignored, and publishing stores a post in the site's database (D1) and its pictures in the bucket (R2).
 
 You need a topic, a level (beginner, intermediate or advanced) and what the reader should be able to do at the end. Take what the user gave, and choose the rest yourself. Ask only if there is no topic: offer three that fit the simulator and aren't covered yet, each with a level.
 
-If the user wants to continue a draft, start at the step it has reached.
+If the user wants to continue a draft, start at the step it has reached. To change a published post, bring it back with `pnpm blog pull <slug> --remote`, then continue at step 2.
 
 ## 2. Write
 
@@ -36,6 +36,6 @@ If the user asks for changes, have the writer make them and review again: any ch
 
 Only after the user has said yes to publishing **this** post. A request to "write a post" isn't that. Start the **blog-writer** agent in publish mode, and tell it that the user approved publishing.
 
-Pushing to `main` puts the post on https://mackdin.com. On another branch the writer only commits: ask the user how they want it merged. Report it as live only when the live page has been seen.
+`pnpm blog publish <slug> --remote` puts the post on https://mackdin.com at once, without a commit or a deploy. Report it as live only when the live page has been seen.
 
 If an agent of that name isn't available in this session, start a general-purpose agent and tell it to follow `.claude/agents/blog-writer.md` or `.claude/agents/blog-reviewer.md`.

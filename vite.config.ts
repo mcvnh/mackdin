@@ -1,7 +1,8 @@
+import type { ServerResponse } from "node:http";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
-import { blogFiles, blogUrls } from "./scripts/blog-site.ts";
+import { previewFiles } from "./scripts/blog-site.ts";
 import { helpFiles, helpUrls } from "./scripts/help-site.ts";
 
 // With OC_API set (`pnpm dev:accounts`), /api goes to the Worker running under `pnpm dev:api`, so
@@ -23,7 +24,7 @@ const cleanUrls: Plugin = {
 // The site's public address, for the home page's canonical link, link-preview tags, robots.txt,
 // sitemap.xml and llms.txt. Set SITE_URL when building for another address.
 const site = (process.env.SITE_URL ?? "https://mackdin.com").replace(/\/+$/, "");
-const SITE_PAGES = ["/", ...helpUrls(), ...blogUrls(), "/privacy", "/terms"];
+const SITE_PAGES = ["/", ...helpUrls(), "/blog/", "/privacy", "/terms"];
 // llms.txt (https://llmstxt.org): a plain summary of the site for AI assistants and the tools
 // that read sites on their behalf.
 const llmsTxt = `# MackDin
@@ -65,7 +66,7 @@ const siteFiles: Record<string, { type: string; body: string }> = {
   "robots.txt": {
     type: "text/plain",
     // embeds (/e/) say noindex themselves, so they stay crawlable for that to be seen
-    body: `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${site}/sitemap.xml\n`,
+    body: `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${site}/sitemap.xml\nSitemap: ${site}/blog/sitemap.xml\n`,
   },
   "sitemap.xml": {
     type: "application/xml",
@@ -90,40 +91,40 @@ const seo: Plugin = {
   },
 };
 
-// The help center at /help, made from docs/guide (scripts/help-site.ts), and the blog at /blog, made
-// from blog/ (scripts/blog-site.ts). Cloudflare serves help/x.html at /help/x; the development and
-// preview servers do the same here.
+// The help center: pages at /help made from docs/guide (scripts/help-site.ts). Cloudflare serves
+// help/x.html at /help/x; the development and preview servers do the same here.
 const TYPES: Record<string, string> = { png: "image/png", json: "application/json", html: "text/html; charset=utf-8" };
-const pages = (name: string, dev: () => Record<string, string | Uint8Array>, build = dev): Plugin => ({
-  name: `${name}-pages`,
-  configureServer: (server) =>
-    void server.middlewares.use((req, res, next) => {
-      const path = (req.url?.split("?")[0] ?? "").replace(/^\/|\/$/g, "");
-      if (path !== name && !path.startsWith(`${name}/`)) return next();
-      const file = path === name ? `${name}/index.html` : /\.(png|json)$/.test(path) ? path : `${path}.html`;
-      const body = dev()[file];
-      if (!body) return next();
-      res.setHeader("content-type", TYPES[file.split(".").at(-1)!]);
-      res.end(body);
-    }),
+/** Answers addresses under /name from files made for each request. */
+const serve = (name: string, files: () => Record<string, string | Uint8Array>) => (req: { url?: string }, res: ServerResponse, next: () => void) => {
+  const path = (req.url?.split("?")[0] ?? "").replace(/^\/|\/$/g, "");
+  if (path !== name && !path.startsWith(`${name}/`)) return next();
+  const file = path === name ? `${name}/index.html` : /\.(png|json)$/.test(path) ? path : `${path}.html`;
+  const body = files()[file];
+  if (!body) return next();
+  res.setHeader("content-type", TYPES[file.split(".").at(-1)!]);
+  res.end(body);
+};
+const help: Plugin = {
+  name: "help-center",
+  configureServer: (server) => void server.middlewares.use(serve("help", () => helpFiles(site))),
   configurePreviewServer: (server) =>
     void server.middlewares.use((req, _res, next) => {
       const path = req.url?.split("?")[0].replace(/\/$/, "") ?? "";
-      if (path === `/${name}`) req.url = `/${name}/index.html`;
-      else if (path.startsWith(`/${name}/`) && /^[\w/-]+$/.test(path)) req.url = `${path}.html`;
+      if (path === "/help") req.url = "/help/index.html";
+      else if (/^\/help\/[\w-]+$/.test(path)) req.url = `${path}.html`;
       next();
     }),
   generateBundle() {
-    for (const [fileName, source] of Object.entries(build())) this.emitFile({ type: "asset", fileName, source });
+    for (const [fileName, source] of Object.entries(helpFiles(site))) this.emitFile({ type: "asset", fileName, source });
   },
-});
-const help = pages("help", () => helpFiles(site));
-// drafts show in development only
-const blog = pages(
-  "blog",
-  () => blogFiles(site, { drafts: true }),
-  () => blogFiles(site),
-);
+};
+// The blog is the Worker's (worker/blog.ts), so it isn't in the build. These servers show the posts being
+// written on this computer (scripts/blog-site.ts).
+const blog: Plugin = {
+  name: "blog-preview",
+  configureServer: (server) => void server.middlewares.use(serve("blog", () => previewFiles(site))),
+  configurePreviewServer: (server) => void server.middlewares.use(serve("blog", () => previewFiles(site))),
+};
 
 // A plain object (no casts), so tools that read this file, such as Cloudflare's Wrangler, can parse it.
 export default defineConfig({

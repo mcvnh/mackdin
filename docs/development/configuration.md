@@ -35,9 +35,9 @@ Accounts appear once at least one sign-in provider has both its id and its secre
 
 | Binding | Kind | Without it |
 | --- | --- | --- |
-| `DB` | D1 database | Accounts don't work |
+| `DB` | D1 database | Accounts and the blog don't work |
 | `ASSETS` | The built app | `/s/` and `/c/` pages can't be served |
-| `SHARE_IMAGES` | R2 bucket | Links have no preview picture |
+| `SHARE_IMAGES` | R2 bucket | Links have no preview picture, and blog posts no pictures |
 | `API_LIMITER` | Rate limiter: 120 requests in 60 s | Requests aren't limited |
 
 The Worker, database and bucket still carry the app's old name (`open-circuits`, `opencircuits`, `opencircuits-share-images`). That is deliberate: renaming them would mean moving live data.

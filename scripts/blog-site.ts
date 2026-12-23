@@ -1,62 +1,45 @@
 /**
- * The blog at /blog: static pages made from blog/<slug>/, in the look of the help center.
+ * Blog posts while they are being written: folders in blog/ on the writer's computer, which git ignores.
+ * `pnpm blog publish` (scripts/blog-cli.ts) puts a post in D1 and its pictures in R2, where the Worker
+ * reads them (worker/blog.ts). This file reads a post's folder, checks it and turns it into HTML.
  *
- *   blog/<slug>/post.md              front matter (title, description, level, status, date, cover_alt) and text
+ *   blog/<slug>/post.md              front matter (title, description, level, cover_alt, date) and text
  *   blog/<slug>/cover.png            the featured image, 1200×630, also the link preview
  *   blog/<slug>/circuits.ts          the post's circuits, built with CircuitBuilder
- *   blog/<slug>/circuits/<name>.json made from circuits.ts by `pnpm blog circuits <slug>`, each with its
- *                                    `link` (#c=…), so that building the site needs none of the app's code
+ *   blog/<slug>/circuits/<name>.json made from circuits.ts by `pnpm blog circuits <slug>`, with its `link` (#c=…)
  *   blog/<slug>/images/<name>.png    pictures, most of them made by `pnpm blog images <slug>`
  *   blog/<slug>/review.md            the reviewer's verdict, with the hash of the version it is about
  *
- * What a post must have depends on its level (RULES). A post is only built when its status is
- * `published`, and then it must follow the rules and have an approving review of exactly this version:
- * otherwise the build stops. The dev server shows drafts too, with what they still lack.
+ * What a post must have depends on its level (RULES). It can only be published if it follows them and has
+ * an approving review of exactly this version. The dev server shows the folders at /blog, with what each lacks.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Marked, type Token, type Tokens } from "marked";
-import { BRAND, esc, helpUrls, plain, pngSize, slug as anchorOf, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "./help-site.ts";
+import { assetsPath, COVER, LEVELS, listPage, listUrl, pageCount, PER_PAGE, postPage, type Level, type PostPage } from "../worker/blogPages.ts";
+import { esc } from "../worker/pageParts.ts";
+import { helpUrls, plain, pngSize, slug as anchorOf } from "./help-site.ts";
 
 export const BLOG_DIR = resolve(import.meta.dirname, "../blog");
-export const PER_PAGE = 6;
 
-export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
-export type Level = (typeof LEVELS)[number];
 /** The least a post needs, by level, besides a featured image. */
 export const RULES: Record<Level, { images: number; steps: number; circuits: number }> = {
   beginner: { images: 1, steps: 3, circuits: 1 },
   intermediate: { images: 2, steps: 4, circuits: 1 },
   advanced: { images: 3, steps: 5, circuits: 2 },
 };
-const LEVEL_NOTE: Record<Level, string> = {
-  beginner: "No background needed",
-  intermediate: "For readers who know Ohm's law and basic parts",
-  advanced: "For readers who design circuits",
-};
-const COVER = { width: 1200, height: 630 };
 
-type Entry = { file: string; url: string };
-export interface Post {
-  slug: string;
+export interface Post extends PostPage {
   dir: string;
-  title: string;
-  description: string;
-  level: Level;
-  date: string;
-  coverAlt: string;
-  published: boolean;
-  minutes: number;
-  html: string;
-  /** pictures and circuits the post shows, by the name used in post.md */
-  images: string[];
+  /** the circuits the post shows, by name */
   circuits: string[];
-  /** identifies this version of the post: what a review is about */
-  hash: string;
-  /** what stands between this post and being published, besides its status */
+  /** other posts it links to: they must be published before it is */
+  linksTo: string[];
+  /** what breaks the rules */
   problems: string[];
-  assets: Entry[];
+  /** pictures the post uses, relative to its folder */
+  pictures: string[];
 }
 
 /** The `key: value` lines between the `---` lines at the top of a file, and the text after them. */
@@ -70,13 +53,14 @@ export function frontMatter(source: string): { meta: Record<string, string>; bod
   return { meta, body: m ? source.slice(m[0].length) : source };
 }
 
-const filesIn = (dir: string, under = ""): string[] =>
+/** A folder's files, sorted, without hidden ones. */
+export const filesIn = (dir: string, under = ""): string[] =>
   readdirSync(join(dir, under), { withFileTypes: true })
     .filter((e) => !e.name.startsWith("."))
     .flatMap((e) => (e.isDirectory() ? filesIn(dir, `${under}${e.name}/`) : `${under}${e.name}`))
     .sort();
 
-/** Changes with anything a reader sees; publishing (status, date) and the review itself don't count. */
+/** Changes with anything a reader sees; its date and the review itself don't count. */
 function hashOf(dir: string): string {
   const h = createHash("sha256");
   for (const f of filesIn(dir)) {
@@ -84,7 +68,7 @@ function hashOf(dir: string): string {
     let data: string | Buffer = readFileSync(join(dir, f));
     if (f === "post.md") {
       const { meta, body } = frontMatter(data.toString("utf8"));
-      data = JSON.stringify([Object.entries(meta).filter(([k]) => k !== "status" && k !== "date"), body]);
+      data = JSON.stringify([Object.entries(meta).filter(([k]) => k !== "date"), body]);
     }
     h.update(`${f}\0${data.length}\0`).update(data);
   }
@@ -100,13 +84,15 @@ function circuitLink(tokens: Token[] | undefined): Tokens.Link | undefined {
   return link && /^circuits\/[\w-]+\.json$/.test(link.href) ? link : undefined;
 }
 
-export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string[] = []): Post {
+export function readPost(slug: string, dir = join(BLOG_DIR, slug)): Post {
   const { meta, body } = frontMatter(readFileSync(join(dir, "post.md"), "utf8"));
   const problems: string[] = [];
-  const url = `/blog/${slug}`;
+  const version = hashOf(dir);
+  const url = `/${assetsPath({ slug, version })}`;
   const images = new Set<string>();
+  const linksTo = new Set<string>();
   const circuits: string[] = [];
-  const assets = new Map<string, Entry>();
+  const pictures = new Set<string>();
   const seen = new Map<string, number>();
   const steps: number[] = [];
   let lastSection = "";
@@ -119,7 +105,7 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string
       problems.push(`${name}: no such picture (PNG files in images/)`);
       return { src: "", size: "" };
     }
-    assets.set(name, { file, url: `${url}/${name}` });
+    pictures.add(name);
     const { width, height } = pngSize(file);
     return { src: `${url}/${name}`, size: ` width="${width}" height="${height}"` };
   };
@@ -145,7 +131,9 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string
   const checkLink = (to: string) => {
     if (/^(https:|mailto:)/.test(to) || to.startsWith("#")) return;
     const path = to.split(/[?#]/)[0];
-    const pages = ["/", "/app", "/blog/", "/privacy", "/terms", ...helpUrls(), ...known.map((s) => `/blog/${s}`)];
+    const post = /^\/blog\/([a-z0-9-]+)$/.exec(path)?.[1];
+    if (post) return void linksTo.add(post);
+    const pages = ["/", "/app", "/blog/", "/privacy", "/terms", ...helpUrls()];
     if (!pages.includes(path)) problems.push(`link to ${to}: no such page. Use an https:// address or one of this site's, such as /help/results`);
   };
 
@@ -187,7 +175,9 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string
       html: ({ text }) => esc(text),
     },
   });
-  const html = (marked.parse(body, { async: false }) as string).replace(/<table>/g, '<div class="table" tabindex="0"><table>').replace(/<\/table>/g, "</table></div>")
+  const html = (marked.parse(body, { async: false }) as string)
+    .replace(/<table>/g, '<div class="table" tabindex="0"><table>')
+    .replace(/<\/table>/g, "</table></div>")
     // "200 Ω" stays on one line; code is left as it is, to be copied
     .replace(/<code>[\s\S]*?<\/code>|(\d) (?=(?:[pnµmkMG]?(?:V|A|W|Ω|F|H|Hz|s)|dB|°C)(?!\w))/g, (all, digit?: string) => (digit ? `${digit}&nbsp;` : all));
 
@@ -195,7 +185,6 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string
   for (const k of ["title", "description", "cover_alt"]) if (!meta[k]) problems.push(`front matter: ${k} is missing`);
   if ((meta.description ?? "").length > 170) problems.push("front matter: description is over 170 characters, which search results cut");
   if (!level) problems.push(`front matter: level must be ${LEVELS.join(", ")}`);
-  if (meta.status !== "draft" && meta.status !== "published") problems.push("front matter: status must be draft or published");
   if (meta.date && !validDate(meta.date)) problems.push("front matter: date must be a real date, YYYY-MM-DD");
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) || slug === "page") problems.push("folder name: use lower-case words and hyphens, and not \"page\"");
 
@@ -224,196 +213,49 @@ export function readPost(slug: string, dir = join(BLOG_DIR, slug), known: string
     level: level ?? "beginner",
     date: meta.date ?? "",
     coverAlt: meta.cover_alt ?? "",
-    published: meta.status === "published",
     minutes: Math.max(1, Math.round(text.split(/\s+/).length / 200)),
     html,
-    images: [...images],
     circuits,
-    hash: hashOf(dir),
+    linksTo: [...linksTo],
+    version,
     problems,
-    assets: [...assets.values()],
+    pictures: [...pictures],
   };
 }
 
-/** What is missing before this version may be published: an approving review of it, and a date. */
+/** What is missing before this version may be published: an approving review of it. */
 export function gate(post: Post): string[] {
   const file = join(post.dir, "review.md");
   const review = existsSync(file) ? frontMatter(readFileSync(file, "utf8")).meta : null;
-  const out: string[] = [];
-  if (!review) out.push("not reviewed yet (review.md)");
-  else if (review.verdict !== "approved") out.push(`the review's verdict is "${review.verdict ?? ""}"`);
-  else if (review.hash !== post.hash) out.push(`changed since it was approved: the review is of ${review.hash ?? "no version"}, this is ${post.hash}`);
-  if (post.published && !post.date) out.push("a published post needs a date");
-  return out;
+  if (!review) return ["not reviewed yet (review.md)"];
+  if (review.verdict !== "approved") return [`the review's verdict is "${review.verdict ?? ""}"`];
+  if (review.hash !== post.version) return [`changed since it was approved: the review is of ${review.hash ?? "no version"}, this is ${post.version}`];
+  return [];
 }
 
-/** Every post, newest first; drafts without a date come before all others. */
+/** Every post's folder: those never published first, then the newest. */
 export function readPosts(root = BLOG_DIR): Post[] {
   if (!existsSync(root)) return [];
-  const slugs = readdirSync(root).filter((d) => statSync(join(root, d)).isDirectory() && existsSync(join(root, d, "post.md")));
-  return slugs.map((s) => readPost(s, join(root, s), slugs)).sort((a, b) => (b.date || "9999").localeCompare(a.date || "9999") || a.slug.localeCompare(b.slug));
+  return readdirSync(root)
+    .filter((d) => statSync(join(root, d)).isDirectory() && existsSync(join(root, d, "post.md")))
+    .map((s) => readPost(s, join(root, s)))
+    .sort((a, b) => (b.date || "9999").localeCompare(a.date || "9999") || a.slug.localeCompare(b.slug));
 }
 
-/** The published posts. Throws if one breaks the rules, so that it can't go live. */
-function publishable(root?: string): Post[] {
-  const posts = readPosts(root).filter((p) => p.published);
-  const bad = posts.flatMap((p) => {
-    const why = [...p.problems, ...gate(p)];
-    // a link to a draft would lead nowhere on the live site
-    for (const [, to] of p.html.matchAll(/href="\/blog\/([\w-]+)["#?]/g)) if (!posts.some((x) => x.slug === to)) why.push(`links to /blog/${to}, which isn't published`);
-    return why.map((w) => `  blog/${p.slug}: ${w}`);
-  });
-  if (bad.length) throw new Error(`Blog posts marked as published can't be published:\n${bad.join("\n")}`);
-  return posts;
-}
+const notice = (p: Post) => {
+  const lacks = [...p.problems, ...gate(p)];
+  return `<div class="draft"><strong>Local preview.</strong> ${lacks.length ? `Before it can be published:<ul>${lacks.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : "Reviewed and ready to publish."}</div>`;
+};
 
-const pageUrl = (n: number) => (n === 1 ? "/blog/" : `/blog/page/${n}`);
-const pageCount = (posts: Post[]) => Math.max(1, Math.ceil(posts.length / PER_PAGE));
-const badge = (l: Level) => `<span class="level ${l}">${l[0].toUpperCase()}${l.slice(1)}</span>`;
-const day = (d: string) =>
-  d ? `<time datetime="${d}">${new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</time>` : "<span>Not published</span>";
-const facts = (p: Post) => `<p class="facts">${badge(p.level)}${day(p.date)}<span>${p.minutes} min read</span></p>`;
-
-/** Every page's address, for the sitemap. */
-export function blogUrls(root?: string): string[] {
-  const posts = publishable(root);
-  return [...Array.from({ length: pageCount(posts) }, (_, i) => pageUrl(i + 1)), ...posts.map((p) => `/blog/${p.slug}`)];
-}
-
-function shell(o: { site: string; url: string; title: string; description: string; head: string; body: string; home?: boolean }): string {
-  return `<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${esc(o.title)} · MackDin blog</title>
-    <meta name="description" content="${esc(o.description)}" />
-    <link rel="canonical" href="${o.site}${o.url}" />
-    <meta property="og:site_name" content="MackDin" />
-    <meta property="og:title" content="${esc(o.title)}" />
-    <meta property="og:description" content="${esc(o.description)}" />
-    <meta property="og:url" content="${o.site}${o.url}" />
-    <meta name="twitter:card" content="summary_large_image" />
-    ${o.head}
-    <link rel="icon" href="/favicon.svg" />
-    <link rel="stylesheet" href="/legal.css" />
-    <link rel="stylesheet" href="/help.css" />
-    <link rel="stylesheet" href="/blog.css" />
-    <script src="/site.js" defer></script>
-    <script src="/blog.js" defer></script>
-    ${THEME_SCRIPT}
-  </head>
-  <body class="help blog">
-    <a class="skip" href="#content">Skip to the content</a>
-    <header class="top">
-      <nav aria-label="Site">
-        ${BRAND}
-        <a class="help-home" href="/blog/"${o.home ? ' aria-current="page"' : ""}>Blog</a>
-        <a class="to-help" href="/help/">Help</a>
-        ${THEME_BUTTON}
-        <a class="open" href="/app" aria-label="Open the editor"><span>Open the </span>editor</a>
-      </nav>
-    </header>
-    ${o.body}
-    <footer><a href="/">MackDin</a> · <a href="/help/">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
-    ${VIEWER}
-  </body>
-</html>
-`;
-}
-
-function listPage(posts: Post[], n: number, site: string): string {
-  const pages = pageCount(posts);
-  const shown = posts.slice((n - 1) * PER_PAGE, n * PER_PAGE);
-  const step = (to: number, rel: string, label: string) => (to >= 1 && to <= pages ? `<a rel="${rel}" href="${pageUrl(to)}">${label}</a>` : `<span aria-hidden="true">${label}</span>`);
-  const pager =
-    pages > 1
-      ? `<nav class="pager" aria-label="Pages">${step(n - 1, "prev", "Newer")}<ol>${Array.from({ length: pages }, (_, i) => i + 1)
-          .map((i) => `<li><a href="${pageUrl(i)}" aria-label="Page ${i}"${i === n ? ' aria-current="page"' : ""}>${i}</a></li>`)
-          .join("")}</ol>${step(n + 1, "next", "Older")}</nav>`
-      : "";
-  const cards = shown
-    .map(
-      (p, i) => `<li><article class="card">
-          <a class="card-cover" href="/blog/${p.slug}" tabindex="-1" aria-hidden="true"><img src="/blog/${p.slug}/cover.png" alt="" width="${COVER.width}" height="${COVER.height}"${i > 1 ? ' loading="lazy"' : ""} /></a>
-          ${facts(p)}
-          <h2><a href="/blog/${p.slug}">${esc(p.title)}</a></h2>
-          <p>${esc(p.description)}</p>
-          ${p.published ? "" : '<p class="draft">Draft: only the development server shows it</p>'}
-        </article></li>`,
-    )
-    .join("\n        ");
-  return shell({
-    site,
-    url: pageUrl(n),
-    title: n === 1 ? "Circuits, step by step" : `Circuits, step by step: page ${n}`,
-    description: "Step-by-step articles about electronics, for beginners to circuit designers, each with a circuit you can run in the page.",
-    head: `<meta property="og:type" content="website" />
-    <meta property="og:image" content="${site}/og-image.png" />`,
-    home: n === 1,
-    body: `<main id="content" class="posts">
-      <header>
-        <h1>Circuits, step by step</h1>
-        <p>Each article ends with its circuit, ready to run in the page.</p>
-      </header>
-      ${shown.length ? `<ul>\n        ${cards}\n      </ul>` : '<p class="none">No articles yet. Until the first one is out, the <a href="/help/getting-started">tutorial</a> is a good place to start.</p>'}
-      ${pager}
-    </main>`,
-  });
-}
-
-function postPage(p: Post, posts: Post[], site: string): string {
-  const url = `/blog/${p.slug}`;
-  const at = posts.indexOf(p);
-  const step = (x: Post | undefined, rel: string, label: string) => (x ? `<a rel="${rel}" href="/blog/${x.slug}"><small>${label}</small>${esc(x.title)}</a>` : "<span></span>");
-  const lacks = p.published ? [] : [...p.problems, ...gate(p)];
-  const ld = {
-    "@context": "https://schema.org",
-    "@type": "BlogPosting",
-    headline: p.title,
-    description: p.description,
-    image: `${site}${url}/cover.png`,
-    datePublished: p.date,
-    proficiencyLevel: p.level,
-    mainEntityOfPage: `${site}${url}`,
-    author: { "@type": "Organization", name: "MackDin", url: `${site}/` },
-  };
-  return shell({
-    site,
-    url,
-    title: p.title,
-    description: p.description,
-    head: `<meta property="og:type" content="article" />
-    <meta property="og:image" content="${site}${url}/cover.png" />
-    <meta property="og:image:width" content="${COVER.width}" />
-    <meta property="og:image:height" content="${COVER.height}" />
-    <meta property="og:image:alt" content="${esc(p.coverAlt)}" />
-    <meta property="article:published_time" content="${p.date}" />
-    <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`,
-    body: `<main id="content" class="post">
-      ${p.published ? "" : `<div class="draft"><strong>Draft.</strong> ${lacks.length ? `Before it can be published:<ul>${lacks.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : "Reviewed and ready to publish."}</div>`}
-      <p class="crumbs"><a href="/blog/">Blog</a></p>
-      <article>
-        <h1>${esc(p.title)}</h1>
-        ${facts(p)}
-        <p class="for">${LEVEL_NOTE[p.level]}.</p>
-        <img class="cover" src="${url}/cover.png" alt="${esc(p.coverAlt)}" width="${COVER.width}" height="${COVER.height}" />
-${p.html}
-      </article>
-      <p class="credit">Written with Claude and checked in the simulator. Thank you, Claude! Found a mistake? <a href="/help/feedback#report-a-problem">Tell us</a>.</p>
-      <nav class="steps" aria-label="Newer and older articles">${step(posts[at - 1], "prev", "Newer")}${step(posts[at + 1], "next", "Older")}</nav>
-    </main>`,
-  });
-}
-
-/** Everything the build adds: file name in dist/ → contents. `drafts` is for the development server. */
-export function blogFiles(site: string, { drafts = false, root }: { drafts?: boolean; root?: string } = {}): Record<string, string | Uint8Array> {
-  const posts = drafts ? readPosts(root) : publishable(root);
+/** The posts in blog/ as pages, for the dev server: address without the first slash → contents. */
+export function previewFiles(site: string, root?: string): Record<string, string | Uint8Array> {
+  const posts = readPosts(root);
   const files: Record<string, string | Uint8Array> = {};
-  for (let n = 1; n <= pageCount(posts); n++) files[n === 1 ? "blog/index.html" : `blog/page/${n}.html`] = listPage(posts, n, site);
-  for (const p of posts) {
-    files[`blog/${p.slug}.html`] = postPage(p, posts, site);
-    for (const a of p.assets) files[a.url.slice(1)] = readFileSync(a.file);
-  }
+  const pages = pageCount(posts.length);
+  for (let n = 1; n <= pages; n++) files[n === 1 ? "blog/index.html" : `${listUrl(n).slice(1)}.html`] = listPage(posts.slice((n - 1) * PER_PAGE, n * PER_PAGE), n, pages, site);
+  posts.forEach((p, i) => {
+    files[`blog/${p.slug}.html`] = postPage(p, posts[i - 1] ?? null, posts[i + 1] ?? null, site, notice(p));
+    for (const name of p.pictures) files[`${assetsPath(p)}/${name}`] = readFileSync(join(p.dir, name));
+  });
   return files;
 }
