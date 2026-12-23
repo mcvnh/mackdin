@@ -35,6 +35,7 @@ The app is complete without the Worker. If `/api/config` doesn't answer, everyth
 | `src/ai/` | The assistant: tools, prompt, providers |
 | `src/store/` | App state, undo and every editing action |
 | `src/ui/` | Header, panels, dialogs, landing page, embed view |
+| `src/admin/` | The owner's [dashboard](../accounts.md#dashboard) |
 | `worker/` | The API and link previews |
 | `migrations/` | Database tables |
 

@@ -17,3 +17,8 @@
 # Embedded circuits (/e/<id>) are shown inside other sites' pages: never list them in search results.
 /e/*
   X-Robots-Tag: noindex
+
+# The owner's dashboard: never listed, never shown inside another page.
+/admin
+  X-Robots-Tag: noindex
+  X-Frame-Options: DENY

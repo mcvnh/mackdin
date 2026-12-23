@@ -82,9 +82,24 @@ Replace `https://YOUR-SITE` below with the site's public address, for example `h
     ```bash
     npx wrangler secret put RECAPTCHA_SECRET
     ```
-    Without both, requests aren't checked, but the other anti-spam limits still apply: only signed-in users can post, each can have one open request at a time (until it is planned, done or declined, or they delete it), and at most 5 a day. The site key isn't secret (`/api/config` passes it to the browser); it is a secret here only so it lives beside the other one. To mark a request planned, done or declined, set its `status` in D1, e.g. `npx wrangler d1 execute DB --remote --command "update requests set status = 'planned' where id = '…'"`.
+    Without both, requests aren't checked, but the other anti-spam limits still apply: only signed-in users can post, each can have one open request at a time (until it is planned, done or declined, or they delete it), and at most 5 a day. The site key isn't secret (`/api/config` passes it to the browser); it is a secret here only so it lives beside the other one. Mark requests planned, done or declined in the [dashboard](#dashboard).
 
 Never set `DEV_LOGIN` in production: it turns on email and password sign-in without email verification, which is meant for local testing.
+
+## Dashboard
+
+`https://YOUR-SITE/admin` lists every account, board, snapshot link, component and feature request, and lets you sign accounts out, delete things, stop sharing, and answer requests. Only accounts without limits can use it: those whose verified email is in this secret (separate several with commas).
+```bash
+npx wrangler secret put UNLIMITED_EMAILS
+```
+Everyone in the list gets both: no account limits, and the dashboard. Nothing in the app links to it. For anyone else, `/admin` opens the editor and `/api/admin/*` answers 404, as if it didn't exist. Sign in to the app first, then open the address.
+
+It shows titles and sizes, never what a private board or component contains. It can't delete an account without limits; take its email out of the secret first.
+
+With `DEV_LOGIN` accounts, emails aren't verified. To try the dashboard locally, put `UNLIMITED_EMAILS=you@example.com` in `.dev.vars`, sign up with that email, then run:
+```bash
+npx wrangler d1 execute DB --local --command "update user set emailVerified = 1 where email = 'you@example.com'"
+```
 
 ## Limits and cost
 
