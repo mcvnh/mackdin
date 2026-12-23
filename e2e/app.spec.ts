@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import lz from "lz-string";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** Centre of an element in page coordinates. */
@@ -14,6 +15,12 @@ async function place(page: Page, partTitle: string, x: number, y: number) {
   const box = (await page.getByTestId("canvas").boundingBox())!;
   await page.mouse.click(box.x + x, box.y + y);
   await page.keyboard.press("Escape");
+}
+
+/** Open an example by its link, and make it an editable board. */
+async function openExample(page: Page, id: string) {
+  await page.goto(`/app?example=${id}`);
+  await page.getByRole("button", { name: "Duplicate to edit" }).first().click();
 }
 
 /** In the open Examples dialog, pick an example by its exact title and open it. */
@@ -215,6 +222,50 @@ test("share link restores the circuit in a new tab", async ({ page, context }) =
   await other.goto(url);
   await expect(other.locator(".title-box .title-text")).toHaveText("Common-emitter amplifier");
   await expect(summary(other)).toHaveText(parts!);
+});
+
+test("opening a circuit link leaves your own board alone until you duplicate it", async ({ page }) => {
+  const title = page.locator(".title-box .title-text");
+  await page.getByRole("button", { name: "Examples" }).click();
+  await chooseExample(page, "Common-emitter amplifier");
+  await expect(title).toHaveText("Common-emitter amplifier");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("mackdin:autosave"))).toContain("Common-emitter");
+  const link = (t: string, a: unknown) => `/app#c=${lz.compressToEncodedURIComponent(JSON.stringify({ t, p: [], w: [], a }))}`;
+
+  await page.goto("about:blank");
+  await page.goto(link("From a link", { kind: "op" }));
+  await expect(title).toHaveText("From a link");
+  await page.goto("about:blank");
+  await page.goto("/app");
+  await expect(title).toHaveText("Common-emitter amplifier");
+
+  // the same for an example's link; its address stays, so a reload shows it again
+  await page.goto("/app?example=rectifier");
+  for (let i = 0; i < 2; i++) {
+    await expect(title).toHaveText("Half-wave rectifier");
+    await expect(page.locator(".readonly-badge")).toBeVisible();
+    await expect(page).toHaveURL(/\/app\?example=rectifier$/);
+    await page.reload();
+  }
+  await page.goto("about:blank");
+  await page.goto("/app");
+  await expect(title).toHaveText("Common-emitter amplifier");
+  // duplicated, it's an ordinary board that a reload brings back
+  await openExample(page, "rectifier");
+  await expect(page).toHaveURL(/\/c\/[\w-]+$/);
+  await page.reload();
+  await expect(title).toHaveText("Half-wave rectifier");
+  await expect(page.locator(".readonly-badge")).toHaveCount(0);
+
+  // a link with broken settings opens too, and doesn't stop the editor afterwards
+  await page.goto("about:blank");
+  await page.goto(link("Broken", { kind: "tran", tran: null }));
+  await expect(title).toHaveText("Broken");
+  await page.getByRole("button", { name: /Duplicate/ }).first().click();
+  await expect(title).toHaveText("Broken (copy)");
+  expect(page.url()).not.toContain("#c=");
+  await page.reload();
+  await expect(title).toHaveText("Broken (copy)");
 });
 
 test("theme button cycles system, light and dark and remembers the choice", async ({ page }) => {
@@ -472,7 +523,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
 
   test("a frequency response is plotted inside the results panel", async ({ page }) => {
-    await page.goto("/app?example=rlc-bandpass");
+    await openExample(page, "rlc-bandpass");
     await expect(status(page)).toHaveText("Done");
     const panel = page.locator(".bottom");
     if (!(await panel.locator(".uplot").count())) await panel.getByRole("tab", { name: "Results" }).click();
@@ -684,7 +735,7 @@ test("keys don't change the board behind an open dialog", async ({ page }) => {
 
 test("a sweep of two values keeps its plot in view, with the worst-case table under it", async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto("/app?example=rc-lowpass");
+  await openExample(page, "rc-lowpass");
   const panel = page.getByRole("region", { name: "Simulation" });
   await panel.getByText("Sweep a value").click();
   await panel.getByLabel("Run once per value").check();
@@ -762,6 +813,45 @@ test("a lesson keeps its results back until you have guessed", async ({ page }) 
   await expect(page.locator(".bottom .uplot").first()).toBeVisible();
 });
 
+test("a lesson link asks before it replaces unsaved work", async ({ page }) => {
+  const title = page.locator(".title-box .title-text");
+  const ask = page.getByRole("alertdialog", { name: /Start the lesson/ });
+  const lesson = page.getByRole("region", { name: "Lesson: The missing diode" });
+  const visit = async (path: string) => {
+    await page.goto("about:blank");
+    await page.goto(path);
+  };
+  // an example nobody changed isn't work: nothing to ask
+  await visit("/app");
+  await expect(title).toHaveText("RC low-pass filter");
+  await visit("/app?lesson=flyback");
+  await expect(lesson).toBeVisible();
+  await expect(ask).toHaveCount(0);
+
+  // changed, it is
+  await openExample(page, "rectifier");
+  await page.locator(".inspector").getByLabel("Title").fill("My own work");
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveText("My own work");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("mackdin:autosave"))).toContain("My own work");
+  await visit("/app?lesson=flyback");
+  await expect(ask).toContainText("My own work");
+  // leaving without answering, or Cancel, keeps the board
+  await visit("/app?lesson=flyback");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(title).toHaveText("My own work");
+  await expect(lesson).toHaveCount(0);
+  expect(page.url()).not.toContain("lesson=");
+  await visit("/app");
+  await expect(title).toHaveText("My own work");
+
+  // saved first, it's in My circuits
+  await visit("/app?lesson=flyback");
+  await ask.getByRole("button", { name: "Save & start" }).click();
+  await expect(lesson).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("mackdin:library"))).toContain("My own work");
+});
+
 test("dialogs keep the keyboard to themselves and give it back", async ({ page }) => {
   const opener = page.getByRole("button", { name: "Examples" });
   await opener.focus();
@@ -779,7 +869,7 @@ test("dialogs keep the keyboard to themselves and give it back", async ({ page }
 });
 
 test("a loop gain probe reads the phase margin, and the expression hint works as written", async ({ page }) => {
-  await page.goto("/app?example=phase-margin");
+  await openExample(page, "phase-margin");
   await page.getByRole("button", { name: "Run simulation" }).click();
   await expect(status(page)).toHaveText("Done");
   await expect(page.locator(".bottom")).toContainText(/Phase margin\s*21\.\d° \(barely stable/);
@@ -797,7 +887,7 @@ test("a loop gain probe reads the phase margin, and the expression hint works as
 });
 
 test("a fuse that blows during a transient run is reported and drawn open in playback", async ({ page }) => {
-  await page.goto("/app?example=lamps-fuse");
+  await openExample(page, "lamps-fuse");
   await page.getByLabel("Live", { exact: true }).uncheck();
   const f1 = await centre(page.locator('g.part[data-part="fuse"]').first());
   await page.mouse.click(f1.x, f1.y);

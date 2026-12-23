@@ -298,6 +298,7 @@ async function take([name, shoot]) {
     /** The editor with an example (or its first board), once its results are in. */
     open: async (example) => {
       await page.goto(example ? `${url}?example=${example}` : url);
+      if (example) await page.getByRole("button", { name: "Duplicate to edit" }).first().click();
       await page.locator(".bottom .pill").filter({ hasText: "Done" }).waitFor();
       await u.settle();
     },

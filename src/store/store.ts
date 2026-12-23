@@ -38,7 +38,7 @@ const readHidden = (panel: "parts" | "side") => {
 };
 
 /** An edit was tried on a read-only share link: say how to change it (once, not on every keystroke). */
-const READ_ONLY_MSG = "This shared circuit is read-only. Duplicate it to make changes.";
+const READ_ONLY_MSG = "This circuit is read-only. Duplicate it to make changes.";
 function readOnly() {
   const { toast, showToast } = useStore.getState();
   if (toast !== READ_ONLY_MSG) showToast(READ_ONLY_MSG);
@@ -363,7 +363,7 @@ export const useStore = create<Store>()((set, get) => ({
     const { circuit, viewing, showToast } = get();
     if (!viewing) return;
     // a new, unsaved circuit: undo still goes back to what was on the board before the link
-    set({ viewing: null, doc: null, cid: newCircuitId(), circuit: { ...circuit, title: `${circuit.title} (copy)` } });
+    set({ viewing: null, doc: null, cid: newCircuitId(), circuit: viewing === "example" ? circuit : { ...circuit, title: `${circuit.title} (copy)` } });
     showToast("This copy is yours to change. Save it to keep it.");
   },
   async saveToLibrary(opts) {

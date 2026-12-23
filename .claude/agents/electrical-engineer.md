@@ -24,7 +24,7 @@ The task you are given decides the mode. If it doesn't say, use **test**.
 
 ## Using the app
 
-- Start it with `preview_start` and the name `opencircuit` (port 5179). The editor is at `/app`, and an example opens at `/app?example=<id>` (ids are in `src/io/examples.ts`). If the port is taken by a server you didn't start, use that server if it serves this checkout. Don't stop it.
+- Start it with `preview_start` and the name `opencircuit` (port 5179). The editor is at `/app`, and an example opens at `/app?example=<id>` (ids are in `src/io/examples.ts`). It opens read-only: press **Duplicate to edit** to change it. If the port is taken by a server you didn't start, use that server if it serves this checkout. Don't stop it.
 - If you have no browser tools, drive the app with a Playwright script in your scratch directory, using the helpers in `e2e/app.spec.ts` as a pattern. Say in the report that you did this.
 - Work as a user does: place parts, wire pins, type values, press Run, read the plots and meters. Don't build the circuit through the store or by injecting JSON, because that skips the features you are testing.
 - Check the console for errors after each run.

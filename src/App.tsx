@@ -6,16 +6,18 @@ import { Inspector } from "./ui/Inspector";
 import { AnalysisPanel } from "./ui/AnalysisPanel";
 import { BottomPanel } from "./results/Results";
 import { Modals } from "./ui/Modals";
-import { ConfirmDialog } from "./ui/ConfirmDialog";
+import { askChoice, ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
 import { useShortcuts, fitView } from "./ui/shortcuts";
 import { BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
-import { autosave, fromShareHash, loadAutosave } from "./io/persist";
+import { autosave, fromShareHash, loadAutosave, parseCircuit, shareUrl, type Autosaved } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
 import { initAuth, signedIn, useAuth } from "./io/auth";
 import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
 import { EXAMPLES } from "./io/examples";
+import { LESSONS } from "./lessons/lessons";
+import type { Circuit } from "./model/types";
 import { initSimulation, runMain } from "./sim/runner";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
@@ -24,6 +26,7 @@ import { circuitPath, circuitRoute } from "./io/circuitId";
 import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { Landing } from "./ui/Landing";
 import { LessonPanel, startLesson } from "./ui/LessonPanel";
@@ -43,7 +46,20 @@ const Admin = lazy(() => import("./admin/Admin"));
 
 const EDITOR_TITLE = "MackDin — circuit simulator in your browser";
 
+/** Settles once a reloaded board is linked to its account entry again, so a save goes there. */
+let cloudDocRestored: Promise<void> = Promise.resolve();
 let pendingCloudDoc: { id: string; updated?: number; dirty?: boolean } | null = null;
+
+const CIRCUIT_HASH = /[#&]c=/;
+
+/** The address's query without the example or lesson it opened, so a reload doesn't open that again. */
+function withoutOpened() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("example") && !q.has("lesson")) return location.search;
+  q.delete("example");
+  q.delete("lesson");
+  return q.size ? `?${q}` : "";
+}
 
 /** While a /c/<id> address is being opened, the page keeps that address (not the board's). */
 let holdAddress = false;
@@ -53,7 +69,10 @@ function syncAddress() {
   const { cid, viewing } = useStore.getState();
   if (holdAddress || viewing) return;
   const path = circuitPath(cid);
-  if (location.pathname !== path) history.replaceState(null, "", path + location.search + location.hash);
+  // a circuit in the address (#c=…) is only for viewing it: kept, a reload would open it over your copy
+  const hash = CIRCUIT_HASH.test(location.hash) ? "" : location.hash;
+  const search = withoutOpened();
+  if (location.pathname !== path || location.search !== search || location.hash !== hash) history.replaceState(null, "", path + search + hash);
   // the page may have come with a shared circuit's title, for link previews
   document.title = EDITOR_TITLE;
 }
@@ -121,28 +140,68 @@ async function openShortLink(id: string) {
 }
 
 /**
- * /app?example=<id> (the landing page's "Open in editor") or /app?lesson=<id>: that example on a new
- * board of its own. The board that was open keeps its address and stays one undo away.
+ * A link with the whole circuit in it (#c=…): shown read-only, like a share link. Opening a link never
+ * replaces your own board, which stays in the autosave until you choose Duplicate.
  */
-function openExampleParam() {
+const viewCircuitLink = (c: Circuit) => useStore.getState().loadCircuit(c, { keepHistory: true, viewing: "link" });
+
+/**
+ * /app?example=<id> (the landing page's "Open in editor"): that example, read-only like a share link, so
+ * your own board stays in the autosave until you choose Duplicate. /app?lesson=<id>: a lesson, on a new
+ * board, since its tasks change the circuit; it asks first if that would replace unsaved work.
+ */
+function openExampleParam(auto: Autosaved | null) {
   const q = new URLSearchParams(location.search);
   const id = q.get("example");
   const lesson = q.get("lesson");
   if (id === null && lesson === null) return;
-  q.delete("example");
-  q.delete("lesson");
-  history.replaceState(null, "", location.pathname + (q.size ? `?${q}` : "") + location.hash);
   const ex = EXAMPLES.find((e) => e.id === id);
   if (lesson !== null) {
-    startLesson(lesson);
-    // unknown, or one that keeps its results back until you have guessed
-    const st = useStore.getState();
-    if (!st.lesson || !st.bottomOpen) return;
+    history.replaceState(null, "", location.pathname + withoutOpened() + location.hash);
+    void openLesson(lesson, auto);
   } else if (ex) {
-    useStore.getState().loadCircuit(ex.build(), { keepHistory: true });
+    useStore.getState().loadCircuit(ex.build(), { keepHistory: true, viewing: "example" });
     useStore.setState({ traces: {} });
-  } else return;
-  // its results too (a transient's plot), as Examples does, once the engine is there
+    runWhenReady();
+  }
+}
+
+/** Is the board this browser had open work that isn't saved anywhere? An example nobody changed isn't. */
+function unsavedWork(auto: Autosaved | null): boolean {
+  const { circuit, doc } = useStore.getState();
+  if (!auto || !circuit.parts.length) return false;
+  if (doc) return fingerprint(circuit) !== doc.saved;
+  // in the account, but not linked to it yet: that waits for the sign-in check
+  if (auto.doc?.where === "cloud") return !!auto.doc.dirty;
+  // compared as links, which leave out the ids that differ each time an example is built
+  const same = (c: Circuit) => c.title === circuit.title && shareUrl(parseCircuit(c)) === shareUrl(circuit);
+  return ![...EXAMPLES, ...LESSONS].some((e) => same(e.build()));
+}
+
+async function openLesson(id: string, auto: Autosaved | null) {
+  const lesson = LESSONS.find((l) => l.id === id);
+  if (!lesson) return;
+  if (unsavedWork(auto)) {
+    const pick = await askChoice({
+      title: `Start the lesson “${lesson.title}”?`,
+      message: `It opens on a new board in place of “${useStore.getState().circuit.title}”, which has unsaved changes. Save it first?`,
+      ok: "Save & start",
+      alt: "Don't save",
+    });
+    if (!pick) return;
+    if (pick === "ok") {
+      await authSettled();
+      await cloudDocRestored;
+      if (!(await useStore.getState().saveToLibrary())) return;
+    }
+  }
+  startLesson(id);
+  // some keep their results back until you have guessed
+  if (useStore.getState().bottomOpen) runWhenReady();
+}
+
+/** Its results too (a transient's plot), as Examples does, once the engine is there. */
+function runWhenReady() {
   if (useStore.getState().engineReady) void runMain();
   else {
     const off = useStore.subscribe((s) => {
@@ -178,9 +237,11 @@ function boot() {
   initComponents();
   const partMatch = /^#\/parts\/([\w-]+)/.exec(location.hash);
   const shared = fromShareHash(location.hash);
-  if (shared) st.loadCircuit(shared);
-  else {
-    const auto = loadAutosave();
+  const auto = loadAutosave();
+  if (shared) {
+    st.loadCircuit(auto?.circuit ?? EXAMPLES[0].build());
+    viewCircuitLink(shared);
+  } else {
     const addressed = circuitRoute(location.pathname);
     // the board's own address: what this browser had open there, or the circuit in an account
     if (addressed && auto?.cid !== addressed) void openCircuitAddress(addressed);
@@ -195,7 +256,7 @@ function boot() {
       // an account entry can only be linked again once we know who is signed in
       if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc;
     } else st.loadCircuit(EXAMPLES[0].build());
-    openExampleParam();
+    openExampleParam(auto);
   }
   let wasSignedIn = false;
   useAuth.subscribe((a) => {
@@ -203,7 +264,7 @@ function boot() {
     if (pendingCloudDoc !== null) {
       const d = pendingCloudDoc;
       pendingCloudDoc = null;
-      if (a.status === "signedIn") void restoreCloudDoc(d.id, d.updated, d.dirty);
+      if (a.status === "signedIn") cloudDocRestored = restoreCloudDoc(d.id, d.updated, d.dirty);
     }
     if (a.status === "signedIn" && !wasSignedIn) void onSignedIn();
     if (a.status !== "signedIn" && wasSignedIn) onSignedOut();
@@ -227,7 +288,7 @@ function boot() {
     if (req !== null) return useStore.getState().set({ modal: { kind: "requests", id: req || undefined } });
     const c = fromShareHash(location.hash);
     if (c) {
-      useStore.getState().loadCircuit(c, { keepHistory: true });
+      viewCircuitLink(c);
       requestAnimationFrame(fitView);
     }
   });
@@ -294,7 +355,11 @@ export function App() {
         <Admin />
       </Suspense>
     );
-  return <Editor />;
+  return (
+    <ErrorBoundary>
+      <Editor />
+    </ErrorBoundary>
+  );
 }
 
 function Editor() {
@@ -306,6 +371,7 @@ function Editor() {
   const drawer = useStore((s) => s.drawer);
   const set = useStore((s) => s.set);
   const viewing = useStore((s) => !!s.viewing);
+  const example = useStore((s) => s.viewing === "example");
   const duplicateShared = useStore((s) => s.duplicateShared);
   const chatOpen = useChat((s) => s.open) && !viewing;
   const hideParts = useStore((s) => s.hideParts);
@@ -320,7 +386,7 @@ function Editor() {
         <div className="status-bar" aria-live="polite">
           {viewing && (
             <span>
-              Shared circuit, read-only: run it, double-click switches to flip them, hold buttons to press them, drag to pan ·{" "}
+              {example ? "Example" : "Shared circuit"}, read-only: run it, double-click switches to flip them, hold buttons to press them, drag to pan ·{" "}
               <button className="link" onClick={duplicateShared}>
                 Duplicate to edit
               </button>

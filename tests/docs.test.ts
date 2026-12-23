@@ -71,7 +71,7 @@ function examplesPage() {
     "",
     GENERATED,
     "",
-    `The ${EXAMPLES.length} circuits under **Examples** in the app. Each also opens directly at \`/app?example=<id>\`.`,
+    `The ${EXAMPLES.length} circuits under **Examples** in the app. Each also opens directly at \`/app?example=<id>\`, read-only until you duplicate it.`,
   ];
   for (const g of EXAMPLE_GROUPS) {
     out.push("", `## ${g}`);
