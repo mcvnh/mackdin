@@ -61,6 +61,27 @@ Live runs put a 0 V source in series with every pin to measure its current. The 
 
 Each run gets a sequence number, and a result that has been overtaken is dropped. A result is also dropped if its circuit was replaced by another.
 
+### Running in time
+
+With **Live values** set to *Running*, a third kind of run replaces the live run. It has its own engine and worker, loaded when first used.
+
+| File in `src/sim/` | What |
+| --- | --- |
+| `liveSession.ts` | One ngspice kept in the middle of a transient run: stop at a time, hand over the new samples, resume |
+| `liveDeck.ts` | The netlist to run, and what carries over when it starts anew |
+| `liveRun.ts` | The run as the app sees it: stretches of samples, edits, memory limits |
+| `liveView.ts` | Averages for the drawing, waveforms for the scope, a stretch as a transient result for meters and ratings |
+| `running.ts` | The clock, the speed, when to simulate more, and when to publish values |
+
+An edit, and a run whose samples take too much memory, both start a new netlist at time 0 with the old state. Some of it is easy to break:
+
+- **State is carried by current sources that hold nodes at time 0 only**, not by `.ic`. ngspice applies `.ic` again each time a run resumes, which flips latches.
+- **After an edit, the voltages of wires are only a hint.** Held firmly, a wire that a new fuse now feeds would draw a short circuit's current for a moment and blow it. Capacitor charge, inductor current and the inner state of parts are held firmly.
+- **`delete all` must come before the netlist is read.** It also deletes the list of currents the netlist asks to save.
+- **After reading new samples, go back with `setplot $livep`.** `setplot previous` lands on the constants.
+
+`tests/live-run.test.ts` restarts every example halfway and compares it with a run that wasn't interrupted.
+
 ### Working with ngspice
 
 These workarounds are easy to break:

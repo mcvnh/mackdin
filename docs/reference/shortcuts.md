@@ -49,6 +49,8 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | --- | --- |
 | Ctrl Enter | Run simulation |
 | Shift L | Toggle live simulation |
+| Shift S | Live values: steady, or running in time |
+| Shift P | Pause a running simulation, or go on |
 
 ## File
 

@@ -37,7 +37,7 @@ export function KicadModal() {
     return m;
   }, [tran, liveOp, circuit]);
   const res = useMemo(() => kicadNetlist(circuit, { mount, stress }), [circuit, mount, stress]);
-  const sizedFrom = tran ? "the transient run" : liveOp ? "the live operating point" : null;
+  const sizedFrom = tran ? (tran.basis === "running" ? "the running simulation" : "the transient run") : liveOp ? "the live operating point" : null;
 
   return (
     <Modal title="Export for PCB (KiCad)" className="share-modal kicad-modal">

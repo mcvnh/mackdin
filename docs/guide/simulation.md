@@ -1,6 +1,6 @@
 # How to simulate a circuit: live mode and analyses
 
-MackDin works out the voltages and currents in your circuit in two ways. **Live simulation** updates the drawing as you edit. An **analysis** answers a specific question and draws a plot.
+MackDin works out the voltages and currents in your circuit in two ways. **Live simulation** updates the drawing as you edit, with steady values or [running in time](#watch-it-run). An **analysis** answers a specific question and draws a plot.
 
 Before you start, the circuit needs a source, a [ground](editor.md#add-ground) and no loose pins.
 
@@ -25,12 +25,42 @@ Under **Current flow**, choose how the dots move:
 
 ### Live values are steady values
 
-Live mode shows the circuit once everything has settled: the *DC operating point*. This has two effects that surprise people:
+Unless you choose **Running**, live mode shows the circuit once everything has settled: the *DC operating point*. This has two effects that surprise people:
 
 - **AC sources don't wave.** Live, sine and mains sources behave as DC at their RMS value, which is what a meter would read.
 - **Nothing passes through a transformer.** Transformers only pass changing voltages, so everything after one reads about 0.
 
-To see waves, run a **Transient** analysis. A badge at the top of the board reminds you when the drawing and the plot show different things.
+To see waves, choose [**Running**](#watch-it-run), or run a **Transient** analysis. A badge at the top of the board reminds you when the drawing and the plot show different things.
+
+### Watch it run
+
+Under **Live values**, choose **Running** (or press `Shift S`). Time starts to pass: capacitors charge, a blinker blinks, motors speed up and mains sources wave. The **Scope** tab at the bottom draws the signals as they happen.
+
+You can keep working while it runs. Flip a switch, move a slider or change a part, and the circuit goes on from where it was: capacitors keep their charge, and new parts start empty. If the circuit is incomplete for a moment, it waits.
+
+The controls are at the top left of the board:
+
+| Control | What it does |
+| --- | --- |
+| **❚❚** / **▶** | Pauses, and goes on (`Shift P`). You can edit while it is paused |
+| **⟲** | Starts again from time 0 |
+| The speed list | How much circuit time passes each second. It starts at a speed that suits the sources in the circuit |
+| **Steady** | Goes back to steady values |
+
+In the **Scope** tab:
+
+- Choose the signals to show. Voltage probes come first.
+- Choose how much time fits on the screen.
+- **Hold** pauses, so that you can look closely.
+
+Good to know:
+
+- Changes too fast to see are averaged on the board: a dimmed LED looks dim, and numbers settle on their average. The scope shows the real wave.
+- Meters, warnings and part limits go by the last stretch of time, as after a transient run.
+- A fuse or breaker opens when it has heated up enough, not at once.
+- A circuit that takes long to work out runs slower, and the controls say how fast. It is never less accurate for it.
+- **Run simulation** pauses the scope and shows the analysis you chose.
+- Custom netlists and lessons use steady values.
 
 ## Run an analysis
 

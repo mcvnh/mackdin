@@ -236,7 +236,7 @@ export interface MeterReading {
 
 /** Where the meters' values come from: a transient run (at a moment, or its end) or the live operating point. */
 export type MeterSource =
-  | { kind: "tran"; r: SimResult; nl: NetlistResult; circuit: Circuit; t: number | null }
+  | { kind: "tran"; r: SimResult; nl: NetlistResult; circuit: Circuit; t: number | null; /** the latest stretch of a running simulation */ running?: boolean }
   | { kind: "live"; op: LiveOp; circuit: Circuit; pinNets: Map<string, string[]> };
 
 const fmt = (v: number, unit: string) => eng(Math.abs(v) < 1e-15 ? 0 : v, unit);
@@ -279,8 +279,8 @@ function signalRows(s: SignalStats, unit: string, cycles: boolean): [string, str
   return rows;
 }
 
-function windowNote(w: Window): string {
-  if (!w.T) return "No AC source: the reading is the value at this moment (min/max since the start).";
+function windowNote(w: Window, running?: boolean): string {
+  if (!w.T) return `No AC source: the reading is the value at this moment (min/max ${running ? "over the latest stretch" : "since the start"}).`;
   const n = Math.round((w.t1 - w.t0) / w.T);
   return `Measured over the last ${n} cycle${n === 1 ? "" : "s"} (${eng(w.t0, "s")} to ${eng(w.t1, "s")}).`;
 }
@@ -339,12 +339,12 @@ export function meterReadings(src: MeterSource): Map<string, MeterReading> {
       const b = volt(pins[1]);
       if (!a || !b) continue;
       const s = signalStats(x, a.map((v, k) => v - b[k]), w);
-      out.set(p.id, { display: [mainLine(s, modeOf(p), "V", cycles)], rows: signalRows(s, "V", cycles), note: windowNote(w) });
+      out.set(p.id, { display: [mainLine(s, modeOf(p), "V", cycles)], rows: signalRows(s, "V", cycles), note: windowNote(w, src.running) });
     } else if (p.type === "ammeter") {
       const iv = byName.get(nl.currents.get(p.id) ?? "");
       if (!iv) continue;
       const s = signalStats(x, iv, w);
-      out.set(p.id, { display: [mainLine(s, modeOf(p), "A", cycles)], rows: signalRows(s, "A", cycles), note: windowNote(w) });
+      out.set(p.id, { display: [mainLine(s, modeOf(p), "A", cycles)], rows: signalRows(s, "A", cycles), note: windowNote(w, src.running) });
     } else {
       // wattmeter: current from L in to L out, voltage from L to N
       const iv = byName.get(nl.currents.get(p.id) ?? "");
@@ -357,7 +357,7 @@ export function meterReadings(src: MeterSource): Map<string, MeterReading> {
       const is = signalStats(x, iv, w);
       const rd = powerReading(ps, w);
       rd.rows.push([cycles ? "Voltage (rms)" : "Voltage", fmt(cycles ? vs.rms : vs.avg, "V")], [cycles ? "Current (rms)" : "Current", fmt(cycles ? is.rms : is.avg, "A")]);
-      out.set(p.id, { ...rd, note: windowNote(w) });
+      out.set(p.id, { ...rd, note: windowNote(w, src.running) });
     }
   }
   return out;

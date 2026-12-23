@@ -323,6 +323,7 @@ export function Inspector() {
   const selWires = useStore((s) => s.selWires);
   const circuit = useStore((s) => s.circuit);
   const st = useStore();
+  const play = usePlayback();
 
   if (selParts.length === 1) {
     const part = circuit.parts.find((p) => p.id === selParts[0]);
@@ -365,7 +366,7 @@ export function Inspector() {
   }
   if (selWires.length === 1) {
     const net = extractNets(circuit).wireNets.get(selWires[0]);
-    const v = net && net !== "0" ? st.liveOp?.nodeV[net.toLowerCase()] : net === "0" ? 0 : undefined;
+    const v = net && net !== "0" ? (play?.op ?? st.liveOp)?.nodeV[net.toLowerCase()] : net === "0" ? 0 : undefined;
     return (
       <ReadOnlyLock>
         <section className="inspector">
@@ -690,9 +691,9 @@ function PartInspector({ partId }: { partId: string }) {
         </dl>
       )}
       {ps && (ps.pAvg !== undefined || ps.iRms !== undefined) && stats && (
-        <dl className="kv live-vals tran-vals" aria-label="Over the transient run">
+        <dl className="kv live-vals tran-vals" aria-label={stats.basis === "running" ? "Over the last stretch of the running simulation" : "Over the transient run"}>
           <dt className="kv-head" title="Plot cursors A and B set the window; without them, the whole periods in the second half of the run, or its last whole period">
-            Transient, {windowText(stats)}
+            {stats.basis === "running" ? "Running" : "Transient"}, {windowText(stats)}
           </dt>
           <dd />
           {ps.pAvg !== undefined && (

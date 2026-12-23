@@ -62,6 +62,7 @@ On a Mac, use `Cmd` in place of `Ctrl`.
 | Orange dots and numbers | The current and its direction |
 | A red dashed outline | The part is over one of its limits. Select it to see which |
 | A blue dashed outline | The part is selected |
+| Pause, restart and a clock at the top left | The circuit is [running in time](simulation.md#watch-it-run) |
 | **Schematic shows DC op (t = 0)** | The numbers are steady values, not the plotted run. See [live simulation](simulation.md#live-simulation) |
 
 Point at a part to see its voltage, current and power.

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useStore, type FlowMode } from "../store/store";
+import { runningOn, type LiveMode } from "../sim/liveMode";
 import { runMain, lastRunWasSlow } from "../sim/runner";
 import { DEFAULT_TEMP, SWEEPABLE } from "../model/netlist";
 import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
@@ -94,6 +95,8 @@ export function AnalysisPanel() {
   const set = useStore((s) => s.set);
   const status = useStore((s) => s.status);
   const custom = useStore((s) => s.netlistMode === "custom");
+  const lesson = useStore((s) => s.lesson);
+  const running = useStore(runningOn);
   const upd = (fn: (d: AnalysisConfig) => void) =>
     commit((d) => {
       fn(d.analysis);
@@ -109,6 +112,7 @@ export function AnalysisPanel() {
           <span>Live</span>
         </label>
       </div>
+      {live && !custom && !lesson && <LiveModePicker />}
       {live && !custom && <FlowPicker />}
       {custom && <p className="note">Running the custom netlist. Switch the Netlist tab back to “From schematic” to use these settings.</p>}
       <div className="seg kinds" role="tablist" aria-label="Analysis type">
@@ -196,8 +200,31 @@ export function AnalysisPanel() {
       <button className="btn primary run" onClick={() => runMain()} aria-busy={status === "running"} title="Run (Ctrl+Enter)">
         {status === "running" ? "Simulating…" : status === "loading" ? "Loading engine…" : "Run simulation ▶"}
       </button>
-      {live && lastRunWasSlow() && <p className="note">This analysis is slow, so live mode only updates the schematic values. Press Run to refresh plots.</p>}
+      {live && !running && lastRunWasSlow() && <p className="note">This analysis is slow, so live mode only updates the schematic values. Press Run to refresh plots.</p>}
     </section>
+  );
+}
+
+const MODE_OPTS: { mode: LiveMode; label: string; title: string }[] = [
+  { mode: "steady", label: "Steady", title: "The schematic shows the DC operating point: where everything settles" },
+  { mode: "running", label: "Running", title: "The circuit runs on in time, as on a bench: capacitors charge, oscillators blink, switches act at once" },
+];
+
+/** What live simulation shows: the operating point, or the circuit running in time. */
+function LiveModePicker() {
+  const mode = useStore((s) => s.liveMode);
+  const set = useStore((s) => s.set);
+  return (
+    <div className="flow-picker">
+      <span className="muted small">Live values</span>
+      <div className="seg small" role="radiogroup" aria-label="Live values">
+        {MODE_OPTS.map((o) => (
+          <button key={o.mode} role="radio" aria-checked={mode === o.mode} className={mode === o.mode ? "on" : ""} title={o.title} onClick={() => set({ liveMode: o.mode })}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

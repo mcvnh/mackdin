@@ -19,6 +19,7 @@ import { EXAMPLES } from "./io/examples";
 import { LESSONS } from "./lessons/lessons";
 import type { Circuit } from "./model/types";
 import { initSimulation, runMain } from "./sim/runner";
+import { runningOn } from "./sim/liveMode";
 import { initComponents } from "./io/components";
 import { applyTheme, onSystemThemeChange } from "./ui/theme";
 import { LINK_EMBED, openShare, openSharedCircuit, shareRoute } from "./io/shares";
@@ -211,12 +212,12 @@ async function openLesson(id: string, auto: Autosaved | null) {
 
 /** Its results too (a transient's plot), as Examples does, once the engine is there. */
 function runWhenReady() {
-  if (useStore.getState().engineReady) void runMain();
+  if (useStore.getState().engineReady) void runMain({ fromLive: runningOn(useStore.getState()) });
   else {
     const off = useStore.subscribe((s) => {
       if (!s.engineReady) return;
       off();
-      void runMain();
+      void runMain({ fromLive: runningOn(useStore.getState()) });
     });
   }
 }

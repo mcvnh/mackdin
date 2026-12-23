@@ -60,8 +60,17 @@ export function FlowCanvas({ segs, rotors, waves, electrons }: { segs: FlowSegme
     const ctx = cv.getContext("2d")!;
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     let raf = 0;
+    let before = 0;
+    // how far each segment's dots, and each motor, have moved: added up frame by frame, so they carry on
+    // smoothly when their speed changes (with the clock times the speed they would jump)
+    let moved = new Map<string, number>();
+    let turned = new Map<string, number>();
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
+      const dt = still || !before ? 0 : Math.min(0.1, (now - before) / 1000);
+      before = now;
+      const kept = new Map<string, number>();
+      const kept2 = new Map<string, number>();
       const { segs, rotors, waves, electrons, view, colors } = state.current;
       const dpr = window.devicePixelRatio || 1;
       const w = cv.clientWidth;
@@ -86,14 +95,17 @@ export function FlowCanvas({ segs, rotors, waves, electrons }: { segs: FlowSegme
         if (Math.max(f.a.x, f.b.x) < x0 || Math.min(f.a.x, f.b.x) > x1 || Math.max(f.a.y, f.b.y) < y0 || Math.min(f.a.y, f.b.y) > y1) continue;
         // conventional current runs a→b when i > 0; electrons drift the other way
         const forward = f.i > 0 !== electrons;
-        const [s, e] = forward ? [f.a, f.b] : [f.b, f.a];
-        const len = Math.abs(e.x - s.x) + Math.abs(e.y - s.y);
-        const dx = (e.x - s.x) / len;
-        const dy = (e.y - s.y) / len;
+        const { a, b } = f;
+        const len = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+        const dx = (b.x - a.x) / len;
+        const dy = (b.y - a.y) / len;
+        const id = `${a.x},${a.y},${b.x},${b.y}`;
+        const phase = ((moved.get(id) ?? 0) + (forward ? 1 : -1) * flowSpeed(f.i) * dt) % GAP;
+        kept.set(id, phase);
         // the dot pattern is anchored to world position, so dots line up across segment joins
-        const anchor = (s.x * dx + s.y * dy) % GAP;
-        let d = (((t * flowSpeed(f.i) - anchor) % GAP) + GAP) % GAP;
-        for (; d <= len; d += GAP) dots.push(s.x + dx * d, s.y + dy * d);
+        const anchor = (a.x * dx + a.y * dy) % GAP;
+        let d = (((phase - anchor) % GAP) + GAP) % GAP;
+        for (; d <= len; d += GAP) dots.push(a.x + dx * d, a.y + dy * d);
       }
       const ring = (r: number) => {
         ctx.beginPath();
@@ -112,7 +124,9 @@ export function FlowCanvas({ segs, rotors, waves, electrons }: { segs: FlowSegme
       ctx.lineWidth = 2.2;
       ctx.lineCap = "round";
       for (const r of rotors) {
-        const a = ((t / rotorPeriod(r.rpm)) % 1) * Math.PI * 2 * Math.sign(r.rpm);
+        const id = `${r.at.x},${r.at.y}`;
+        const a = ((turned.get(id) ?? 0) + (dt / rotorPeriod(r.rpm)) * Math.PI * 2 * Math.sign(r.rpm)) % (Math.PI * 2);
+        kept2.set(id, a);
         ctx.beginPath();
         ctx.arc(r.at.x, r.at.y, 11, a, a + 0.8);
         ctx.stroke();
@@ -134,6 +148,8 @@ export function FlowCanvas({ segs, rotors, waves, electrons }: { segs: FlowSegme
         }
         ctx.globalAlpha = 1;
       }
+      moved = kept;
+      turned = kept2;
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

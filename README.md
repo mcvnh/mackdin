@@ -63,6 +63,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 ### Simulating
 
 - **Live** (on by default): after every edit the circuit is re-solved.
+  - *Steady* shows the operating point. *Running* lets time pass: the drawing follows the waveforms, a scope scrolls, and edits carry on from the charge the capacitors have. Pause, restart and set the speed on the board.
   - Node voltages appear on the wires, and wires are coloured by voltage.
   - LEDs, lamps and the RGB LED glow, motors spin, and buzzers sound if you enable it.
   - Fuses blow when the current exceeds their rating. A transient run also shows when: sooner for a bigger overload, later for a slow-blow type.
@@ -270,6 +271,7 @@ npx playwright install chromium firefox webkit
 - **`e2e/`** (Playwright, against the production build on port 5181): drives the real UI.
   - Builds an RC filter by dragging wires, simulates it and checks the exported CSV.
   - Checks Bode plots with cursors, and the fuse, relay and fan behaviour.
+  - Checks running mode: the scope, pause, edits that keep a capacitor's charge, a fuse blowing in time.
   - Checks share links and the theme, and places every library part.
   - Checks that Live off clears the current dots, and the whole My circuits workflow, including that nothing is sent to a server.
 
@@ -294,6 +296,7 @@ npx playwright install chromium firefox webkit
 
 - **Netlist:** the schematic becomes a SPICE netlist. Wires are merged into nets, and each part emits its own SPICE lines.
 - **Simulation:** ngspice runs that netlist in a Web Worker, so the editor stays responsive. Each run has a 30 s timeout, after which the engine restarts.
+- **Running mode:** a second ngspice in its own worker simulates a little ahead in short stretches and hands over only the new samples (see [architecture](docs/development/architecture.md#running-in-time)).
 - **Live mode:** a fast operating-point run after each edit (debounced 90 ms) feeds the on-canvas values. The selected analysis also re-runs, unless it's slow.
 
 ### Adding a part

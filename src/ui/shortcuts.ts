@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useStore } from "../store/store";
 import { runMain } from "../sim/runner";
+import { runningOn } from "../sim/liveMode";
+import { setPaused, useRunning } from "../sim/running";
 import { circuitBounds } from "../editor/hit";
 import { download } from "../results/data";
 import { serialize } from "../io/persist";
@@ -32,6 +34,8 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
   { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
+  { group: "Simulation", keys: "Shift S", what: "Live values: steady, or running in time" },
+  { group: "Simulation", keys: "Shift P", what: "Pause a running simulation, or go on" },
   { group: "File", keys: "Ctrl S", what: "Save to My circuits (your account when signed in, else this browser)" },
   { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
   { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
@@ -126,6 +130,8 @@ export function useShortcuts() {
       if (k === "\\") return st.set({ bottomOpen: !st.bottomOpen });
       if (e.shiftKey && SHIFT_QUICK[k]) return place(SHIFT_QUICK[k]);
       if (e.shiftKey && k === "L") return st.set({ live: !st.live });
+      if (e.shiftKey && k === "S") return st.set({ live: true, liveMode: runningOn(st) ? "steady" : "running" });
+      if (e.shiftKey && k === "P") return setPaused(useRunning.getState().phase === "running");
       if (e.shiftKey && k === "T") {
         const order = { system: "light", light: "dark", dark: "system" } as const;
         return st.setTheme(order[st.themePref]);

@@ -41,7 +41,7 @@ export interface TranStats {
   t0: number;
   t1: number;
   /** "settled" when the app chose the window (after start-up), "cursors" when the user did */
-  basis: "settled" | "cursors";
+  basis: "settled" | "cursors" | "running";
   parts: Map<string, PartStats>;
   /** a sweep: how many runs the figures are the worst of */
   runs?: number;
@@ -274,7 +274,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
 
 /** "once settled, 150 ms–300 ms". A run of a single period is judged whole, start-up included. */
 export const windowText = (s: TranStats) =>
-  `${s.basis === "cursors" ? "between the cursors" : s.t0 === 0 ? "over the whole run" : "once settled"}, ${eng(s.t0, "s", 3)}–${eng(s.t1, "s", 3)}${s.runs ? `, worst of ${s.runs} sweep runs` : ""}`;
+  s.basis === "running" ? `over the last ${eng(s.t1 - s.t0, "s", 2)}` : `${s.basis === "cursors" ? "between the cursors" : s.t0 === 0 ? "over the whole run" : "once settled"}, ${eng(s.t0, "s", 3)}–${eng(s.t1, "s", 3)}${s.runs ? `, worst of ${s.runs} sweep runs` : ""}`;
 
 /**
  * Parts over their rating during the run: average power against a power rating (heat), RMS current
@@ -289,7 +289,7 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
     const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iPeak) : null, st.stress ? stressOverload(p, st.stress) : null);
-    if (o) out.set(p.id, { ...o, message: `${o.message} (Transient run, ${windowText(s)}.)` });
+    if (o) out.set(p.id, { ...o, message: `${o.message} (${s.basis === "running" ? "Running" : "Transient run"}, ${windowText(s)}.)` });
   }
   return out;
 }
