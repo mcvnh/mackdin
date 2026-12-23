@@ -16,7 +16,7 @@
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { handleAdmin } from "./admin";
-import { handleBlog } from "./blog";
+import { forBrowser, handleBlog } from "./blog";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
 import { handleComponents } from "./components";
@@ -73,7 +73,7 @@ const app = {
         return res;
       };
 
-      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images));
+      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return forBrowser(await cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images)));
 
       // a share link's page: the app's index.html with this link's preview tags. The page itself is
       // never cached (it names the current build's files); the link's details are.

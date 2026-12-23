@@ -149,7 +149,7 @@ In Claude Code, ask for it: "write a beginner blog post about pull-up resistors"
 
 The last four use the local database that `pnpm dev:api` serves. Add `--remote` for the live site; that needs your Cloudflare sign-in (`npx wrangler login`), and the tables from `migrations/0009_blog.sql` [applied](../accounts.md).
 
-**A post can't be published if it breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`. Pages are kept for 5 minutes, so a change can take that long to show. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
+**A post can't be published if it breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`. Cloudflare keeps pages for 5 minutes, so a change can take that long to show. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
 
 A folder in `blog/` is the only copy of a draft. Back it up if it matters to you.
 
