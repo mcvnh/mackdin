@@ -154,6 +154,10 @@ div.draft ul {
 }
 
 /* ---------- an article ---------- */
+/* KaTeX's letters are smaller than the page's: this makes them look the same size */
+.post .katex {
+  font-size: 1.1em;
+}
 /* a formula too wide for the screen scrolls on its own */
 .formula {
   margin: 1.4em 0;
@@ -169,7 +173,7 @@ div.draft ul {
 }
 @media (max-width: 480px) {
   .formula {
-    font-size: 0.85em;
+    font-size: 0.93em;
   }
 }
 /* as wide as the rest of the site, with the list of sections at the side */
