@@ -83,3 +83,19 @@ describe("a capacitor's initial voltage", () => {
     expect((await run(n.c))("out")).toBeCloseTo(0, 3);
   });
 });
+
+describe("an op-amp's input bias current", () => {
+  /** how far 1 MΩ to ground at the + input of a follower moves */
+  const shift = async (model: string) => {
+    const n = new NetBuilder();
+    n.part("vdc", ["vp", "0"], { V: "12" });
+    n.part("vdc", ["0", "vn"], { V: "12" });
+    n.part("resistor", ["in", "0"], { R: "1Meg" });
+    n.part("opamp_ic", ["out", "in", "out", "vp", "vn"], { model });
+    n.c.analysis.kind = "op";
+    return (await run(n.c))("in");
+  };
+  // PNP inputs: https://www.ti.com/lit/gpn/lm358-n, "the direction of the input current is out of the IC"
+  it.each(["LM358", "LM324"])("flows out of a %s, so the input rises", async (m) => expect(await shift(m)).toBeCloseTo(0.045, 3));
+  it("flows into an LM741, so the input falls", async () => expect(await shift("LM741")).toBeCloseTo(-0.08, 3));
+});

@@ -2777,16 +2777,18 @@ interface OpampModel {
   vol: number; // how far above V− the output can go
   vos: number;
   ib: number;
+  /** PNP input stage: the bias current flows out of the inputs, not into them */
+  pnp?: boolean;
   iq: number;
   rout: number;
 }
 
 export const OPAMPS: Record<string, OpampModel> = {
-  LM358: { label: "LM358 (single supply, 1 MHz)", a: 100e3, gbw: 1e6, sr: 0.3e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, iq: 0.5e-3, rout: 50 },
+  LM358: { label: "LM358 (single supply, 1 MHz)", a: 100e3, gbw: 1e6, sr: 0.3e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.5e-3, rout: 50 },
   LM741: { label: "LM741 (classic, 1 MHz)", a: 200e3, gbw: 1e6, sr: 0.5e6, voh: 1, vol: 1, vos: 1e-3, ib: 80e-9, iq: 1.7e-3, rout: 75 },
   TL072: { label: "TL072 (JFET, 3 MHz, fast)", a: 200e3, gbw: 3e6, sr: 13e6, voh: 1.5, vol: 1.5, vos: 3e-3, ib: 65e-12, iq: 1.4e-3, rout: 50 },
   MCP6002: { label: "MCP6002 (rail-to-rail, low power)", a: 100e3, gbw: 1e6, sr: 0.6e6, voh: 0.025, vol: 0.025, vos: 2e-3, ib: 1e-12, iq: 0.1e-3, rout: 100 },
-  LM324: { label: "LM324 (quad LM358, single supply)", a: 100e3, gbw: 1.2e6, sr: 0.5e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, iq: 0.7e-3, rout: 50 },
+  LM324: { label: "LM324 (quad LM358, single supply)", a: 100e3, gbw: 1.2e6, sr: 0.5e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.7e-3, rout: 50 },
   NE5532: { label: "NE5532 (low-noise audio, 10 MHz)", a: 100e3, gbw: 10e6, sr: 9e6, voh: 1.5, vol: 1.5, vos: 0.5e-3, ib: 200e-9, iq: 4e-3, rout: 30 },
   OPA2134: { label: "OPA2134 (hi-fi audio, FET input)", a: 1e6, gbw: 8e6, sr: 20e6, voh: 1, vol: 1, vos: 0.5e-3, ib: 5e-12, iq: 4e-3, rout: 30 },
   LMV358: { label: "LMV358 (cheap rail-to-rail out, 5 V)", a: 100e3, gbw: 1e6, sr: 1e6, voh: 0.01, vol: 0.01, vos: 1.7e-3, ib: 15e-9, iq: 0.1e-3, rout: 100 },
@@ -2801,8 +2803,8 @@ function opampSubckt(name: string, m: OpampModel): string {
   const isr = m.sr * cc;
   return `.subckt OC_OP_${name} inp inn out vp vn
 Rin inp inn 10Meg
-Ibp inp vn ${m.ib}
-Ibn inn vn ${m.ib}
+Ibp ${m.pnp ? "vp inp" : "inp vn"} ${m.ib}
+Ibn ${m.pnp ? "vp inn" : "inn vn"} ${m.ib}
 * input stage: transconductance gm, slew-limited at ±isr by a smooth tanh (no corners for Newton)
 Bg 0 x I=${isr}*tanh(${gm / isr}*(V(inp)-V(inn)+${m.vos}))
 Cc x 0 ${cc}
