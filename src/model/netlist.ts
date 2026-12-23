@@ -148,6 +148,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
       loose: (net: string) => nets.dangling.has(net),
       analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,
+      inside: opts.analysis === "none",
     };
     let emitNets = pinNets;
     if (opts.pinCurrents === true || (typeof opts.pinCurrents === "function" && opts.pinCurrents(inst))) {

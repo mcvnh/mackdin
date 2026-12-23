@@ -36,6 +36,8 @@ export interface EmitCtx {
   loose?(net: string): boolean;
   /** the analysis this netlist runs ("op" for live runs): parts with moving mechanics behave differently in "tran" */
   analysis: "op" | "dc" | "ac" | "tran";
+  /** true while writing the inside of a component: one text serves every analysis */
+  inside?: boolean;
 }
 
 export interface PartDef {

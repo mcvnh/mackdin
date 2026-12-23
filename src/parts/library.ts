@@ -104,19 +104,30 @@ const resistor: PartDef = {
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
 
+/**
+ * Starts a capacitor at its set voltage. ngspice only reads IC= when a run skips its operating point
+ * (UIC), which would start everything else at zero too. Instead, this holds the voltage while the
+ * run's starting point is worked out (time 0) and is an open circuit from then on.
+ */
+const holdIc = (c: EmitCtx, name: string, a: string, b: string, ic: string | undefined): string[] =>
+  ic?.trim() && (c.analysis === "tran" || c.inside) ? [`B${name}_ic ${a} ${b} I=(time > 0) ? 0 : 1e3*(V(${a},${b})-(${sv(ic, "V")}))`] : [];
+
 const capacitor: PartDef = {
   type: "capacitor",
   title: "Capacitor",
   category: "Passive",
   prefix: "C",
   keywords: ["cap", "farad"],
-  description: "Ideal capacitor. Optional initial voltage applies at the start of a transient analysis (uses UIC-free IC).",
+  description: "Ideal capacitor. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.",
   pins: H2,
   box: { x: -30, y: -12, w: 60, h: 24 },
   symbol: { paths: ["M-30 0H-4 M4 0H30 M-4 -12V12 M4 -12V12"] },
   params: [p("C", "Capacitance", "1u", "F"), p("ic", "Initial voltage", "", "V", { help: "Leave empty for none" })],
   summary: (v) => withUnit(v.C, "F"),
-  spice: (i, n, c) => [`${c.name("C")} ${n[0]} ${n[1]} ${sv(i.params.C, "F")}${i.params.ic?.trim() ? ` IC=${sv(i.params.ic, "V")}` : ""}`],
+  spice: (i, n, c) => [
+    `${c.name("C")} ${n[0]} ${n[1]} ${sv(i.params.C, "F")}${i.params.ic?.trim() ? ` IC=${sv(i.params.ic, "V")}` : ""}`,
+    ...holdIc(c, c.name("C"), n[0], n[1], i.params.ic),
+  ],
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
 
@@ -466,8 +477,8 @@ const electrolytic: PartDef = {
     const nm = c.name("C");
     const ic = i.params.ic?.trim() ? ` IC=${sv(i.params.ic, "V")}` : "";
     const esr = parseSpice(i.params.esr ?? "") || 0;
-    if (!(esr > 0)) return [`${nm} ${n[0]} ${n[1]} ${sv(i.params.C, "F")}${ic}`];
-    return [`${nm} ${n[0]} ${nm}_e ${sv(i.params.C, "F")}${ic}`, `R${nm}_esr ${nm}_e ${n[1]} ${esr}`];
+    if (!(esr > 0)) return [`${nm} ${n[0]} ${n[1]} ${sv(i.params.C, "F")}${ic}`, ...holdIc(c, nm, n[0], n[1], i.params.ic)];
+    return [`${nm} ${n[0]} ${nm}_e ${sv(i.params.C, "F")}${ic}`, `R${nm}_esr ${nm}_e ${n[1]} ${esr}`, ...holdIc(c, nm, n[0], `${nm}_e`, i.params.ic)];
   },
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };

@@ -245,7 +245,8 @@ function buildPartDef(d: ComponentDef): PartDef {
       }
       for (const f of block.includes) ctx.include(f);
       for (const t of block.topLevel) ctx.model(t);
-      ctx.model(block.text);
+      // initial voltages (holdIc in library.ts) are for the start of a transient run only
+      ctx.model(ctx.analysis === "tran" || ctx.inside ? block.text : block.text.replace(/^B\S*_ic .*\(time > 0\).*\n/gm, ""));
       const values = d.params.map((p) => `${p.key}=${sv(inst.params[p.key] ?? p.default)}`).join(" ");
       return [`${ctx.name("X")} ${modelOrder(d, nets).join(" ")} ${subcktName(d)}${values ? ` ${values}` : ""}`];
     },
