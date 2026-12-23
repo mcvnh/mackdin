@@ -211,3 +211,18 @@ test("a blog post's circuit runs from its address alone, and opens in the editor
   await page.goto("/e/link");
   await expect(page.locator(".embed-msg")).toContainText("incomplete");
 });
+
+test("the help center and the blog end with the home page's footer", async ({ page }) => {
+  const footer = async (path: string) => {
+    await page.goto(path);
+    const f = page.getByRole("contentinfo");
+    return { text: await f.locator(":scope > *").allInnerTexts(), links: await f.getByRole("link").evaluateAll((a) => a.map((x) => (x as HTMLAnchorElement).href)) };
+  };
+  const home = await footer("/");
+  expect(home.links.length).toBeGreaterThan(4);
+  for (const path of ["/help/", "/help/results", "/blog/"]) {
+    const { text, links } = await footer(path);
+    expect(links, path).toEqual(home.links);
+    expect(text.join(" ").replace(/\s+/g, " "), path).toBe(home.text.join(" ").replace(/\s+/g, " "));
+  }
+});

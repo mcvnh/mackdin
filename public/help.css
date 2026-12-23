@@ -628,10 +628,42 @@ blockquote p + p {
   color: var(--muted);
   font-weight: 400;
 }
-.help footer {
-  max-width: none;
+/* the home page's footer (.lp-footer in src/styles.css) */
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
   margin: 32px 0 0;
-  padding: 20px var(--gutter) 40px;
+  padding: 24px var(--gutter) 36px;
+  font-size: 13px;
+}
+.site-footer .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--fg);
+  font-size: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.footer-links {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+}
+.footer-links a {
+  padding: 5px 0;
+  color: var(--muted);
+  text-decoration: none;
+}
+.footer-links a:hover {
+  color: var(--fg);
+}
+@media (max-width: 640px) {
+  .footer-links {
+    margin-left: 0;
+  }
 }
 
 /* ---------- search and pictures ---------- */
@@ -855,7 +887,7 @@ mark {
   .help .top nav {
     gap: 6px;
   }
-  .brand span,
+  .top .brand span,
   .top .search-open :is(span, kbd),
   .top .open span,
   .search-open.big :is(kbd, .wide) {

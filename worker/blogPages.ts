@@ -2,7 +2,7 @@
  * The blog's pages as HTML, from what is stored about each post. The Worker (worker/blog.ts) and the
  * local preview of drafts (scripts/blog-site.ts) both use these, so a draft looks as it will when published.
  */
-import { BRAND, esc, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "./pageParts.ts";
+import { BRAND, esc, FOOTER, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "./pageParts.ts";
 
 export const PER_PAGE = 6;
 export const COVER = { width: 1200, height: 630 };
@@ -80,7 +80,7 @@ function shell(o: { origin: string; url: string; title: string; description: str
       </nav>
     </header>
     ${o.body}
-    <footer><a href="/">MackDin</a> · <a href="/help/">Help</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+    ${FOOTER}
     ${VIEWER}
   </body>
 </html>
@@ -129,6 +129,7 @@ export function listPage(posts: PostSummary[], n: number, pages: number, origin:
 export function postPage(p: PostPage, newer: PostLink | null, older: PostLink | null, origin: string, notice = ""): string {
   const url = `/blog/${p.slug}`;
   const step = (x: PostLink | null, rel: string, label: string) => (x ? `<a rel="${rel}" href="/blog/${x.slug}"><small>${label}</small>${esc(x.title)}</a>` : "<span></span>");
+  const sections = [...p.html.matchAll(/<h2 id="([^"]+)">(.*?)<a class="anchor"/g)];
   const ld = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -152,7 +153,8 @@ export function postPage(p: PostPage, newer: PostLink | null, older: PostLink | 
     <meta property="og:image:alt" content="${esc(p.coverAlt)}" />
     <meta property="article:published_time" content="${p.date}" />
     <script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script>`,
-    body: `<main id="content" class="post">
+    body: `<div class="columns">
+    <main id="content" class="post">
       ${notice}
       <p class="crumbs"><a href="/blog/">Blog</a></p>
       <article>
@@ -164,7 +166,12 @@ ${p.html}
       </article>
       <p class="credit">Written with Claude and checked in the simulator. Thank you, Claude! Found a mistake? <a href="/help/feedback#report-a-problem">Tell us</a>.</p>
       <nav class="steps" aria-label="Newer and older articles">${step(newer, "prev", "Newer")}${step(older, "next", "Older")}</nav>
-    </main>`,
+    </main>
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ul>${sections.map(([, id, text]) => `<li><a href="#${id}">${text}</a></li>`).join("")}</ul>
+    </nav>
+    </div>`,
   });
 }
 

@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { Marked } from "marked";
-import { BRAND, CLOSE_ICON, esc, icon, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "../worker/pageParts.ts";
+import { BRAND, CLOSE_ICON, esc, FOOTER, icon, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "../worker/pageParts.ts";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const GUIDE = join(ROOT, "docs/guide");
@@ -309,7 +309,7 @@ function render(page: Page, art: Article, sections: Section[], site: string): st
     </header>
     ${home ? '<main id="content" class="home">' : '<div class="columns">'}${home ? homeContent(art, sections) : articleContent(page, art, sections)}
     ${home ? "</main>" : "</div>"}
-    <footer><a href="/">MackDin</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a></footer>
+    ${FOOTER}
     <dialog class="search" id="search" aria-label="Search help">
       <div class="search-field">${SEARCH_ICON}<input type="text" role="combobox" aria-expanded="true" aria-controls="search-results" aria-autocomplete="list" aria-label="Search help" placeholder="Search help, or paste an error message" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" /><button type="button" class="icon-btn" data-close aria-label="Close search">${CLOSE_ICON}</button></div>
       <p class="search-note" role="status"></p>

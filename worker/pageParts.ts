@@ -16,6 +16,12 @@ const THEME_ICONS =
 export const BRAND = `<a class="brand" href="/" aria-label="MackDin home"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" /><path d="M4 16h6l2-6 4 12 4-12 2 6h6" /></svg><span>MackDin</span></a>`;
 export const THEME_BUTTON = `<button type="button" class="icon-btn theme" data-theme-button hidden>${THEME_ICONS}</button>`;
 export const VIEWER = `<dialog class="viewer" id="viewer" aria-label="Picture"><button type="button" class="icon-btn" data-close aria-label="Close the picture">${CLOSE_ICON}</button><div><img alt="" /></div></dialog>`;
+/** The home page's footer (src/ui/Landing.tsx); e2e/landing.spec.ts keeps the two the same. */
+export const FOOTER = `<footer class="site-footer">
+      ${BRAND}
+      <span>MIT licensed · simulation by ngspice · built with help from Claude</span>
+      <span class="footer-links"><a href="/help/">Help</a><a href="/blog/">Blog</a><a href="https://github.com/mcvnh/mackdin" target="_blank" rel="noreferrer">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+    </footer>`;
 /** Applies the saved theme before the first paint. */
 export const THEME_SCRIPT = `<script>
       try {
