@@ -1,4 +1,12 @@
 # Cloudflare static-asset headers.
+# Protective headers for every static file. The Worker sends the same ones with its own answers
+# (worker/securityHeaders.ts, which explains them): change both together.
+/*
+  Content-Security-Policy: script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
 # Files in /assets/ have content hashes in their names, so they can be cached for a year:
 # returning visitors don't download the ~19 MB simulation engine again.
 /assets/*
@@ -20,5 +28,8 @@
 
 # The owner's dashboard: never listed, never shown inside another page.
 /admin
+  X-Robots-Tag: noindex
+  X-Frame-Options: DENY
+/admin/
   X-Robots-Tag: noindex
   X-Frame-Options: DENY
