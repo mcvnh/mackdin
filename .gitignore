@@ -7,3 +7,5 @@ playwright-report
 blob-report
 .dev.vars
 .wrangler
+# security-auditor reports: this repository is public, so findings stay on this machine
+security-reports/
