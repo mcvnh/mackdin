@@ -110,7 +110,6 @@ For anything on mains voltage, large capacitors or lithium cells, say plainly wh
 - "You", and the present tense. Bold for names of buttons and fields.
 - Units with a space (`10 kΩ`, `4.7 µF`), and only the digits that matter.
 - No hype, no filler, no emoji, no closing summary that repeats the post. Mention MackDin where the reader uses it, not as an advertisement.
-- The page itself credits and thanks Claude. Don't repeat it in the text.
 
 ## Revising
 

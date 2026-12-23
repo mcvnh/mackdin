@@ -154,16 +154,13 @@ div.draft ul {
 }
 
 /* ---------- an article ---------- */
-/* as wide as the rest of the site: pictures and circuits use the room, and text keeps to a readable line */
+/* as wide as the rest of the site, with the list of sections at the side */
 .blog .columns {
   grid-template-columns: minmax(0, 1fr) 200px;
 }
 .blog .post {
   max-width: none;
   padding-bottom: 48px;
-}
-.post article > :is(p:not(.facts), h2, h3, ul, ol, blockquote) {
-  max-width: 46rem;
 }
 .post h1 {
   margin-bottom: 14px;
@@ -270,13 +267,6 @@ figcaption {
 }
 .try-circuit figcaption strong {
   color: var(--fg);
-}
-.credit {
-  margin: 48px 0 0;
-  padding-top: 20px;
-  border-top: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.92rem;
 }
 
 @media (max-width: 1140px) {
