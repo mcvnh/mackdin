@@ -51,9 +51,10 @@ export function sharePage(html: string, share: ShareMeta | null, origin: string,
       : []),
   ];
   return html
+    // functions, not strings: in a replacement string, $' and $& in someone's title would paste in parts of the page
     // the home page's own canonical and preview tags: this page has its own (or none)
     .replace(/\s*<!-- site-meta[\s\S]*?<!-- \/site-meta -->/, "")
-    .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(title)}</title>`)
-    .replace(/<meta name="description"[^>]*>/, `<meta name="description" content="${esc(description)}" />`)
-    .replace("</head>", `    ${tags.join("\n    ")}\n  </head>`);
+    .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${esc(title)}</title>`)
+    .replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${esc(description)}" />`)
+    .replace("</head>", () => `    ${tags.join("\n    ")}\n  </head>`);
 }

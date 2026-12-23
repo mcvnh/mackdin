@@ -43,6 +43,16 @@ describe("share pages: link previews", () => {
     expect(out).not.toContain("ld+json");
   });
 
+  it("takes $ patterns in a title or description as plain text", () => {
+    const nasty = "$' $` $& $$ $1";
+    const out = sharePage(html, { ...meta, title: nasty, description: nasty }, "https://oc.test", "open");
+    const shown = "$' $` $&amp; $$ $1";
+    expect(out).toContain(`<title>${shown} · MackDin</title>`);
+    expect(out).toContain(`<meta name="description" content="${shown}" />`);
+    expect(out).toContain(`<meta property="og:title" content="${shown}" />`);
+    expect(out.match(/<\/html>/g)).toHaveLength(1);
+  });
+
   it("keeps links out of search results unless the owner chose to list them", () => {
     expect(sharePage(html, meta, "https://oc.test", "open")).toContain(`<meta name="robots" content="noindex" />`);
     expect(sharePage(html, { ...meta, listed: true }, "https://oc.test", "open")).toContain(`<meta name="robots" content="index, follow" />`);
