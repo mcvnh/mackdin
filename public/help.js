@@ -1,46 +1,10 @@
-/* The help center's behaviour (/help): search, theme, larger pictures and the "On this page"
-   highlight. Pages are built by scripts/help-site.ts and work without this file; the buttons
-   that need it start hidden. */
+/* The help center's behaviour (/help): search and the "On this page" highlight. The theme button,
+   dialogs and larger pictures are in site.js, which the blog uses too. Pages are built by
+   scripts/help-site.ts and work without this file; the buttons that need it start hidden. */
 (() => {
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
-  for (const el of $$("[data-search][hidden], [data-theme-button], [data-try]")) el.hidden = false;
-
-  /* ---------- theme: the same setting and order as the editor (src/ui/theme.ts) ---------- */
-  const KEY = "mackdin:theme";
-  const NEXT = { system: "light", light: "dark", dark: "system" };
-  const LABEL = { system: "System theme", light: "Light theme", dark: "Dark theme" };
-  const darkMedia = matchMedia("(prefers-color-scheme: dark)");
-  const themeButton = $("[data-theme-button]");
-  let pref = "system";
-  try {
-    const saved = localStorage.getItem(KEY) || localStorage.getItem("opencircuit:theme");
-    if (saved === "light" || saved === "dark") pref = saved;
-  } catch {}
-  const showTheme = () => {
-    document.documentElement.dataset.theme = pref === "system" ? (darkMedia.matches ? "dark" : "light") : pref;
-    themeButton.dataset.pref = pref;
-    themeButton.title = `${LABEL[pref]}. Switch to ${LABEL[NEXT[pref]]}`;
-    themeButton.setAttribute("aria-label", `Theme: ${themeButton.title}`);
-  };
-  themeButton.addEventListener("click", () => {
-    pref = NEXT[pref];
-    try {
-      localStorage.removeItem("opencircuit:theme");
-      if (pref === "system") localStorage.removeItem(KEY);
-      else localStorage.setItem(KEY, pref);
-    } catch {}
-    showTheme();
-  });
-  darkMedia.addEventListener("change", showTheme);
-  showTheme();
-
-  /* ---------- dialogs ---------- */
-  for (const d of $$("dialog"))
-    d.addEventListener("click", (e) => {
-      // a click on the dialog itself is a click on its backdrop
-      if (e.target === d || e.target.closest("[data-close]")) d.close();
-    });
+  for (const el of $$("[data-search][hidden], [data-try]")) el.hidden = false;
 
   /* ---------- search ---------- */
   const dialog = $("#search");
@@ -210,21 +174,6 @@
       e.preventDefault();
       openSearch();
     }
-  });
-
-  /* ---------- pictures: open larger, on the page ---------- */
-  const viewer = $("#viewer");
-  document.addEventListener("click", (e) => {
-    const shot = e.target.closest?.("a.shot");
-    if (!shot || e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    e.preventDefault();
-    const small = $("img", shot);
-    const big = $("img", viewer);
-    big.src = shot.href;
-    big.alt = small.alt;
-    big.width = small.getAttribute("width");
-    big.height = small.getAttribute("height");
-    viewer.showModal();
   });
 
   /* ---------- on this page ---------- */

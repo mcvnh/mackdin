@@ -7,7 +7,7 @@
  */
 import type { Circuit } from "../model/types";
 import { withComponents } from "../parts/user";
-import { parseCircuit } from "./persist";
+import { fromShareHash, parseCircuit } from "./persist";
 import { getDef } from "../parts/library";
 import { CIRCUIT_ID, circuitPath } from "./circuitId";
 
@@ -77,10 +77,13 @@ export async function openShare(id: string): Promise<Circuit> {
 /** Share link ids are 8 letters and digits; anything else at /e/ is a circuit's address. */
 export const isShareId = (id: string) => /^[a-zA-Z0-9]{8}$/.test(id);
 
-export const shortUrl = (id: string, origin = location.origin) => `${origin}/s/${id}`;
+/** /e/link#c=<data>: an embed with the whole circuit in its address, as in blog posts. Too short to be a circuit's id. */
+export const LINK_EMBED = "link";
+
+export const shortUrl =(id: string, origin = location.origin) => `${origin}/s/${id}`;
 export const circuitUrl = (id: string, origin = location.origin) => `${origin}${circuitPath(id)}`;
 /** Where an embed's "Open in MackDin" goes. */
-export const openUrl = (id: string, origin = location.origin) => (isShareId(id) ? shortUrl(id, origin) : circuitUrl(id, origin));
+export const openUrl = (id: string, origin = location.origin) => (id === LINK_EMBED ? `${origin}/app${location.hash}` : isShareId(id) ? shortUrl(id, origin) : circuitUrl(id, origin));
 export const embedUrl = (id: string, origin = location.origin) => `${origin}/e/${id}`;
 
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
@@ -92,6 +95,7 @@ export const embedCode = (id: string, title: string, origin = location.origin) =
 /** The share route in the page address: /s/<id> opens in the editor, /e/<id> is the embed view (of a share link or a shared circuit). */
 export function shareRoute(pathname = location.pathname): { mode: "open" | "embed"; id: string } | null {
   const m = /^\/([se])\/([\w-]+)\/?$/.exec(pathname);
+  if (m?.[1] === "e" && m[2] === LINK_EMBED) return { mode: "embed", id: LINK_EMBED };
   if (!m || !(isShareId(m[2]) || (m[1] === "e" && CIRCUIT_ID.test(m[2])))) return null;
   return { mode: m[1] === "e" ? "embed" : "open", id: m[2] };
 }
@@ -126,5 +130,10 @@ export async function openSharedCircuit(id: string): Promise<Circuit> {
   return parseCircuit(d.circuit);
 }
 
-/** What an embed shows: a share link's snapshot, or a shared circuit as it is now. */
-export const openEmbedded = (id: string) => (isShareId(id) ? openShare(id) : openSharedCircuit(id));
+/** What an embed shows: a share link's snapshot, a shared circuit as it is now, or the circuit in its own address. */
+export async function openEmbedded(id: string): Promise<Circuit> {
+  if (id !== LINK_EMBED) return isShareId(id) ? openShare(id) : openSharedCircuit(id);
+  const c = fromShareHash(location.hash);
+  if (!c) throw new Error("This circuit's link is incomplete.");
+  return c;
+}

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import lz from "lz-string";
 
 test("the home page is the landing page, with a live demo that opens in the editor", async ({ page }) => {
   page.on("pageerror", (e) => {
@@ -188,4 +189,25 @@ test("the closing section draws its circuit once it's in view, and opens the edi
   await expect(finale.locator(".lp-sk-glow")).toHaveCSS("opacity", "1");
   await finale.getByRole("link", { name: "Open the editor" }).click();
   await expect(page.getByTestId("canvas")).toBeVisible();
+});
+
+test("the home page leads to the blog, on a phone too", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.locator("#lp-menu").getByRole("link", { name: "Blog" }).click();
+  await expect(page).toHaveURL(/\/blog\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Circuits, step by step");
+});
+
+test("a blog post's circuit runs from its address alone, and opens in the editor", async ({ page }) => {
+  // the same link for every board: what a post holds in its circuit files
+  const circuit = { t: "Divider", p: [["vdc", "V1", 0, 100, 0, 0, { V: "5" }], ["resistor", "R1", 60, 0, 0, 0, { R: "1k" }], ["resistor", "R2", 120, 100, 1, 0, { R: "2k" }], ["ground", "GND1", 0, 180, 0, 0, {}]], w: [[0, 70, 0, 0, 30, 0], [90, 0, 120, 0, 120, 70], [120, 130, 120, 160, 0, 160], [0, 130, 0, 180]], a: { kind: "tran", tran: { step: "10u", stop: "1m", start: "0" } } };
+  await page.goto(`/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}`);
+  await expect(page.locator(".embed-title")).toHaveText("Divider");
+  await expect(page.locator(".bottom .pill")).toContainText("Done");
+  await expect(page.locator(".plots canvas").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Open in MackDin/ }).last()).toHaveAttribute("href", /\/app#c=/);
+  await page.goto("/e/link");
+  await expect(page.locator(".embed-msg")).toContainText("incomplete");
 });

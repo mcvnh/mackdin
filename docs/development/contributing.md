@@ -26,6 +26,7 @@ The editor is at <http://localhost:5173/app>. This runs everything except accoun
 | `pnpm typecheck` | Types, for the app and the Worker |
 | `pnpm build` | Type-check and build into `dist/` |
 | `pnpm preview` | Serve `dist/` |
+| `pnpm blog` | List the blog's posts and what each still lacks. [More](#write-a-blog-post) |
 
 Before the first `pnpm test:e2e`:
 
@@ -122,6 +123,27 @@ Update by hand when you change:
 | A setting, limit or storage key | [Configuration](configuration.md) |
 | What is saved in a circuit | [Circuit file format](../reference/file-format.md) |
 | What is stored about people | `public/privacy.html` |
+
+## Write a blog post
+
+In Claude Code, ask for it: "write a beginner blog post about pull-up resistors". The `new-blog-post` skill has the `blog-writer` agent write a draft and the `blog-reviewer` agent check it, repeats that until it is approved, shows it to you, and publishes it when you say so. The agents are in `.claude/agents/`.
+
+A post is a folder, `blog/<slug>/`, with its text in `post.md` and its circuits in `circuits.ts`. `scripts/blog-site.ts` makes the pages at `/blog` from them and explains each file. Every post has a level, and the level sets the least it must contain:
+
+| Level | Featured image | Pictures | Steps | Circuits to run |
+| --- | --- | --- | --- | --- |
+| Beginner | Yes | 1 | 3 | 1 |
+| Intermediate | Yes | 2 | 4 | 1 |
+| Advanced | Yes | 3 | 5 | 2 |
+
+| Command | Does |
+| --- | --- |
+| `pnpm blog circuits <slug>` | Makes the circuit files from `circuits.ts`, simulates them and prints the results |
+| `pnpm blog simulate <slug>` | Prints the results of the saved circuits |
+| `pnpm blog images <slug>` | Takes the pictures of circuits and plots, and makes the featured image. Needs Playwright's Chromium |
+| `pnpm blog check <slug>` | Lists what is missing, and the post's version |
+
+A post is a draft until `status: published` is set in `post.md`. Drafts show only on the dev server, with what they still lack. **`pnpm build` fails if a published post breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`; a failed build leaves the live site as it was. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
 
 ## Commits
 

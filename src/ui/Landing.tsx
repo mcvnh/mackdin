@@ -14,6 +14,7 @@ import { Icon, type IconName } from "./Icon";
 const REPO_URL = "https://github.com/mcvnh/mackdin";
 const EDITOR_URL = "/app";
 const HELP_URL = "/help/";
+const BLOG_URL = "/blog/";
 /** Opens the editor with this example on a new board; the board that was open stays one undo away. */
 export const exampleUrl = (id: string) => `${EDITOR_URL}?example=${encodeURIComponent(id)}`;
 /** The landing demo's store marker: read-only like a share link, nothing saved. */
@@ -56,6 +57,7 @@ const SECTIONS: { href: string; label: string }[] = [
   { href: "#features", label: "Features" },
   { href: "#examples", label: "Examples" },
   { href: HELP_URL, label: "Help" },
+  { href: BLOG_URL, label: "Blog" },
   { href: REPO_URL, label: "GitHub" },
 ];
 
@@ -260,6 +262,7 @@ export function Landing() {
         <span className="muted">MIT licensed · simulation by ngspice · built with help from Claude</span>
         <span className="lp-footer-links">
           <a href={HELP_URL}>Help</a>
+          <a href={BLOG_URL}>Blog</a>
           <a href={REPO_URL} target="_blank" rel="noreferrer">
             GitHub
           </a>

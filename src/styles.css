@@ -2717,6 +2717,10 @@ a.tbtn {
 .embed .stage {
   grid-column: 1;
 }
+/* in a blog post the frame is narrow: the plot gets the room, and the signals are the author's choice */
+.embed.in-post .bottom :is(.trace-list, .chart-toolbar) {
+  display: none;
+}
 .embed-bar {
   display: flex;
   align-items: center;

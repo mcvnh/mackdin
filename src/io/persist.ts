@@ -1,4 +1,5 @@
-import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
+// the default import: Node, which builds the blog with this file (scripts/blog-site.ts), finds no named ones
+import lz from "lz-string";
 import { NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
@@ -225,7 +226,7 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
     ...(c.makes ? { m: c.makes } : {}),
   };
   const url = new URL(base);
-  url.hash = `c=${compressToEncodedURIComponent(JSON.stringify(compact))}`;
+  url.hash = `c=${lz.compressToEncodedURIComponent(JSON.stringify(compact))}`;
   return url.toString();
 }
 
@@ -233,7 +234,7 @@ export function fromShareHash(hash: string): Circuit | null {
   const m = /[#&]c=([^&]+)/.exec(hash);
   if (!m) return null;
   try {
-    const json = decompressFromEncodedURIComponent(m[1]);
+    const json = lz.decompressFromEncodedURIComponent(m[1]);
     if (!json) return null;
     const d = JSON.parse(json) as {
       t: string;

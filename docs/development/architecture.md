@@ -99,6 +99,7 @@ Each account circuit's `updated` time is its version. A save sends the version i
 | `/c/<id>` | A board: to edit for its owner, read-only for others if shared |
 | `/s/<id>` | A snapshot link, read-only |
 | `/e/<id>` | The embed view, for either kind of link |
+| `/e/link#c=…` | The embed view, with the whole circuit in the address. The blog uses it |
 | `#/parts/<type>`, `#/requests` | A dialog over the editor |
 | `#c=<data>` | A circuit inside the link, opened read-only |
 

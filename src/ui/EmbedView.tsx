@@ -3,7 +3,7 @@ import { Canvas } from "../editor/Canvas";
 import { BottomPanel } from "../results/Results";
 import { useStore } from "../store/store";
 import { runMain } from "../sim/runner";
-import { openEmbedded, openUrl } from "../io/shares";
+import { LINK_EMBED, openEmbedded, openUrl } from "../io/shares";
 import { fitView } from "./shortcuts";
 import { Icon } from "./Icon";
 
@@ -31,7 +31,7 @@ export function EmbedView({ id }: { id: string }) {
   const bottomOpen = useStore((s) => s.bottomOpen);
   const bottomH = useStore((s) => s.bottomH);
   return (
-    <div className={`embed${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
+    <div className={`embed${id === LINK_EMBED ? " in-post" : ""}${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
       <header className="embed-bar">
         <a className="embed-brand" href={openUrl(id)} target="_blank" rel="noreferrer" title="Open in MackDin">
           <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden>
