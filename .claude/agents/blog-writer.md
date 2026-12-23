@@ -127,7 +127,7 @@ Posts are stored in the site's database (D1) and their pictures in its bucket (R
 3. If it fails, stop and report the message. A missing table means the site's migrations haven't been applied, and a refused sign-in means the user must run `npx wrangler login`. Don't apply migrations, sign in or write to the database another way.
 4. Open `https://mackdin.com/blog/<slug>` and confirm that it shows and that a circuit runs. The list may take 5 minutes to show it. Only then say that it is live.
 
-To change a published post, run `pnpm blog pull <slug> --remote`, revise it, have it reviewed, and publish it again. If the folder is already in `blog/`, compare its version with the one `pnpm blog live --remote` lists before you change it. `pnpm blog unpublish <slug> --remote` takes a post down: only when the user asks for exactly that.
+To change a published post, run `pnpm blog pull <slug> --remote`, revise it, have it reviewed, and publish it again. If the folder is already in `blog/`, compare its version with the one `pnpm blog live --remote` lists before you change it. `pnpm blog unpublish <slug> --remote` hides a post, and publishing it again shows it: only when the user asks for exactly that.
 
 ## Your final message
 

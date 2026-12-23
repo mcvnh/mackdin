@@ -145,9 +145,9 @@ In Claude Code, ask for it: "write a beginner blog post about pull-up resistors"
 | `pnpm blog live` | Lists the published posts |
 | `pnpm blog publish <slug>` | Publishes an approved post, or replaces its published version |
 | `pnpm blog pull <slug>` | Brings a published post back into `blog/`, to change it |
-| `pnpm blog unpublish <slug>` | Takes a post down. Its files are kept, so `pull` still works |
+| `pnpm blog unpublish <slug>` | Hides a post. Publishing it again shows it, and so does the [dashboard](../accounts.md#dashboard) |
 
-The last four use the local database that `pnpm dev:api` serves. Add `--remote` for the live site; that needs your Cloudflare sign-in (`npx wrangler login`), and the tables from `migrations/0009_blog.sql` [applied](../accounts.md).
+The last four use the local database that `pnpm dev:api` serves. Add `--remote` for the live site; that needs your Cloudflare sign-in (`npx wrangler login`), and the tables from `migrations/` [applied](../accounts.md).
 
 **A post can't be published if it breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`. Cloudflare keeps pages for 5 minutes, so a change can take that long to show. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
 

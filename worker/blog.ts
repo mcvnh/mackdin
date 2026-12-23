@@ -1,7 +1,7 @@
 /**
  * The blog, for anyone to read. Posts are in D1 (blog_posts) and their pictures in R2, under blog/.
  * There is nothing here that writes: `pnpm blog publish` (scripts/blog-cli.ts) does, with the owner's
- * own Cloudflare sign-in.
+ * own Cloudflare sign-in. The dashboard can hide and delete posts (worker/admin.ts).
  *
  *   GET /blog/                                  the newest posts
  *   GET /blog/page/<n>                          older ones
@@ -31,7 +31,7 @@ export async function handleBlog(path: string, origin: string, db: DB, images?: 
   }
   if (path === "/blog") return moved(origin, "/blog/");
   if (path === "/blog/sitemap.xml") {
-    const { results } = await db.prepare(`select slug from blog_posts order by date desc, slug`).all<{ slug: string }>();
+    const { results } = await db.prepare(`select slug from blog_posts where hidden = 0 order by date desc, slug`).all<{ slug: string }>();
     const urls = [...Array.from({ length: pageCount(results.length) }, (_, i) => listUrl(i + 1)), ...results.map((r) => `/blog/${r.slug}`)];
     return new Response(
       `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${origin}${u}</loc></url>\n`).join("")}</urlset>\n`,
@@ -44,19 +44,19 @@ export async function handleBlog(path: string, origin: string, db: DB, images?: 
   if (nth) {
     const n = Number(nth);
     if (n === 1 && path !== "/blog/") return moved(origin, "/blog/");
-    const pages = pageCount((await db.prepare(`select count(*) as n from blog_posts`).first<{ n: number }>())?.n ?? 0);
+    const pages = pageCount((await db.prepare(`select count(*) as n from blog_posts where hidden = 0`).first<{ n: number }>())?.n ?? 0);
     if (n > pages) return page(missingPage(origin), 404);
-    const { results } = await db.prepare(`select ${SUMMARY} from blog_posts order by date desc, slug limit ? offset ?`).bind(PER_PAGE, (n - 1) * PER_PAGE).all<PostSummary>();
+    const { results } = await db.prepare(`select ${SUMMARY} from blog_posts where hidden = 0 order by date desc, slug limit ? offset ?`).bind(PER_PAGE, (n - 1) * PER_PAGE).all<PostSummary>();
     return page(listPage(results, n, pages, origin));
   }
 
   const slug = /^\/blog\/([a-z0-9-]+)$/.exec(path)?.[1];
-  const post = slug && (await db.prepare(`select ${SUMMARY}, cover_alt as "coverAlt", html from blog_posts where slug = ?`).bind(slug).first<PostPage>());
+  const post = slug && (await db.prepare(`select ${SUMMARY}, cover_alt as "coverAlt", html from blog_posts where slug = ? and hidden = 0`).bind(slug).first<PostPage>());
   if (!post) return page(missingPage(origin), 404);
   // the neighbours in the list's order: newest first, then by address
   const [newer, older] = await Promise.all([
-    db.prepare(`select slug, title from blog_posts where date > ?1 or (date = ?1 and slug < ?2) order by date, slug desc limit 1`).bind(post.date, post.slug).first<PostLink>(),
-    db.prepare(`select slug, title from blog_posts where date < ?1 or (date = ?1 and slug > ?2) order by date desc, slug limit 1`).bind(post.date, post.slug).first<PostLink>(),
+    db.prepare(`select slug, title from blog_posts where hidden = 0 and (date > ?1 or (date = ?1 and slug < ?2)) order by date, slug desc limit 1`).bind(post.date, post.slug).first<PostLink>(),
+    db.prepare(`select slug, title from blog_posts where hidden = 0 and (date < ?1 or (date = ?1 and slug > ?2)) order by date desc, slug limit 1`).bind(post.date, post.slug).first<PostLink>(),
   ]);
   return page(postPage(post, newer, older, origin));
 }

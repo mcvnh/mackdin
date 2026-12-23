@@ -1,5 +1,5 @@
 /**
- * The owner's dashboard at /admin: accounts, boards, links, components and feature requests. Nothing in
+ * The owner's dashboard at /admin: accounts, boards, links, components, feature requests and blog posts. Nothing in
  * the app links to it. The Worker decides who may use it (accounts without limits, worker/admin.ts);
  * for anyone else its API doesn't exist, and this page sends them on to the editor.
  */
@@ -7,14 +7,15 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { LIMITS } from "../io/limits";
 import { askConfirm, ConfirmDialog } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
-import { change, getOverview, getPage, NoAccess, PAGE, remove, signOutUser, type BoardRow, type ComponentRow, type Overview, type Page, type RequestRow, type UserRow } from "./api";
+import { change, getOverview, getPage, NoAccess, PAGE, remove, signOutUser, type BoardRow, type ComponentRow, type Overview, type Page, type PostRow, type RequestRow, type UserRow } from "./api";
 import "./admin.css";
 
-const TABS = { overview: "Overview", users: "Users", circuits: "Boards", shares: "Snapshot links", components: "Components", requests: "Requests" } as const;
+const TABS = { overview: "Overview", users: "Users", circuits: "Boards", shares: "Snapshot links", components: "Components", requests: "Requests", posts: "Blog" } as const;
 type Tab = keyof typeof TABS;
 /** Only one account's things: set from its row in Users. */
 type Owner = { id: string; email: string };
 
+const LEVEL = { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" } as const;
 const STATUS = { open: "Open", planned: "Planned", done: "Done", declined: "Declined" } as const;
 
 const num = (n: number) => n.toLocaleString();
@@ -90,6 +91,7 @@ export default function Admin() {
         {(tab === "circuits" || tab === "shares") && <Boards key={tab} area={tab} {...shared} />}
         {tab === "components" && <Components {...shared} />}
         {tab === "requests" && <Requests {...shared} />}
+        {tab === "posts" && <Posts {...shared} />}
       </main>
       <ConfirmDialog />
       {toast && (
@@ -124,6 +126,7 @@ function OverviewTab({ first, go }: { first: Overview | null; go: (t: Tab) => vo
     ["shares", "Snapshot links", num(t.shares), "open to anyone with the link"],
     ["components", "Components", num(t.components), "in people's accounts"],
     ["requests", "Requests", num(t.requests), `${num(t.openRequests)} waiting for an answer`],
+    ["posts", "Blog posts", num(t.posts), t.hiddenPosts ? `${num(t.hiddenPosts)} hidden` : "none hidden"],
   ];
   const setup: [string, ReactNode][] = [
     ["Sign-in", site.providers?.length ? site.providers.join(", ") : "no provider set up"],
@@ -619,6 +622,77 @@ function Requests({ owner, clearOwner, go, toast }: TabProps) {
               className="btn small danger"
               disabled={list.busy}
               onClick={() => list.act(() => remove("requests", r.id), "Deleted.", { title: "Delete this request?", message: `“${r.title}” and its votes will be deleted. It can't be undone.`, ok: "Delete" })}
+            >
+              Delete
+            </button>
+          </td>
+        </tr>
+      ))}
+    </ListFrame>
+  );
+}
+
+/** Posts are written and published with `pnpm blog`; here they are hidden, shown again or deleted. */
+function Posts({ owner, clearOwner, toast }: TabProps) {
+  const list = useList<PostRow>("posts", owner, { new: "Newest first", old: "Oldest first", title: "By title" }, toast);
+  return (
+    <ListFrame
+      list={list}
+      hint="Search titles, descriptions and addresses"
+      owner={owner}
+      clearOwner={clearOwner}
+      filters={{ "": "All posts", "hidden=0": "Public only", "hidden=1": "Hidden only", ...Object.fromEntries(Object.entries(LEVEL).map(([k, v]) => [`level=${k}`, v])) }}
+      head={["Post", "Level", "Published", "Length", "Visible to", "Actions"]}
+    >
+      {list.page?.items.map((r) => (
+        <tr key={r.id}>
+          <td className="admin-title">
+            {r.hidden ? (
+              <b>{r.title}</b>
+            ) : (
+              <a href={`/blog/${r.id}`} target="_blank" rel="noreferrer">
+                {r.title}
+              </a>
+            )}
+            <div className="muted small">{r.description}</div>
+          </td>
+          <td>{LEVEL[r.level]}</td>
+          <td>
+            {/* a day, not a moment: the same one in every time zone */}
+            <time dateTime={r.date}>{new Date(r.date).toLocaleDateString(undefined, { timeZone: "UTC" })}</time>
+          </td>
+          <td>{r.minutes} min</td>
+          <td>{r.hidden ? <span className="muted">Nobody</span> : "Everyone"}</td>
+          <td className="admin-actions">
+            {r.hidden ? (
+              <button className="btn small" disabled={list.busy} onClick={() => list.act(() => change("posts", r.id, { hidden: false }), "The post is public again. It can take 5 minutes to show everywhere.")}>
+                Show
+              </button>
+            ) : (
+              <button
+                className="btn small"
+                disabled={list.busy}
+                onClick={() =>
+                  list.act(() => change("posts", r.id, { hidden: true }), "The post is hidden. It can take 5 minutes to disappear everywhere.", {
+                    title: "Hide this post?",
+                    message: `“${r.title}” will leave the blog, and its address will say there is no article. You can show it again at any time.`,
+                    ok: "Hide",
+                  })
+                }
+              >
+                Hide
+              </button>
+            )}
+            <button
+              className="btn small danger"
+              disabled={list.busy}
+              onClick={() =>
+                list.act(() => remove("posts", r.id), "Deleted.", {
+                  title: "Delete this post?",
+                  message: `“${r.title}” will be deleted with its pictures and the files it was made from. Posts aren't kept in git, so only a copy on your computer would be left. It can't be undone. To take it down for now, hide it instead.`,
+                  ok: "Delete",
+                })
+              }
             >
               Delete
             </button>

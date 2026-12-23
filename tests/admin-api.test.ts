@@ -56,6 +56,10 @@ beforeEach(() => {
   raw.prepare(`insert into shares (id, user_id, title, body, created, listed, image) values ('shareAAA', 'alice', 'Snapshot', '{}', ?, 1, 1)`).run(NOW);
   raw.prepare(`insert into components (user_id, id, rev, name, body, updated) values ('alice', 'c1', 1, 'Amp', '{}', 5), ('bob', 'c1', 1, 'Amp too', '{}', 6)`).run();
   raw.prepare(`insert into requests (id, user_id, title, body, created) values ('r1', 'alice', 'Dark mode', '', 1), ('r2', 'bob', 'Export', '', 2)`).run();
+  const post = raw.prepare(`insert into blog_posts (slug, title, description, level, date, minutes, cover_alt, version, html) values (?, ?, 'About it', ?, ?, 7, 'A circuit', '0123456789abcdef', '<p>Text</p>')`);
+  post.run("led", "LED resistor", "beginner", "2026-12-23");
+  post.run("filter", "Active filter", "advanced", "2026-12-20");
+  raw.prepare(`insert into blog_files (slug, name, version, content) values ('led', 'post.md', '0123456789abcdef', 'text'), ('led', 'cover.png', '0123456789abcdef', null), ('led', 'images/a.png', '0123456789abcdef', null), ('filter', 'cover.png', '0123456789abcdef', null)`).run();
   raw.prepare(`insert into request_votes (request_id, user_id, value) values ('r1', 'alice', 1), ('r1', 'bob', 1), ('r2', 'bob', 1)`).run();
 });
 
@@ -71,11 +75,14 @@ describe("who can use the dashboard", () => {
         ["DELETE", "/users/bob"],
         ["DELETE", "/circuits/board-b"],
         ["PATCH", "/requests/r1", { status: "done" }],
+        ["GET", "/posts"],
+        ["PATCH", "/posts/led", { hidden: true }],
+        ["DELETE", "/posts/led"],
         ["GET", "/no-such-page"],
       ] as const)
         expect(await call(who, method, path, body, "https://evil.test")).toEqual(nothing);
     expect(await call(user("owner"), "GET", "/users", undefined, undefined, "")).toEqual(nothing);
-    expect([count("user"), count("circuits"), count("session")]).toEqual([4, 2, 4]);
+    expect([count("user"), count("circuits"), count("session"), count("blog_posts", "hidden = 0")]).toEqual([4, 2, 4, 2]);
     expect((await owner("GET", "/overview")).status).toBe(200);
   });
 
@@ -89,7 +96,7 @@ describe("who can use the dashboard", () => {
 describe("dashboard lists", () => {
   it("counts everything, and what was made on each of the last days", async () => {
     const { data } = await owner("GET", "/overview");
-    expect(data.totals).toMatchObject({ users: 4, active: 1, circuits: 2, shared: 1, shares: 1, components: 2, requests: 2, openRequests: 2 });
+    expect(data.totals).toMatchObject({ users: 4, active: 1, circuits: 2, shared: 1, shares: 1, components: 2, requests: 2, openRequests: 2, posts: 2, hiddenPosts: 0 });
     expect(data.perDay.users).toHaveLength(CHART_DAYS);
     expect(data.perDay.users.reduce((a: number, b: number) => a + b)).toBe(3); // the owner joined before that
     expect(data.perDay.users.at(-2)).toBe(1);
@@ -169,5 +176,33 @@ describe("dashboard actions", () => {
     expect((await owner("PATCH", "/requests/nope", { status: "done" })).status).toBe(404);
     expect((await owner("DELETE", "/requests/r1")).status).toBe(204);
     expect(count("request_votes")).toBe(1);
+  });
+
+  it("lists blog posts, searched, filtered and sorted", async () => {
+    const all = await owner("GET", "/posts");
+    expect(ids(all)).toEqual(["led", "filter"]);
+    expect(all.data.items[0]).toEqual({ id: "led", title: "LED resistor", description: "About it", level: "beginner", date: "2026-12-23", minutes: 7, hidden: false });
+    expect(ids(await owner("GET", "/posts?sort=title"))).toEqual(["filter", "led"]);
+    expect(ids(await owner("GET", "/posts?q=ACTIVE"))).toEqual(["filter"]);
+    expect(ids(await owner("GET", "/posts?level=beginner"))).toEqual(["led"]);
+    expect((await owner("GET", "/posts?hidden=1")).data).toEqual({ items: [], total: 0 });
+  });
+
+  it("hides a blog post and shows it again, and changes nothing else about it", async () => {
+    expect((await owner("PATCH", "/posts/led", { hidden: true })).status).toBe(204);
+    expect(ids(await owner("GET", "/posts?hidden=1"))).toEqual(["led"]);
+    expect(ids(await owner("GET", "/posts?hidden=0"))).toEqual(["filter"]);
+    expect((await owner("PATCH", "/posts/led", { hidden: false })).status).toBe(204);
+    expect(count("blog_posts", "hidden = 1")).toBe(0);
+    expect(purged).toEqual(["posts/led", "posts/led"]);
+    expect((await owner("PATCH", "/posts/led", { title: "New" })).status).toBe(400);
+    expect((await owner("PATCH", "/posts/nope", { hidden: true })).status).toBe(404);
+  });
+
+  it("deletes a blog post with its files and pictures, and no other post's", async () => {
+    expect((await owner("DELETE", "/posts/led")).status).toBe(204);
+    expect(deleted.sort()).toEqual(["blog/led/0123456789abcdef/cover.png", "blog/led/0123456789abcdef/images/a.png"]);
+    expect([count("blog_posts"), count("blog_files")]).toEqual([1, 1]);
+    expect((await owner("DELETE", "/posts/led")).status).toBe(404);
   });
 });

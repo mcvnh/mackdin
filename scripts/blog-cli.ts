@@ -13,7 +13,7 @@
  *   pnpm blog live [--remote]           the published posts
  *   pnpm blog publish <slug> [--remote] an approved post goes live, or replaces its live version
  *   pnpm blog pull <slug> [--remote]    a published post back into blog/, to change it
- *   pnpm blog unpublish <slug> [--remote] takes a post down; `pull` still brings back its files
+ *   pnpm blog unpublish <slug> [--remote] hides a post; publishing it again, or the dashboard, shows it
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -209,7 +209,7 @@ const rows = <T>(where: Where, sql: string): T[] => JSON.parse(wrangler("d1", "e
 
 async function publish(slug: string, where: Where): Promise<boolean> {
   let p = readPost(slug);
-  const live = rows<{ slug: string }>(where, "select slug from blog_posts").map((r) => r.slug);
+  const live = rows<{ slug: string }>(where, "select slug from blog_posts where hidden = 0").map((r) => r.slug);
   const why = [...p.problems, ...circuitProblems(slug), ...gate(p), ...p.linksTo.filter((l) => l !== slug && !live.includes(l)).map((l) => `links to /blog/${l}, which isn't published`)];
   if (why.length) throw new Error(`${slug} can't be published:\n${why.map((w) => `  ${w}`).join("\n")}`);
   if (!(await simulateSaved(slug))) throw new Error(`${slug} can't be published: a circuit doesn't simulate`);
@@ -247,14 +247,14 @@ function pull(slug: string, where: Where): boolean {
 }
 
 function unpublish(slug: string, where: Where): boolean {
-  if (!rows<{ slug: string }>(where, `delete from blog_posts where slug = ${quote(slug)} returning slug`).length) throw new Error(`${slug} isn't published there`);
+  if (!rows<{ slug: string }>(where, `update blog_posts set hidden = 1 where slug = ${quote(slug)} and hidden = 0 returning slug`).length) throw new Error(`${slug} isn't published there`);
   console.log(`took down ${slug}. Copies are kept for up to 5 minutes`);
   return true;
 }
 
 function live(where: Where): boolean {
-  const posts = rows<{ slug: string; date: string; level: string; title: string; version: string }>(where, "select slug, date, level, title, version from blog_posts order by date desc, slug");
-  for (const p of posts) console.log(`${p.date}  ${p.slug}  ${p.level}  "${p.title}"  version ${p.version}`);
+  const posts = rows<{ slug: string; date: string; level: string; title: string; version: string; hidden: number }>(where, "select slug, date, level, title, version, hidden from blog_posts order by date desc, slug");
+  for (const p of posts) console.log(`${p.date}  ${p.slug}  ${p.level}  "${p.title}"  version ${p.version}${p.hidden ? "  HIDDEN" : ""}`);
   if (!posts.length) console.log("Nothing published.");
   return true;
 }

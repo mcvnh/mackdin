@@ -170,6 +170,22 @@ describe("the published blog", () => {
     expect(kept.find((f) => f.name === "cover.png")!.content).toBeNull();
   });
 
+  it("a hidden post is nowhere to be found until it is shown or published again", async () => {
+    const s = site();
+    for (const [slug, date] of [["a", "2026-01-03"], ["b", "2026-01-02"], ["c", "2026-01-01"]]) {
+      write(slug, { date });
+      s.publish(slug);
+    }
+    s.raw.exec(`update blog_posts set hidden = 1 where slug = 'b'`);
+    expect(listed((await s.get("/blog/")).text)).toEqual(["a", "c"]);
+    expect((await s.get("/blog/b")).status).toBe(404);
+    expect((await s.get("/blog/sitemap.xml")).text).not.toContain("/blog/b<");
+    expect((await s.get("/blog/a")).text).toContain('<a rel="next" href="/blog/c">');
+    expect((await s.get("/blog/c")).text).toContain('<a rel="prev" href="/blog/a">');
+    s.publish("b");
+    expect((await s.get("/blog/b")).status).toBe(200);
+  });
+
   it("answers other addresses with one form of each page, or not found", async () => {
     const s = site();
     write("a-post");
