@@ -164,7 +164,6 @@ export function postPage(p: PostPage, newer: PostLink | null, older: PostLink | 
         <img class="cover" src="${cover(p)}" alt="${esc(p.coverAlt)}" width="${COVER.width}" height="${COVER.height}" />
 ${p.html}
       </article>
-      <p class="credit">Written with Claude and checked in the simulator. Thank you, Claude! Found a mistake? <a href="/help/feedback#report-a-problem">Tell us</a>.</p>
       <nav class="steps" aria-label="Newer and older articles">${step(newer, "prev", "Newer")}${step(older, "next", "Older")}</nav>
     </main>
     <nav class="toc" aria-label="On this page">
