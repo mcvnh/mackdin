@@ -361,7 +361,7 @@ function SweepSection() {
           )}
           {sw?.on && sweepCount(sw) > 1 && (sw.more?.length ?? 0) > 0 && (
             <p className={`muted small span2${sweepCount(sw) > MAX_RUNS ? " warn" : ""}`}>
-              {sweepCount(sw)} runs in all{sweepCount(sw) > MAX_RUNS ? `: only the first ${MAX_RUNS} run, so use fewer values` : ""}. The Plot tab's corner table shows each signal's worst case and the run it came from.
+              {sweepCount(sw)} runs in all{sweepCount(sw) > MAX_RUNS ? `: only the first ${MAX_RUNS} run, so use fewer values` : ""}. The Worst case table in the Results tab shows each signal's extremes and the runs they came from.
             </p>
           )}
         </div>
