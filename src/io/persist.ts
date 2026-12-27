@@ -5,6 +5,7 @@ import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
+import { TEMP_ID } from "../sim/sweep";
 import { CIRCUIT_ID } from "./circuitId";
 
 const AUTOSAVE_KEY = "mackdin:autosave";
@@ -204,6 +205,22 @@ export function loadAutosave(): Autosaved | null {
   }
 }
 
+/**
+ * Analysis settings for a share link. Part ids aren't kept in the link: opening it names the parts
+ * p0, p1… in order, so each swept part is written as the id it will have then. Temperature belongs
+ * to no part and keeps its own id; a part that is gone becomes "", so it can't match another one.
+ */
+function shareAnalysis(c: Circuit): AnalysisConfig {
+  const s = c.analysis.sweep;
+  if (!s) return c.analysis;
+  const linkId = <T extends { part: string }>(d: T): T => {
+    if (d.part === TEMP_ID) return d;
+    const i = c.parts.findIndex((p) => p.id === d.part);
+    return { ...d, part: i < 0 ? "" : `p${i}` };
+  };
+  return { ...c.analysis, sweep: { ...linkId(s), ...(s.more ? { more: s.more.map(linkId) } : {}) } };
+}
+
 /** Compact share link: the whole circuit compressed into the URL fragment (never sent to a server). */
 export function shareUrl(c: Circuit, base = window.location.href): string {
   const compact = {
@@ -211,7 +228,7 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
     ...(c.notes ? { n: c.notes } : {}),
     p: c.parts.map((p) => [p.type, p.name, p.x, p.y, p.rot, p.mirror ? 1 : 0, p.params]),
     w: c.wires.map((w) => w.points.flatMap((q) => [q.x, q.y])),
-    a: c.analysis,
+    a: shareAnalysis(c),
     // groups as indices into p and w (ids aren't kept in the link)
     ...(c.groups?.length
       ? {

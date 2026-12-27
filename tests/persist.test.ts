@@ -4,6 +4,7 @@ import { defaultAnalysis } from "../src/model/types";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
 import { EXAMPLES } from "../src/io/examples";
 import { generateNetlist } from "../src/model/netlist";
+import { sweepTarget, TEMP_ID } from "../src/sim/sweep";
 
 beforeAll(() => {
   (globalThis as { window?: unknown }).window = { location: { href: "https://example.test/app" } };
@@ -28,6 +29,44 @@ describe("save and share", () => {
     const c = parseCircuit({ parts: [{ id: "a", type: "flux-capacitor" }], wires: [] });
     expect(c.parts).toEqual([]);
     expect(fromShareHash("#c=not-valid")).toBeNull();
+  });
+});
+
+describe("a part sweep in a share link", () => {
+  const board = () =>
+    parseCircuit({
+      title: "Divider",
+      // ids that don't match the order of the parts, one of them looking like a link's own
+      parts: [
+        { id: "p2", type: "resistor", name: "R1", params: { R: "10k" } },
+        { id: "k7x", type: "resistor", name: "R2", params: { R: "20k" } },
+        { id: "p0", type: "resistor", name: "R3", params: { R: "30k" } },
+      ],
+      wires: [],
+    });
+  const share = (c: ReturnType<typeof board>) => fromShareHash(new URL(shareUrl(c)).hash)!;
+
+  it("still sweeps the same parts, and temperature, when opened", () => {
+    const c = board();
+    c.analysis.sweep = {
+      on: true, part: "p2", param: "R", values: "10k ±5%",
+      more: [{ part: "k7x", param: "R", values: "20k ±5%" }, { part: "p0", param: "R", values: "30k ±5%" }, { part: TEMP_ID, param: "temp", values: "0 50" }],
+    };
+    const dims = (x: typeof c) => sweepTarget(x)!.dims.map((d) => [d.part.name, d.param.key, d.values]);
+    expect(dims(c).map((d) => d[0])).toEqual(["R1", "R2", "R3", "Temperature"]);
+    const before = structuredClone(c.analysis);
+    const back = share(c);
+    expect(dims(back)).toEqual(dims(c));
+    expect(c.analysis).toEqual(before);
+    // sharing the opened copy again changes nothing
+    expect(shareUrl(back)).toBe(shareUrl(c));
+  });
+
+  it("doesn't move the sweep of a deleted part to another part", () => {
+    const c = board();
+    c.analysis.sweep = { on: true, part: "p1", param: "R", values: "1k 2k" };
+    expect(sweepTarget(c)).toBeNull();
+    expect(sweepTarget(share(c))).toBeNull();
   });
 });
 
