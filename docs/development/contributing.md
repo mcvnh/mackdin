@@ -128,6 +128,8 @@ Update by hand when you change:
 
 In Claude Code, ask for it: "write a beginner blog post about pull-up resistors". The `new-blog-post` skill has the `blog-writer` agent write a draft and the `blog-reviewer` agent check it, repeats that until it is approved, shows it to you, and publishes it when you say so. The agents are in `.claude/agents/`.
 
+A scheduled cloud task can also publish one new post per run without asking, once the reviewer has approved it. Its prompt must say "unattended run". The conditions are under *Unattended runs* in [`SKILL.md`](../../.claude/skills/new-blog-post/SKILL.md); remove that section to turn this off.
+
 **Posts aren't in git.** While you write one, it is a folder on your computer, `blog/<slug>/`, which git ignores: its text is in `post.md` and its circuits in `circuits.ts`. `scripts/blog-site.ts` explains each file, and the dev server shows the folders at `/blog`. Publishing stores the post in D1 and its pictures in R2, and the Worker makes the pages from there (`worker/blog.ts`). Every post has a level, and the level sets the least it must contain:
 
 | Level | Featured image | Pictures | Steps | Circuits to run |
