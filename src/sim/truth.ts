@@ -1,7 +1,9 @@
 /** Truth tables: every combination of the board's logic inputs, simulated, and the shortest formula for each output. */
 import { generateNetlist } from "../model/netlist";
 import type { Circuit, PartInstance } from "../model/types";
-import { logicLevel } from "../parts/library";
+import { extractNets } from "../model/nets";
+import { parseSpice } from "../model/units";
+import { getDef, logicLevel } from "../parts/library";
 import { componentOf } from "../parts/user";
 import type { SimResult } from "./engine";
 
@@ -19,11 +21,34 @@ export interface TruthTable {
 
 /** Parts that remember: their outputs aren't a function of the inputs alone. */
 const MEMORY = new Set(["dff", "jkff", "tff", "srlatch", "counter4", "cd4017", "ne555"]);
-export const remembering = (c: Circuit): string[] =>
-  c.parts.flatMap((p) => {
+export function remembering(c: Circuit): string[] {
+  const parts = c.parts.filter((p) => {
     const inside = componentOf(p.type)?.circuit;
-    return MEMORY.has(p.type) || (inside && remembering(inside).length) ? [p.name] : [];
+    return MEMORY.has(p.type) || (inside && remembering(inside).length > 0);
   });
+  const loops = loopedGates(c);
+  return c.parts.filter((p) => parts.includes(p) || loops.has(p.id)).map((p) => p.name);
+}
+
+/** Gates whose output comes back to one of their inputs, straight or through other gates: a latch, however it is drawn. */
+function loopedGates(c: Circuit): Set<string> {
+  const { pinNets } = extractNets(c);
+  const gates = c.parts.flatMap((p) => {
+    const pins = getDef(p.type).pins;
+    const out = pins.findIndex((q) => q.name === "out");
+    if (getDef(p.type).category !== "Logic" || out < 0 || pins.length < 2) return [];
+    const nets = pinNets.get(p.id)!;
+    return [{ id: p.id, out: nets[out], ins: nets.filter((n, k) => k !== out && n !== "0") }];
+  });
+  const looped = new Set<string>();
+  for (const g of gates) {
+    const seen = new Set([g.out]);
+    for (const net of seen) for (const next of gates) if (next.ins.includes(net)) seen.add(next.out);
+    // `seen` starts with the gate's own output, so ask whether something it drives feeds it
+    if (g.ins.some((n) => seen.has(n))) looped.add(g.id);
+  }
+  return looped;
+}
 
 const byName = (a: PartInstance, b: PartInstance) => a.name.localeCompare(b.name, undefined, { numeric: true });
 
@@ -44,7 +69,24 @@ export function truthKey(c: Circuit): string {
   return [nl.text.slice(nl.text.indexOf("\n")), ...ins.map((p) => p.name), ...truthOutputs(c).map((p) => `${p.name} ${p.params.vdd} ${nl.nets.pinNets.get(p.id)?.[0]}`)].join("\n");
 }
 
-/** Run every combination. Throws with a readable message when the circuit can't be simulated. */
+/**
+ * The ways to nudge the outputs, one digit each: all up and all down, then up and down by turns, so
+ * that any two outputs are also nudged apart (a latch's Q and Q̅).
+ */
+export function nudges(n: number): boolean[][] {
+  const out: boolean[][] = [];
+  for (let bit = 0; bit === 0 || 1 << (bit - 1) < n; bit++)
+    for (const flip of [false, true]) out.push(Array.from({ length: n }, (_, k) => (bit === 0 ? !flip : !!((k >> (bit - 1)) & 1) !== flip)));
+  return out;
+}
+
+/** The deck with 10 MΩ from each output to a level, where the solver also starts it: a driven output doesn't notice. */
+function nudged(deck: string, nets: string[], volts: number[]): string {
+  const lines = nets.flatMap((net, k) => (net === "0" ? [] : [`Voc_tt${k} oc_tt${k} 0 ${volts[k]}`, `Roc_tt${k} oc_tt${k} ${net} 10Meg`, `.nodeset v(${net})=${volts[k]}`]));
+  return deck.replace(/\n\.end\s*$/, `\n${lines.join("\n")}\n.end`);
+}
+
+/** Run every combination, each from several starts: an output that follows the nudge has no level of its own. Throws with a readable message when the circuit can't be simulated. */
 export async function truthTable(c: Circuit, simulate: (text: string) => Promise<SimResult>): Promise<TruthTable> {
   const ins = truthInputs(c);
   const outs = truthOutputs(c);
@@ -53,12 +95,15 @@ export async function truthTable(c: Circuit, simulate: (text: string) => Promise
     const bits = ins.map((_, i) => ((k >> (ins.length - 1 - i)) & 1 ? "1" : "0") as "0" | "1");
     const nl = generateNetlist(withInputs(c, ins.map((p) => p.id), bits), { analysis: "op" });
     if (nl.errors.length) throw new Error(nl.errors[0]);
-    const r = await simulate(nl.text);
-    const volts = (p: PartInstance) => {
-      const net = nl.nets.pinNets.get(p.id)![0];
-      return net === "0" ? 0 : r.vectors.find((v) => v.name === `v(${net.toLowerCase()})`)?.re[0];
-    };
-    rows.push({ in: bits, out: outs.map((p) => (r.ok ? (logicLevel(p.params, volts(p)) ?? "?") : "?")) });
+    const nets = outs.map((p) => nl.nets.pinNets.get(p.id)![0]);
+    const seen: Level[][] = [];
+    for (const up of nudges(outs.length)) {
+      const r = await simulate(nudged(nl.text, nets, outs.map((p, i) => (up[i] ? parseSpice(p.params.vdd ?? "") || 5 : 0))));
+      const volts = (net: string) => (net === "0" ? 0 : r.vectors.find((v) => v.name === `v(${net.toLowerCase()})`)?.re[0]);
+      seen.push(outs.map((p, i) => (r.ok ? (logicLevel(p.params, volts(nets[i])) ?? "?") : "?")));
+      if (seen.at(-1)!.every((v) => v === "?")) break;
+    }
+    rows.push({ in: bits, out: outs.map((_, i) => (seen.every((s) => s[i] === seen[0][i]) ? seen[0][i] : "?")) });
   }
   const named = (p: PartInstance) => ({ id: p.id, name: p.name });
   return { inputs: ins.map(named), outputs: outs.map(named), rows };

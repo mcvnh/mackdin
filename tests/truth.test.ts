@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
-import { formula, remembering, truthKey, truthTable, withInputs, type TruthTable } from "../src/sim/truth";
+import { formula, nudges, remembering, truthKey, truthTable, withInputs, type TruthTable } from "../src/sim/truth";
+import { registerComponent } from "../src/parts/user";
 import { NetBuilder } from "./build";
 
 const inputs = (b: NetBuilder, ...names: string[]) => names.forEach((n) => b.part("logicin", [n.toLowerCase()], {}, n));
@@ -44,6 +45,70 @@ it("parts that remember are named", () => {
   const b = new NetBuilder();
   b.part("dff", ["d", "clk", "q", "nq"], {}, "U7");
   expect(remembering(b.c)).toEqual(["U7"]);
+});
+
+it("gates that feed back to themselves remember, straight, crossed, or inside a component", () => {
+  const latch = new NetBuilder();
+  latch.part("nand", ["s", "nq", "q"], {}, "U1");
+  latch.part("nand", ["r", "q", "nq"], {}, "U2");
+  latch.part("not", ["q", "y"], {}, "U3");
+  expect(remembering(latch.c)).toEqual(["U1", "U2"]);
+  const seal = new NetBuilder();
+  seal.part("or", ["s", "run", "x"], {}, "U1");
+  seal.part("not", ["r", "nr"], {}, "U2");
+  seal.part("and", ["x", "nr", "run"], {}, "U3");
+  expect(remembering(seal.c)).toEqual(["U1", "U3"]);
+  const inside = new NetBuilder();
+  inside.part("port", ["a"], { net: "a" }, "P1");
+  inside.part("port", ["y"], { net: "y" }, "P2");
+  inside.part("or", ["a", "y", "y"], {}, "U1");
+  const type = registerComponent({ id: "looptest", rev: 1, name: "Loop", prefix: "U", description: "", ports: [{ name: "a", side: "left" }, { name: "y", side: "right" }], params: [], circuit: inside.c, updated: 0 });
+  const b = new NetBuilder();
+  b.part(type, ["a", "y"], {}, "U5");
+  expect(remembering(b.c)).toEqual(["U5"]);
+});
+
+it("an output that floats is not a 0", async () => {
+  const b = new NetBuilder();
+  inputs(b, "D", "E");
+  b.part("tristate", ["d", "e", "y"], {}, "U1");
+  b.part("logicprobe", ["y"], {}, "Y");
+  b.part("nmos", ["od", "d", "0"], { model: "M2N7000" }, "M1");
+  b.part("logicprobe", ["od"], {}, "OD");
+  const t = await truthTable(b.c, runNetlist);
+  // D E: the buffer lets go while E is low; the open drain has no pull-up
+  expect(t.outputs.map((p) => p.name)).toEqual(["OD", "Y"]);
+  expect(t.rows.map((r) => r.out.join(""))).toEqual(["??", "?0", "0?", "01"]);
+});
+
+it("a flip-flop made of transistors has no level of its own while it holds", async () => {
+  const b = new NetBuilder();
+  inputs(b, "R", "S");
+  b.part("vdc", ["vcc", "0"], { V: "5" }, "VCC");
+  b.part("resistor", ["vcc", "q"], { R: "1k" }, "RC1");
+  b.part("resistor", ["vcc", "nq"], { R: "1k" }, "RC2");
+  b.part("npn", ["q", "b1", "0"], {}, "Q1");
+  b.part("npn", ["nq", "b2", "0"], {}, "Q2");
+  b.part("resistor", ["nq", "b1"], { R: "10k" }, "RB1");
+  b.part("resistor", ["q", "b2"], { R: "10k" }, "RB2");
+  b.part("resistor", ["r", "b3"], { R: "10k" }, "RB3");
+  b.part("resistor", ["s", "b4"], { R: "10k" }, "RB4");
+  b.part("npn", ["q", "b3", "0"], {}, "Q3");
+  b.part("npn", ["nq", "b4", "0"], {}, "Q4");
+  b.part("logicprobe", ["q"], {}, "Q");
+  b.part("logicprobe", ["nq"], {}, "NQ");
+  const t = await truthTable(b.c, runNetlist);
+  expect(t.outputs.map((p) => p.name)).toEqual(["NQ", "Q"]);
+  // R S: hold, set, reset, both
+  expect(t.rows.map((r) => r.out.join(""))).toEqual(["??", "01", "10", "00"]);
+});
+
+it("nudges any two outputs together and apart", () => {
+  for (let n = 1; n <= 9; n++) {
+    const all = nudges(n);
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < i; j++) for (const [a, c] of [[true, true], [false, false], [true, false], [false, true]]) expect(all.some((q) => q[i] === a && q[j] === c), `${n}: ${i} ${j}`).toBe(true);
+  }
 });
 
 describe("the shortest formula", () => {

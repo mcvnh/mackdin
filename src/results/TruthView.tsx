@@ -39,7 +39,7 @@ export function TruthView() {
       }
     });
   const why = memory.length
-    ? `${memory.slice(0, 3).join(", ")} ${memory.length === 1 ? "remembers its" : "remember their"} state, so the outputs aren't set by the inputs alone. Use a transient run to see them step.`
+    ? `${memory.slice(0, 3).join(", ")} ${memory.length === 1 ? "remembers a" : "remember a"} state (a flip-flop, or gates that feed back to themselves), so the outputs aren't set by the inputs alone. Use a transient run to see them step.`
     : ins.length > MAX_TRUTH_INPUTS
       ? `This works for up to ${MAX_TRUTH_INPUTS} logic inputs, and the board has ${ins.length}.`
       : null;
@@ -100,7 +100,7 @@ export function TruthView() {
                       <b>{p.name}</b> = {f}
                     </>
                   ) : (
-                    <span className="muted small">{p.name} is between 0 and 1 in the rows marked ?, so it has no formula. Look for an output that nothing drives, or two that fight.</span>
+                    <span className="muted small">{p.name} has no level of its own in the rows marked ?, so it has no formula. Nothing drives it there, two outputs fight, its level is too low for the probe, or it depends on what came before.</span>
                   )}
                 </div>
               );
