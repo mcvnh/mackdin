@@ -2,7 +2,7 @@ import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
-import { T_AIR, T_JUNCTION, THETA_JA } from "./power";
+import { THETA_JA, T_AIR, T_JUNCTION, resistorRating } from "./power";
 import type { Circuit, PartInstance } from "./types";
 import { eng, parseSpice } from "./units";
 
@@ -51,25 +51,56 @@ export interface PartStress {
   /** RMS current: what an inductor's wire has to carry */
   iRms?: number;
   vMax?: number;
-  /** the current at each pin, where it was measured (A) */
+  /** the current at each pin, in pin order, where it was measured (A) */
   pins?: number[];
+  /** a bridge rectifier's average output current: what it is rated for (A) */
+  iOut?: number;
 }
 
-/** Axial resistors by power, with 2× margin (DIN 0207 is ¼ W, 0309 ½ W, 0411 1 W, 0617 2 W, 0918 3 W). */
+/** Axial resistors by power (DIN 0207 is ¼ W, 0309 ½ W, 0411 1 W, 0617 2 W, 0918 3 W). */
 const R_AXIAL: [number, string, string][] = [
   [0.25, "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal", "0.25 W"],
   [0.5, "Resistor_THT:R_Axial_DIN0309_L9.0mm_D3.2mm_P12.70mm_Horizontal", "0.5 W"],
   [1, "Resistor_THT:R_Axial_DIN0411_L9.9mm_D3.6mm_P12.70mm_Horizontal", "1 W"],
   [2, "Resistor_THT:R_Axial_DIN0617_L17.0mm_D6.0mm_P20.32mm_Horizontal", "2 W"],
   [3, "Resistor_THT:R_Axial_DIN0918_L18.0mm_D9.0mm_P22.86mm_Horizontal", "3 W"],
-  [Infinity, "Resistor_THT:R_Axial_Power_L20.0mm_W6.4mm_P25.40mm", "5 W"],
+  [5, "Resistor_THT:R_Axial_Power_L20.0mm_W6.4mm_P25.40mm", "5 W"],
 ];
 
-/** The resistor footprint and power rating for a dissipation: twice the power, so it runs cool. */
-export function resistorFor(pAvg: number | undefined): { fp: string; rating: string } {
-  const need = 2 * (pAvg ?? 0);
-  const [, fp, rating] = R_AXIAL.find(([w]) => need <= w)!;
-  return { fp, rating };
+/** The most power the standard axial footprints are made for (W). */
+export const R_MAX = R_AXIAL[R_AXIAL.length - 1][0];
+
+/** The power an axial resistor footprint is made for (W), if it is one of these. */
+export const axialWatts = (fp: string) => R_AXIAL.find(([, f]) => f === fp)?.[0];
+
+/**
+ * The resistor to use for a dissipation and the rating it was given: twice the power, so it runs
+ * cool, and never less than the rating. Above the biggest footprint there is only the rating to go by.
+ */
+export function resistorFor(pAvg = 0, rated = 0): { fp: string; rating: string; need: number } {
+  const twice = 2 * pAvg;
+  // the ¼ W every resistor starts with asks for nothing
+  const need = Math.max(twice, rated > R_AXIAL[0][0] ? rated : 0);
+  const row = R_AXIAL.find(([w]) => need <= w);
+  if (row) return { fp: row[1], rating: row[2], need };
+  return { fp: R_AXIAL[R_AXIAL.length - 1][1], rating: rated >= twice ? eng(rated, "W") : `≥ ${Math.ceil(twice)} W`, need };
+}
+
+/** The bridge rectifiers placed, with their rated average output current (A). DB101–DB107: Diodes Inc. DS21211. KBL005–KBL10: 4 A by the listings of Vishay's 88655. */
+const BRIDGES = {
+  DB104: { fp: "Diode_THT:Diode_Bridge_DIP-4_W7.62mm_P5.08mm", max: 1 },
+  KBL04: { fp: "Diode_THT:Diode_Bridge_Vishay_KBL", max: 4 },
+};
+type Bridge = keyof typeof BRIDGES;
+/** Into a reservoir capacitor, which nearly every bridge feeds, their current counts 20 % less (DS21211; the same is taken for the KBL). */
+const bridgeTakes = (b: Bridge, iOut: number) => iOut <= 0.8 * BRIDGES[b].max;
+
+/** What is wrong with a bridge in this footprint at this average output current, or null. For after its name. */
+export function bridgeOver(fp: string, iOut: number | undefined): string | null {
+  const b = (Object.keys(BRIDGES) as Bridge[]).find((k) => BRIDGES[k].fp === fp);
+  if (!b || iOut === undefined || bridgeTakes(b, iOut)) return null;
+  const next = b === "DB104" && bridgeTakes("KBL04", iOut) ? "a KBL04" : "a bigger bridge, on a heatsink";
+  return `puts out ${eng(iOut, "A")} on average, too much for a ${b}: it is rated for ${BRIDGES[b].max} A, and 20 % less into a reservoir capacitor. Use ${next}, and choose its footprint under PCB in its properties`;
 }
 
 /**
@@ -188,6 +219,7 @@ export const FOOTPRINT_PRESETS: Record<string, string[]> = {
   nmos: [SOT23, "Package_TO_SOT_THT:TO-92_Inline", "Package_TO_SOT_THT:TO-220-3_Vertical"],
   opamp_ic: [SOIC8, MSOP8, DIP8],
 };
+FOOTPRINT_PRESETS.bridge = [BRIDGES.DB104.fp, BRIDGES.KBL04.fp];
 FOOTPRINT_PRESETS.pnp = FOOTPRINT_PRESETS.npn;
 FOOTPRINT_PRESETS.pmos = FOOTPRINT_PRESETS.nmos;
 FOOTPRINT_PRESETS.schottky = FOOTPRINT_PRESETS.zener = FOOTPRINT_PRESETS.diode;
@@ -283,7 +315,7 @@ function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
 export interface Spec {
   /** the surface-mount footprint, where it depends on more than the type */
   smdFp?: string;
-  /** the power a resistor must be rated for (twice what it dissipates) */
+  /** the power a resistor must be rated for: twice what it dissipates, or its own rating */
   pNeed?: number;
   /** BOM columns: what to buy beyond the value */
   tolerance?: string;
@@ -299,6 +331,8 @@ export interface Spec {
   value?: string;
   /** a warning this part adds (grouped by text) */
   warn?: string;
+  /** more of them, true of whatever footprint it gets */
+  notes?: string[];
 }
 
 const HDR = (n: number) => `Connector_PinHeader_2.54mm:PinHeader_1x${String(n).padStart(2, "0")}_P2.54mm_Vertical`;
@@ -315,6 +349,8 @@ const AK = ["2", "1"];
 export const W_PINOUT = "Check the pinout against your part's datasheet (it differs between makers)";
 export const W_GENERIC = "Generic simulation model: choose a real part and check its pinout";
 export const W_PICK = "No standard footprint: placed as a pin header, swap in the real footprint in KiCad";
+export const W_RESISTOR_BIG = `No standard footprint fits a resistor rated over ${R_MAX} W: the one placed is only a stand-in, so pick a real part, and mount it off the board or on a heatsink`;
+export const W_RESISTOR_RATING = "Power rating isn't a number above zero, so ¼ W is taken";
 export const W_INDUCTOR = "Inductor sized by its current alone: pick a real one for its inductance, saturation current and footprint";
 /** Above about this inductance (H), no choke in the standard footprints reaches it, whatever its current. */
 const L_STANDARD = 10e-3;
@@ -336,8 +372,13 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
   switch (inst.type) {
     // ---- on the board ----
     case "resistor": {
-      const r = resistorFor(st?.pAvg);
-      return { fp: r.fp, sym: "Device:R", value: p.R, power: r.rating, tolerance: "1%", pNeed: 2 * (st?.pAvg ?? 0) };
+      const rated = resistorRating(p);
+      const r = resistorFor(st?.pAvg, rated.max);
+      const own = p[PCB_FP]?.trim();
+      // a footprint the user found for it isn't a stand-in
+      const standIn = r.need > R_MAX && (!own || axialWatts(own) !== undefined || isSmdFootprint(own));
+      const notes = [...(standIn ? [W_RESISTOR_BIG] : []), ...(rated.bad ? [W_RESISTOR_RATING] : [])];
+      return { fp: r.fp, sym: "Device:R", value: p.R, power: r.rating, tolerance: "1%", pNeed: r.need, notes };
     }
     case "capacitor":
       return { fp: "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", sym: "Device:C", value: p.C, voltage: `${ceramicVoltage(st?.vMax)} V` };
@@ -449,9 +490,20 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "relay_spst":
       return header(pinCount, "Relay", W_PICK);
     case "bridge": {
-      // pins ~1, ~2, +, −; symbol D_Bridge_+AA- has pads 1 +, 2 ~, 3 ~, 4 −. A DB107 (DIP-4) takes 1 A, a KBL 4 A
-      const big = (st?.pAvg ?? 0) > 1;
-      return { fp: big ? "Diode_THT:Diode_Bridge_Vishay_KBL" : "Diode_THT:Diode_Bridge_DIP-4_W7.62mm_P5.08mm", sym: "Device:D_Bridge_+AA-", pads: ["2", "3", "1", "4"], value: big ? "KBL04" : "DB104", warn: W_PINOUT };
+      // pins ~1, ~2, +, −. KiCad numbers the DIP-4 1 +, 2 −, 3 ~, 4 ~, and the in-line ones 1 +, 2 ~, 3 ~, 4 −
+      const own = p[PCB_FP]?.trim();
+      const small = own ? /DIP-4/.test(own) : bridgeTakes("DB104", st?.iOut ?? 0);
+      const kind: Bridge = small ? "DB104" : "KBL04";
+      const { fp } = BRIDGES[kind];
+      const over = bridgeOver(own || fp, st?.iOut);
+      return {
+        fp,
+        sym: small ? "Device:D_Bridge_+-AA" : "Device:D_Bridge_+AA-",
+        pads: small ? ["3", "4", "1", "2"] : ["2", "3", "1", "4"],
+        value: own && own !== fp ? "Bridge rectifier" : kind,
+        warn: W_PINOUT,
+        notes: over ? [`${inst.name || inst.id} ${over}`] : [],
+      };
     }
     case "rgbled":
       return header(pinCount, "RGB LED", W_PICK);
@@ -720,7 +772,7 @@ export function physicalNetlist(c: Circuit, opts: PhysicalOptions = {}): Physica
         paths: [`${path}/${inst.id}`],
         pins: def.pins.map((pin, i) => ({ pad: pads[i], name: pin.name, key: keys[i] })),
       });
-      if (rule.warn) addWarn(rule.warn, ref);
+      for (const w of [rule.warn, ...(rule.notes ?? [])]) if (w) addWarn(w, ref);
       const pkg = /TO-220/.test(rule.fp) ? "TO-220" : /TO-92/.test(rule.fp) ? "TO-92" : /SOT-223/.test(rule.fp) ? "SOT-223" : /DIP-8/.test(rule.fp) ? "DIP-8" : "";
       const hs = st?.pAvg !== undefined ? heatsinkFor(pkg, st.pAvg) : null;
       if (hs)

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
-import { getDef, transformerModel } from "../parts/library";
+import { isUserType, getDef, transformerModel } from "../parts/library";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
@@ -769,7 +769,7 @@ function PartInspector({ partId }: { partId: string }) {
               <dd>{liveEng(ps.iPeak ?? 0, "A", 4)}</dd>
             </>
           )}
-          {ps.pins && ps.pins.length > 2 &&
+          {isUserType(part.type) && ps.pins && ps.pins.length > 2 &&
             ps.pins.map((q, k) => (
               <Fragment key={k}>
                 <dt>I({def.pins[k].name})</dt>
@@ -778,7 +778,7 @@ function PartInspector({ partId }: { partId: string }) {
                 </dd>
               </Fragment>
             ))}
-          {ps.pins?.length === 2 && (
+          {isUserType(part.type) && ps.pins?.length === 2 && (
             <>
               <dt>Current RMS</dt>
               <dd>{liveEng(ps.pins[0].rms, "A", 4)}</dd>

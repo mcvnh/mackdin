@@ -22,7 +22,7 @@ If it fails one of these, say so and suggest perfboard or a PCB.
 ## The board
 
 - Columns are numbered. Rows **a–e** are one strip of five holes in each column, **f–j** another. The middle gap separates them.
-- Rails run lengthwise. MackDin uses **+** for the main supply and **−** for ground, and treats each rail as one unbroken strip. **Many real full-size boards split their rails in the middle**: tell the user to test with a meter and bridge them.
+- Rails run lengthwise. MackDin uses **+** for the main supply (what a DC source or battery feeds; with AC input the + rails stay empty) and **−** for ground, and treats each rail as one unbroken strip. **Many real full-size boards split their rails in the middle**: tell the user to test with a meter and bridge them.
 - The top and bottom rails aren't joined to each other. Jumper both pairs if both are used, and never join + rails that carry different voltages.
 - MackDin's sizes are 30 columns (400 points) and 63 columns (830 points). It names holes `e12`, `top +3`, `bottom −3`.
 

@@ -36,7 +36,7 @@ Show formula, numbers, result, then the standard value (E12, or E24 when needed)
 
 Then check each part at its worst case:
 
-- Resistor: average power at most half its rating. MackDin sizes them with the same 2× margin.
+- Resistor: average power at most half its rating. MackDin's KiCad export takes the larger of the **Power rating** and 2× the simulated power. The boards draw the size of the **Power rating** alone, and warn when 2× the simulated power is more. No footprint is bigger than 5 W: above that, pick the part yourself.
 - Capacitor: at least 1.5× the working voltage. Class 2 ceramics lose much of their capacitance under DC bias.
 - Semiconductor: voltage, peak current, and Tj = Ta + P × θJA, with margin.
 - Every IC: 100 nF from supply to ground at its pins, plus bulk capacitance where the supply enters.

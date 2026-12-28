@@ -48,12 +48,17 @@ function leads(p: Placed, b: Perfboard): string {
     const mark = shape.look === "led" ? "short lead, flat side" : "the band";
     return `cathode (${mark}) in ${name(pads[0])}, anode in ${name(pads[1])}`;
   }
-  if (shape.look === "dip") return `pin 1 (by the notch) in ${name(pads[0])}`;
+  if (shape.look === "dip" && part.type !== "bridge") {
+    // pin 1 alone leaves four ways to turn it: the other end of its row and the pin across fix it
+    const at = (n: number) => pads.filter((q) => q.n === String(n)).map((q) => `, pin ${n} in ${name(q)}`).join("");
+    return `pin 1 (by the notch) in ${name(pads[0])}${at(pads.length / 2)}${at(pads.length)}`;
+  }
   const seen = new Set<string>();
-  return pads
+  const each = pads
     .filter((q) => !seen.has(q.n) && seen.add(q.n))
-    .map((q) => `${q.name ?? `pin ${q.n}`} in ${name(q)}`)
+    .map((q) => `${(part.type === "bridge" ? q.name?.replace(/^~.$/, "~") : q.name) ?? `pin ${q.n}`} in ${name(q)}`)
     .join(", ");
+  return part.type === "bridge" ? `${each}: go by the marks on its case` : each;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { bomCsv, physicalNetlist, type BomRow } from "../model/kicad";
+import { bomCsv, physicalNetlist, W_PICK, W_TRANSFORMER, type BomRow, type PartStress } from "../model/kicad";
 import type { BoardPlace, Circuit, Perfboard, Pt } from "../model/types";
 import { onBoard, shapeOf, type Shape } from "./shapes";
 
@@ -75,7 +75,7 @@ function supplyNet(parts: BoardPart[], count: Map<string, number>, mains: Set<st
 }
 
 function build(c: Circuit): BoardNetlist {
-  // sizes don't follow the simulation here: a layout must not change because a voltage did
+  // sizes follow a part's own values, never the simulation: a layout must not change because a voltage did
   const phys = physicalNetlist(c, { mount: "tht", handSoldered: true });
   const count = new Map<string, number>();
   const parts = phys.parts.map((p): BoardPart => {
@@ -102,7 +102,24 @@ export function boardNetlist(c: Circuit): BoardNetlist {
   return out;
 }
 
-export const boardBom = (c: Circuit) => bomCsv(boardNetlist(c).table);
+/** What to buy: the parts as drawn, with the ratings the last simulation asks for when it is given. */
+export function boardBom(c: Circuit, stress?: Map<string, PartStress>): string {
+  const { table } = boardNetlist(c);
+  if (!stress?.size) return bomCsv(table);
+  const sized = new Map(physicalNetlist(c, { mount: "tht", handSoldered: true, stress }).table.map((r) => [r.ref, r]));
+  return bomCsv(table.map((r) => ({ ...r, power: sized.get(r.ref)?.power ?? r.power, voltage: sized.get(r.ref)?.voltage ?? r.voltage })));
+}
+
+/** The schematic's warnings that matter to someone building by hand, in words for a board. */
+export function buildNotes(nl: BoardNetlist): string[] {
+  // drawn as a pin header because they have no standard shape
+  const row = nl.warnings.flatMap((w) => [W_PICK, W_TRANSFORMER].filter((k) => w.startsWith(k)).map((k) => w.slice(k.length + 2, -1)));
+  return [
+    ...(row.length ? [`These come in many shapes, so they are drawn only as a row of pins. Find each pin on yours by its name, and use thin wires where the holes don't match: ${row.join(", ")}.`] : []),
+    // what to do in KiCad doesn't matter here
+    ...nl.warnings.filter((w) => !/KiCad|breakout|^Mains|surface-mount/.test(w)),
+  ];
+}
 
 /** A part at its place. */
 export interface Placed {
