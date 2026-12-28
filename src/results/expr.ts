@@ -47,7 +47,7 @@ const FNS: Record<string, (a: C) => C> = {
 export class ExprError extends Error {}
 
 /** Find a vector by its name or label, ignoring case; a swept run's suffix ("@ R1=2k") is kept as given. */
-function resolver(r: SimResult, labels: Record<string, string>, run?: string) {
+function resolver(r: SimResult, labels: Record<string, string>, run?: string, aliases?: ReadonlyMap<string, string>) {
   const byName = new Map<string, Vector>();
   for (const v of r.vectors) byName.set(v.name.toLowerCase(), v);
   for (const v of r.vectors) {
@@ -66,13 +66,16 @@ function resolver(r: SimResult, labels: Record<string, string>, run?: string) {
   }
   return (name: string): Vector | undefined => {
     const k = name.toLowerCase().replace(/\s+/g, "");
-    return (run ? byName.get(`${k} @ ${run}`.toLowerCase()) : undefined) ?? byName.get(k) ?? [...byName.entries()].find(([n]) => n.replace(/\s+/g, "") === k)?.[1];
+    const alias = aliases?.get(k);
+    const known = (run ? byName.get(`${k} @ ${run}`.toLowerCase()) : undefined) ?? byName.get(k);
+    if (!known && alias) return (run ? byName.get(`${alias} @ ${run}`.toLowerCase()) : undefined) ?? byName.get(alias);
+    return known ?? [...byName.entries()].find(([n]) => n.replace(/\s+/g, "") === k)?.[1];
   };
 }
 
 /** Compile an expression; throws ExprError with a readable message. */
-export function compileExpr(src: string, r: SimResult, labels: Record<string, string> = {}, run?: string): { at: Eval; unit: string } {
-  const find = resolver(r, labels, run);
+export function compileExpr(src: string, r: SimResult, labels: Record<string, string> = {}, run?: string, aliases?: ReadonlyMap<string, string>): { at: Eval; unit: string } {
+  const find = resolver(r, labels, run, aliases);
   let pos = 0;
   const ws = () => {
     while (src[pos] === " ") pos++;
@@ -177,12 +180,13 @@ export const EXPR_PREFIX = "= ";
 
 /**
  * Evaluate an expression over a whole result. For a sweep, one vector per run (each run's own
- * signals); otherwise one vector. Throws ExprError.
+ * signals); otherwise one vector. Throws ExprError. `aliases` are further names for signals, in lower
+ * case, to the vector each stands for: any pin of a net, "v(q1.c)" to "v(n003)".
  */
-export function evalExpr(src: string, r: SimResult, labels: Record<string, string> = {}, runs: string[] = []): Vector[] {
+export function evalExpr(src: string, r: SimResult, labels: Record<string, string> = {}, runs: string[] = [], aliases?: ReadonlyMap<string, string>): Vector[] {
   const n = r.x?.re.length ?? r.vectors[0]?.re.length ?? 0;
   const one = (run?: string): Vector => {
-    const { at, unit } = compileExpr(src, r, labels, run);
+    const { at, unit } = compileExpr(src, r, labels, run, aliases);
     const re = new Array<number>(n);
     const im = r.complex ? new Array<number>(n) : undefined;
     for (let k = 0; k < n; k++) {

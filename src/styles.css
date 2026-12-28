@@ -4188,6 +4188,15 @@ textarea.note-input {
   margin: 2px 0 0;
 }
 
+/* an expression with no value in this run */
+.expr-gone {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
 /* a further sweep variable: part, value, values, remove */
 .sweep-more {
   display: grid;

@@ -9,7 +9,9 @@ import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
 import { keepCursors } from "../results/cursors";
+import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
+import { isExpr, namedNets, withExprs } from "../results/exprTraces";
 import { isLoopGain, withLoopGains } from "./loopGain";
 import { mainOptions } from "./mainOptions";
 import { isSetupError, setupState, wiringHint } from "./simState";
@@ -259,6 +261,8 @@ export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Ci
   for (const v of r.vectors) {
     const wasKnown = !!next[v.name];
     const { base, run } = splitSwept(v.name);
+    // an expression was typed to be seen, until it is unticked
+    if (isExpr(base) && !next[v.name] && !picked.has(base)) fresh.add(base);
     // in a frequency response, a net with no AC on it (a supply rail) is a flat line at −200 dB: off by default
     const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base) && !(r.complex && isAcZero(v));
     if (run) {
@@ -293,6 +297,33 @@ export function togglePlotVector(vec: string) {
   useStore.setState({ traces: { ...st.traces, [vec]: { color, visible } }, ...(visible ? { bottomOpen: true, bottomTab: "plot" as const } : {}) });
   // the scope of a running simulation has every signal already
   if (visible && !has && !running) void runMain();
+}
+
+/** Add an expression to the plot, or say why it can't be: it has to have a value in the present result. */
+export function addExpr(text: string): string | null {
+  const st = useStore.getState();
+  if (!st.result) return "Run the simulation first.";
+  const labels = vectorLabels(st.resultNetlist, st.circuit);
+  const src = namedNets(text.trim(), labels);
+  if (!src) return null;
+  const exprs = [...st.exprs.filter((e) => e !== src), src];
+  const { result, errors } = withExprs(st.result, exprs, st.resultNetlist, st.circuit, labels);
+  if (errors[src]) return errors[src];
+  // typed again: show it again
+  const traces = Object.fromEntries(Object.entries(st.traces).filter(([n]) => splitSwept(n).base !== EXPR_PREFIX + src));
+  useStore.setState({ exprs, exprErrors: errors, result, traces });
+  updateTraces(result, st.resultNetlist, st.circuit);
+  return null;
+}
+
+/** Take an expression off the plot. */
+export function removeExpr(src: string) {
+  const st = useStore.getState();
+  const exprs = st.exprs.filter((e) => e !== src);
+  const traces = Object.fromEntries(Object.entries(st.traces).filter(([n]) => splitSwept(n).base !== EXPR_PREFIX + src));
+  const { [src]: _gone, ...exprErrors } = st.exprErrors;
+  const result = st.result && { ...st.result, vectors: st.result.vectors.filter((v) => splitSwept(v.name).base !== EXPR_PREFIX + src) };
+  useStore.setState({ exprs, exprErrors, traces, result });
 }
 
 /**
@@ -345,11 +376,13 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     const byUser = asked;
     asked = false;
     if (replaced(st.circuit)) return;
-    if (r.ok) updateTraces(r, nl, st.circuit);
+    const { result, errors: exprErrors } = r.ok ? withExprs(r, useStore.getState().exprs, nl, st.circuit, vectorLabels(nl, st.circuit)) : { result: r, errors: useStore.getState().exprErrors };
+    if (r.ok) updateTraces(result, nl, st.circuit);
     const hint = !r.ok && !byUser ? wiringHint(nl) : null;
     if (hint) return void useStore.setState({ ...hint, resultNetlist: nl, engineReady: true });
     useStore.setState({
-      result: r.ok ? r : useStore.getState().result,
+      result: r.ok ? result : useStore.getState().result,
+      exprErrors,
       ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode, st.customNetlist) } : {}),
       ...(r.ok ? { plotCursors: keepCursors(useStore.getState().plotCursors, useStore.getState().result, r) } : {}),
       resultNetlist: nl,

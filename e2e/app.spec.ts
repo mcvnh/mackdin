@@ -994,3 +994,23 @@ test("the power table shows what supplies the circuit, what takes it and the eff
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(table.getByRole("columnheader", { name: "Voltage" })).toBeVisible();
 });
+
+test("an expression stays on the plot when the circuit changes, until it is removed", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const box = page.getByPlaceholder(/^Add expression/);
+  const hint = (await box.getAttribute("placeholder"))!.replace("Add expression: ", "");
+  await box.fill(hint);
+  await box.press("Enter");
+  const row = page.locator("li.trace").filter({ hasText: `= ${hint}` });
+  await expect(row.getByRole("checkbox")).toBeChecked();
+  // the same circuit at another temperature is another run
+  await page.getByLabel("Temperature").fill("60");
+  await page.getByLabel("Temperature").press("Enter");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".pill-done")).toBeVisible();
+  await expect(row.getByRole("checkbox")).toBeChecked();
+  await row.hover();
+  await row.getByRole("button", { name: /^Remove the expression/ }).click();
+  await expect(row).toHaveCount(0);
+});

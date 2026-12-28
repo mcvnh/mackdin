@@ -1,8 +1,9 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { evalExpr, ExprError } from "./expr";
-import { PALETTE, useStore } from "../store/store";
-import { isInternal, lastRunWasSlow, runMain, runSignature, vectorLabels } from "../sim/runner";
+import { EXPR_PREFIX } from "./expr";
+import { isExpr } from "./exprTraces";
+import { useStore } from "../store/store";
+import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
@@ -449,33 +450,19 @@ function exprHint(r: SimResult, labels: Record<string, string>): string {
 }
 
 /**
- * Add a computed trace: V(out)/V(in), V(a)-V(b), V(out)*I(R1). It joins the result as a vector, so
- * cursors, measurements and CSV export treat it like any other signal; a sweep gets one per run.
+ * Add a computed trace: V(out)/V(in), V(a)-V(b), V(out)*I(R1). It is worked out again for every run,
+ * and one that has no value in this run stays listed with the reason. A sweep gets one per run.
  */
 function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }) {
-  const set = useStore((s) => s.set);
+  const errors = useStore((s) => s.exprErrors);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const hint = useMemo(() => exprHint(r, labels), [r, labels]);
   const add = () => {
-    const src = text.trim();
-    if (!src) return;
-    try {
-      const runs = [...new Set(r.vectors.map((v) => splitSwept(v.name).run).filter((x): x is string => !!x))];
-      const vecs = evalExpr(src, r, labels, runs);
-      const st = useStore.getState();
-      const cur = st.result;
-      if (!cur) return;
-      const names = new Set(vecs.map((v) => v.name));
-      const used = new Set(Object.values(st.traces).map((t) => t.color));
-      const traces = { ...st.traces };
-      vecs.forEach((v, k) => (traces[v.name] = { visible: true, color: PALETTE.find((c) => !used.has(c) && k === 0) ?? PALETTE[(Object.keys(traces).length + k) % PALETTE.length] }));
-      set({ result: { ...cur, vectors: [...cur.vectors.filter((v) => !names.has(v.name)), ...vecs] }, traces });
-      setText("");
-      setErr(null);
-    } catch (e) {
-      setErr(e instanceof ExprError ? e.message : String(e));
-    }
+    if (!text.trim()) return;
+    const why = addExpr(text);
+    setErr(why);
+    if (!why) setText("");
   };
   return (
     <div className="expr-box">
@@ -488,6 +475,16 @@ function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }
         onKeyDown={(e) => e.key === "Enter" && add()}
       />
       {err && <p className="expr-err">{err}</p>}
+      {Object.entries(errors).map(([src, why]) => (
+        <p key={src} className="expr-gone muted small">
+          <span title={why}>
+            {src}: {why}
+          </span>
+          <button className="link" aria-label={`Remove the expression ${src}`} title="Remove this expression" onClick={() => removeExpr(src)}>
+            ✕
+          </button>
+        </p>
+      ))}
     </div>
   );
 }
@@ -606,7 +603,7 @@ function Charts({ r }: { r: SimResult }) {
   const filtered = r.vectors.filter((v) =>
     // from a schematic every real branch current has a label (I(R1)), so unlabelled currents are internal too
     !filter
-      ? labels[splitSwept(v.name).base] || (!isInternal(splitSwept(v.name).base) && !(nl && v.type === "current"))
+      ? isExpr(v.name) || labels[splitSwept(v.name).base] || (!isInternal(splitSwept(v.name).base) && !(nl && v.type === "current"))
       : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
   );
 
@@ -636,7 +633,13 @@ function Charts({ r }: { r: SimResult }) {
                   {label(v.name)}
                 </span>
               </label>
-              <NameNetButton vector={splitSwept(v.name).base} shown={label(v.name)} />
+              {isExpr(v.name) ? (
+                <button className="link trace-rename" title="Remove this expression" aria-label={`Remove the expression ${splitSwept(v.name).base.slice(EXPR_PREFIX.length)}`} onClick={() => removeExpr(splitSwept(v.name).base.slice(EXPR_PREFIX.length))}>
+                  ✕
+                </button>
+              ) : (
+                <NameNetButton vector={splitSwept(v.name).base} shown={label(v.name)} />
+              )}
               <input type="color" aria-label={`Color of ${label(v.name)}`} value={color(v.name)} onChange={(e) => setTrace(v.name, { color: e.target.value })} />
             </li>
           ))}

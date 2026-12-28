@@ -125,6 +125,10 @@ interface State {
   playing: boolean;
   /** plot cursors A and B (x values): their span is the window measurements and part stats use */
   plotCursors: { a?: number; b?: number };
+  /** expressions added to the plot, worked out again for every run (src/results/exprTraces.ts) */
+  exprs: string[];
+  /** why an expression has no value in the present result */
+  exprErrors: Record<string, string>;
   netlistMode: "schematic" | "custom";
   customNetlist: string;
   traces: Record<string, TraceStyle>;
@@ -274,6 +278,8 @@ export const useStore = create<Store>()((set, get) => ({
   playT: null,
   playing: false,
   plotCursors: {},
+  exprs: [],
+  exprErrors: {},
   netlistMode: "schematic",
   customNetlist: "",
   traces: {},
@@ -356,6 +362,8 @@ export const useStore = create<Store>()((set, get) => ({
       playT: null,
       playing: false,
       plotCursors: {},
+      exprs: [],
+      exprErrors: {},
       netlistMode: "schematic",
       tool: { kind: "select" },
       doc: opts?.doc ? { ...opts.doc, saved: fingerprint(c) } : null,

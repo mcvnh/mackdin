@@ -116,7 +116,9 @@ Type in **Add expression** and press `Enter`.
 
 `V( )` takes the name of a net or of a voltage probe. The gray hint in the box is an expression that works for the present run. The full rules are in [Plot expressions](../reference/values.md#plot-expressions).
 
-An expression belongs to the current results. Add it again after a new run.
+`V( )` also takes any pin, such as `V(Q1.C)`.
+
+An expression stays while you work on the circuit, and is worked out again after each run. If a signal it uses is gone, it is listed under the box with the reason. Choose ✕ beside an expression to remove it. Opening another circuit or reloading the page removes them all.
 
 ## Related
 
