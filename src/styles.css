@@ -4555,7 +4555,7 @@ textarea.note-input {
 .beside > .plots {
   min-width: 0;
 }
-.noise-view {
+.beside > .side {
   flex: 0 1 380px;
   min-width: 280px;
   overflow: auto;
@@ -4573,8 +4573,112 @@ textarea.note-input {
   .beside > .plots {
     height: 200px;
   }
-  .noise-view {
+  .beside > .side {
     border-left: 0;
     border-top: 1px solid var(--border);
   }
+}
+
+/* tolerance runs: the spread of a measurement, its limits, and which parts cause it */
+.tol-view {
+  max-width: 420px;
+  font-size: 12px;
+}
+.tol-view p {
+  margin: 4px 0;
+}
+.tol-view + .noise-view {
+  margin-top: 10px;
+}
+.tol-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 26px;
+}
+.tol-pick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.tol-pick .input {
+  width: 100%;
+}
+.tol-limit {
+  display: grid;
+  gap: 2px;
+}
+.tol-limit.bad .input {
+  border-color: var(--danger);
+}
+.tol-hist {
+  margin: 0 0 6px;
+}
+.tol-hist svg {
+  display: block;
+  width: 100%;
+  height: 64px;
+  border-bottom: 1px solid var(--border);
+}
+.tol-hist rect {
+  fill: var(--accent);
+}
+.tol-hist rect.out {
+  fill: var(--danger);
+}
+.tol-hist line {
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.tol-hist .nom {
+  stroke: var(--text);
+}
+.tol-hist .lim {
+  stroke: var(--danger);
+  stroke-dasharray: 4 3;
+}
+.tol-hist figcaption {
+  display: flex;
+  justify-content: space-between;
+}
+.tol-table {
+  width: 100%;
+}
+.tol-table .bad b {
+  color: var(--danger);
+}
+.tol-why {
+  margin-top: 8px;
+}
+.tol-share {
+  display: grid;
+  grid-template-columns: 80px 1fr 40px;
+  align-items: center;
+  gap: 8px;
+  padding: 1px 0;
+}
+.tol-share > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tol-share > span:last-child {
+  text-align: right;
+}
+.tol-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+.tol-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+.tol-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }

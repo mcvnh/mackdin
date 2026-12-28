@@ -12,6 +12,8 @@ export interface PlotSeries {
   values: number[];
   unit: string;
   axis: 0 | 1;
+  /** the lowest and highest of the tolerance runs, drawn as a band behind the curve */
+  band?: { lo: number[]; hi: number[] } | null;
 }
 
 export interface Cursors {
@@ -40,6 +42,46 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 /** Axis width for its labels (about 6.3 px a character), so a longer one isn't cut off. */
 const labelRoom = (_u: uPlot, labels: string[] | null) => Math.max(62, Math.ceil(Math.max(0, ...(labels ?? []).map((l) => l?.length ?? 0)) * 6.3) + 16);
 
+const bandsOn = (series: PlotSeries[], axis: 0 | 1) => series.filter((s) => s.band && s.axis === axis);
+
+/** uPlot's own range for the data, stretched to hold the bands too. */
+const withBands =
+  (series: { current: PlotSeries[] }, axis: 0 | 1, log: boolean): uPlot.Scale.Range =>
+  (u, min, max) => {
+    let [lo, hi] = [min, max];
+    const [x0, x1] = [u.scales.x.min ?? -Infinity, u.scales.x.max ?? Infinity];
+    const xs = u.data[0];
+    for (const s of bandsOn(series.current, axis))
+      for (let k = 0; k < xs.length; k++) {
+        if (xs[k] < x0 || xs[k] > x1) continue;
+        if (s.band!.lo[k] < lo) lo = s.band!.lo[k];
+        if (s.band!.hi[k] > hi) hi = s.band!.hi[k];
+      }
+    return log ? uPlot.rangeLog(lo, hi, 10, true) : uPlot.rangeNum(lo, hi, 0.1, true);
+  };
+
+function drawBands(u: uPlot, series: PlotSeries[], css: (name: string) => string) {
+  const xs = u.data[0];
+  const { ctx } = u;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(u.bbox.left, u.bbox.top, u.bbox.width, u.bbox.height);
+  ctx.clip();
+  series.forEach((s, i) => {
+    if (!s.band || !xs.length) return;
+    const scale = u.series[i + 1]?.scale;
+    if (!scale) return;
+    ctx.beginPath();
+    for (let k = 0; k < xs.length; k++) ctx.lineTo(u.valToPos(xs[k], "x", true), u.valToPos(s.band.hi[k], scale, true));
+    for (let k = xs.length - 1; k >= 0; k--) ctx.lineTo(u.valToPos(xs[k], "x", true), u.valToPos(s.band.lo[k], scale, true));
+    ctx.closePath();
+    ctx.fillStyle = s.color || css("--accent");
+    ctx.globalAlpha = 0.2;
+    ctx.fill();
+  });
+  ctx.restore();
+}
+
 /** A logarithmic axis has no place for zero: leave a gap there. */
 const onAxis = (ys: number[], log: boolean) => (log ? ys.map((y) => (y > 0 ? y : null)) : ys);
 
@@ -49,6 +91,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   const cur = useRef(cursors);
   const onCur = useRef(onCursor);
   const mark = useRef(marker);
+  const all = useRef(series);
+  all.current = series;
   const xs = useRef(x);
   xs.current = x;
   cur.current = cursors;
@@ -56,7 +100,8 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   mark.current = marker;
 
   const theme = useStore((s) => s.theme);
-  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme, yLog]);
+  const banded = series.some((s) => s.band);
+  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme, yLog, banded]);
 
   useEffect(() => {
     const host = el.current!;
@@ -71,7 +116,11 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
       title,
       legend: { show: true, live: true },
       cursor: { sync: { key: sync }, drag: { x: true, y: false, setScale: true }, points: { size: 6 } },
-      scales: { x: { time: false, distr: xLog ? 3 : 1 }, V: { auto: true, ...(yLog ? { distr: 3 as const } : {}) }, A: { auto: true } },
+      scales: {
+        x: { time: false, distr: xLog ? 3 : 1 },
+        V: { auto: true, ...(yLog ? { distr: 3 as const } : {}), ...(banded ? { range: withBands(all, 0, yLog) } : {}) },
+        A: { auto: true, ...(banded ? { range: withBands(all, 1, false) } : {}) },
+      },
       axes: [
         {
           ...axisBase,
@@ -113,6 +162,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
         })),
       ],
       hooks: {
+        drawAxes: [(u) => drawBands(u, all.current, css)],
         draw: [
           (u) => {
             const ctx = u.ctx;
@@ -231,7 +281,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   // push new data (same structure) without rebuilding the chart
   const lastData = useRef<unknown[]>([]);
   useEffect(() => {
-    const arr = [x, ...series.map((s) => s.values)];
+    const arr = [x, ...series.map((s) => s.values), ...series.map((s) => s.band)];
     const prev = lastData.current;
     if (arr.length === prev.length && arr.every((a, i) => a === prev[i])) return;
     lastData.current = arr;

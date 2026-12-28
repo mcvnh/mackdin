@@ -1032,6 +1032,29 @@ test("a noise run names the loudest part, and AC is unchanged after it", async (
   await expect(page.getByRole("table", { name: "Noise by part" })).toHaveCount(0);
 });
 
+test("tolerance runs give the yield within limits and the parts that matter", async ({ page }) => {
+  await openExample(page, "bjt-amp");
+  await page.getByRole("tab", { name: "AC", exact: true }).click();
+  await page.getByText("Tolerances", { exact: true }).click();
+  // Playwright's Firefox takes about a second for each run (an ordinary one takes a millisecond)
+  await page.getByLabel("Runs", { exact: true }).fill("20");
+  await page.getByLabel("Runs", { exact: true }).press("Enter");
+  await page.getByLabel("Vary all parts at random").check();
+  const view = page.getByLabel("Tolerance runs", { exact: true });
+  await expect(view.getByText("20 of 20 runs, 8 parts varied")).toBeVisible({ timeout: 60_000 });
+  await expect(view.getByLabel("Measurement")).toHaveValue("−3 dB corner");
+  // the emitter capacitor sets most of the corner
+  await expect(view.locator(".tol-share").first()).toContainText("CE");
+  // about the middle of the spread: 10 ± 2.2 of 20 runs are under it, so 4 to 16 (3 σ)
+  await view.getByLabel(/^At most/).fill("84");
+  await view.getByLabel(/^At most/).press("Enter");
+  const within = view.getByRole("row", { name: /^Within limits/ });
+  await expect(within).toContainText(/\(([4-9]|1[0-6]) of 20\)/);
+  // the runs belong to the session: turned off, the plain result is back
+  await page.getByLabel("Vary all parts at random").uncheck();
+  await expect(view).toHaveCount(0);
+});
+
 test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
   await openExample(page, "slew-rate");
   // the comparison's LM741 swapped for a 5 V part, on the same supply

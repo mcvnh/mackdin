@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { DEFAULT_TOLERANCE, type ToleranceResult, type ToleranceSettings } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
@@ -127,6 +128,11 @@ interface State {
   plotCursors: { a?: number; b?: number };
   /** with `on`, the AC analysis works out noise instead: at which net, referred to which source ('' chooses) */
   noise: { on: boolean; out: string; source: string };
+  /** tolerance runs: how far parts may be off, and how many runs */
+  tol: ToleranceSettings;
+  tolResult: ToleranceResult | null;
+  /** what is measured on them: a signal, one of its numbers, and the limits it has to stay in */
+  tolPick: { signal: string; measure: string; min: string; max: string };
   /** expressions added to the plot, worked out again for every run (src/results/exprTraces.ts) */
   exprs: string[];
   /** why an expression has no value in the present result */
@@ -255,6 +261,8 @@ function centerOf(parts: PartInstance[]): Pt {
   return { x: snap((Math.min(...xs) + Math.max(...xs)) / 2), y: snap((Math.min(...ys) + Math.max(...ys)) / 2) };
 }
 
+const NO_PICK = { signal: "", measure: "", min: "", max: "" };
+
 export const useStore = create<Store>()((set, get) => ({
   circuit: emptyCircuit(),
   past: [],
@@ -281,6 +289,9 @@ export const useStore = create<Store>()((set, get) => ({
   playing: false,
   plotCursors: {},
   noise: { on: false, out: "", source: "" },
+  tol: DEFAULT_TOLERANCE,
+  tolResult: null,
+  tolPick: NO_PICK,
   exprs: [],
   exprErrors: {},
   netlistMode: "schematic",
@@ -366,6 +377,9 @@ export const useStore = create<Store>()((set, get) => ({
       playing: false,
       plotCursors: {},
       noise: { on: false, out: "", source: "" },
+      tol: DEFAULT_TOLERANCE,
+      tolResult: null,
+      tolPick: NO_PICK,
       exprs: [],
       exprErrors: {},
       netlistMode: "schematic",

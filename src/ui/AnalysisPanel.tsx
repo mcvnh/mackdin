@@ -7,8 +7,9 @@ import { runMain, lastRunWasSlow } from "../sim/runner";
 import { DEFAULT_TEMP, SWEEPABLE } from "../model/netlist";
 import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
 import { parseSpice } from "../model/units";
-import { MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues, TEMP_ID, TEMP_PART } from "../sim/sweep";
+import { isRandom, runCount, MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues, TEMP_ID, TEMP_PART } from "../sim/sweep";
 import type { PartInstance } from "../model/types";
+import { toleranceParts, toleranceRuns } from "../sim/tolerance";
 import { getDef } from "../parts/library";
 import { useDraft } from "./useDraft";
 
@@ -203,6 +204,7 @@ export function AnalysisPanel() {
         </div>
       )}
       {!custom && <SweepSection />}
+      {!custom && <ToleranceSection />}
       <ExtraDirectives value={a.extra} onCommit={(v) => upd((d) => void (d.extra = v))} />
       {/* never disabled: live mode's own short runs would swallow a click that lands on one */}
       <button className="btn primary run" onClick={() => runMain()} aria-busy={status === "running"} title="Run (Ctrl+Enter)">
@@ -400,7 +402,7 @@ function SweepSection() {
                 set({ on: true, part: part.id, param: param.key, more: [...(sw?.more ?? []), { part: p.id, param: k, values: suggestValues(p, k) }] });
               }}
             >
-              + Add a variable (every combination runs: a corner sweep)
+              + Add a variable (every combination runs: a corner sweep; <code>mc</code> values are drawn together)
             </button>
           )}
           {sw?.on && sweepCount(sw) > 1 && (sw.more?.length ?? 0) > 0 && (
@@ -414,9 +416,48 @@ function SweepSection() {
   );
 }
 
+/** Vary every part at once within its tolerance, over many runs. */
+function ToleranceSection() {
+  const tol = useStore((s) => s.tol);
+  const set = useStore((s) => s.set);
+  const circuit = useStore((s) => s.circuit);
+  const upd = (p: Partial<typeof tol>) => set({ tol: { ...tol, ...p } });
+  const n = toleranceParts(circuit, tol).length;
+  const sweeping = !!circuit.analysis.sweep?.on && circuit.analysis.kind !== "op";
+  return (
+    <details className="extra sweep">
+      <summary>Tolerances{tol.on && n ? ` · ${toleranceRuns(tol)} runs` : ""}</summary>
+      <label className="switch-toggle">
+        <input type="checkbox" checked={tol.on} onChange={(e) => upd({ on: e.target.checked })} />
+        <span>Vary all parts at random</span>
+      </label>
+      <div className="tol-fields">
+        <Field label="Resistors ±" unit="%" value={tol.R} onCommit={(R) => upd({ R })} />
+        <Field label="Capacitors ±" unit="%" value={tol.C} onCommit={(C) => upd({ C })} />
+        <Field label="Inductors ±" unit="%" value={tol.L} onCommit={(L) => upd({ L })} />
+        <Field label="DC sources ±" unit="%" value={tol.V} onCommit={(V) => upd({ V })} />
+        <Field label="Runs" value={tol.runs} onCommit={(runs) => upd({ runs })} />
+        <label className="afield">
+          <span>Spread</span>
+          <select className="input" aria-label="Spread of the values" value={tol.spread} onChange={(e) => upd({ spread: e.target.value as "uniform" })}>
+            <option value="uniform">Even</option>
+            <option value="normal">Bell curve</option>
+          </select>
+        </label>
+      </div>
+      {tol.on && (
+        <p className="muted small">
+          {n ? `${n} part${n > 1 ? "s" : ""} vary. The Results tab shows how far the result spreads, how many runs are within your limits, and which parts matter.` : "No part here has a value to vary."}
+          {n > 0 && sweeping ? " The sweep above waits while this is on." : ""}
+        </p>
+      )}
+    </details>
+  );
+}
+
 /** Runs a sweep makes: the product of each variable's number of values. */
 function sweepCount(sw: NonNullable<AnalysisConfig["sweep"]>): number {
-  return [sw, ...(sw.more ?? [])].reduce((n, d) => n * Math.max(1, sweepValues(d.values).length), 1);
+  return runCount([sw, ...(sw.more ?? [])].map((d) => ({ values: sweepValues(d.values), random: isRandom(d.values) })).filter((d) => d.values.length));
 }
 
 /** A further sweep variable: part, parameter and values, with a remove button. */

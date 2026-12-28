@@ -6,6 +6,7 @@ import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
+import { draw, keepOf, offValue, random, toleranceParts, toleranceRuns, type ToleranceRun } from "./tolerance";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
 import { keepCursors } from "../results/cursors";
@@ -62,7 +63,9 @@ export function runSignature(circuit: Circuit, mode: string, custom: string): st
   const nl = generateNetlist(circuit, options(circuit));
   const sweep = sweepTarget(circuit)?.dims.map((d) => `${d.part.name}.${d.param.key}=${d.values.join(" ")}`);
   // the first line is the circuit's title
-  return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...(sweep ?? [])].join("\n");
+  const { tol } = useStore.getState();
+  const off = tol.on ? [JSON.stringify(tol)] : (sweep ?? []);
+  return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...off].join("\n");
 }
 
 export { optionsFor as mainOptions, pinNetName };
@@ -315,7 +318,9 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   const my = ++seq;
   let text: string;
   let nl: NetlistResult | null = null;
-  const sweep = st.netlistMode === "custom" ? null : sweepTarget(st.circuit);
+  const varied = st.netlistMode !== "custom" && st.tol.on ? toleranceParts(st.circuit, st.tol) : [];
+  // tolerance runs take the place of a sweep: both at once would be hundreds of curves
+  const sweep = st.netlistMode === "custom" || varied.length ? null : sweepTarget(st.circuit);
   if (st.netlistMode === "custom") {
     text = st.customNetlist;
     // ngspice hangs on a name with no value: say which it is instead
@@ -371,6 +376,8 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
       ...(byUser && !useStore.getState().bottomOpen ? { bottomOpen: true } : {}),
     });
     if (r.ok && byUser && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
+    if (!r.ok || !varied.length) useStore.setState({ tolResult: null });
+    else await runTolerance(my, st.circuit, varied);
   } catch (e) {
     if (my !== seq) return;
     // it never got its turn: an earlier run was stuck
@@ -378,6 +385,42 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     asked = false;
     useStore.setState({ status: "error", simError: (e as Error).message });
   }
+}
+
+/**
+ * After the run at the parts' own values: the runs with them off it, shown as they come in. A newer
+ * run, or stopTolerance, ends them. A set of values the simulator finds no solution for is counted.
+ */
+async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof toleranceParts>) {
+  const { tol, exprs, traces, result } = useStore.getState();
+  const total = toleranceRuns(tol);
+  const rnd = random(1);
+  const labels = vectorLabels(useStore.getState().resultNetlist, c);
+  // the signals on the plot; an operating point is one number each, so all of them
+  const keep = new Set(result!.vectors.filter((v) => (result!.kind === "op" ? labels[v.name] : traces[v.name]?.visible)).map((v) => v.name));
+  const runs: ToleranceRun[] = [];
+  let failed = 0;
+  let shown = 0;
+  for (let k = 0; k < total; k++) {
+    const dev = draw(parts.length, tol.spread, rnd);
+    const cv = offValue(c, parts, dev);
+    const nl = generateNetlist(cv, options(cv));
+    const r = await simulateMain(nl, cv);
+    if (my !== seq || replaced(c)) return;
+    if (!r.ok || r.stoppedAt !== undefined) failed++;
+    else runs.push({ dev, ...keepOf(withExprs(r, exprs, nl, cv, labels).result, keep, total) });
+    const done = k === total - 1;
+    if (!done && performance.now() - shown < 400) continue;
+    shown = performance.now();
+    useStore.setState({ tolResult: { parts, runs: [...runs], total, failed, done } });
+  }
+}
+
+/** Stop the tolerance runs, and keep the ones that finished. */
+export function stopTolerance() {
+  seq++;
+  const t = useStore.getState().tolResult;
+  if (t && !t.done) useStore.setState({ tolResult: { ...t, total: t.runs.length + t.failed, done: true } });
 }
 
 /** Run the analysis once per swept value and merge the runs (the first failure stops it). */
@@ -485,7 +528,7 @@ export function initSimulation() {
     const mode = running !== runningOn(prev);
     if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
     if (running) return;
-    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise) {
+    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise || s.tol !== prev.tol) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });
     }

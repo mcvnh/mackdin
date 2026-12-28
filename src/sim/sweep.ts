@@ -48,9 +48,9 @@ function rng(seed: number) {
  * - `log 10n..100n 5`: 5 values spaced evenly on a log scale; `lin 1k..10k 4` on a linear one
  * - `10k ±5%` (or `+-5%`): the nominal value and both tolerance limits
  * - `10k ±5% mc 8`: 8 values drawn at random within the tolerance (a Monte-Carlo run)
- * Bad numbers are dropped.
+ * Bad numbers are dropped. `salt` tells two parts of the same value apart, so they don't draw alike.
  */
-export function sweepValues(text: string): string[] {
+export function sweepValues(text: string, salt = 0): string[] {
   const t = text.trim();
   const range = /^(log|lin)\s+(\S+?)\s*\.\.\s*(\S+)\s+(\d+)$/i.exec(t);
   if (range) {
@@ -70,7 +70,7 @@ export function sweepValues(text: string): string[] {
     if (!Number.isFinite(v) || !(pct >= 0)) return [];
     if (tol[3]) {
       const n = Math.min(MAX_SWEEP, parseInt(tol[3], 10));
-      const r = rng(Math.round(v * 1e15) ^ n);
+      const r = rng(Math.round(v * 1e15) ^ n ^ Math.imul(salt, 0x9e3779b1));
       return Array.from({ length: n }, () => spiceNum(v * (1 + pct * (2 * r() - 1)), EXACT));
     }
     return [spiceNum(v * (1 - pct), EXACT), tol[1], spiceNum(v * (1 + pct), EXACT)];
@@ -91,14 +91,19 @@ export interface SweepDim {
   part: PartInstance;
   param: ParamDef;
   values: string[];
+  /** drawn at random: such variables are drawn together, one draw of each per run */
+  random?: boolean;
 }
 
-function dimOf(c: Circuit, s: { part: string; param: string; values: string }): SweepDim | null {
+/** "10k ±5% mc 8" */
+export const isRandom = (values: string) => /%\s+mc\s+\d+\s*$/i.test(values);
+
+function dimOf(c: Circuit, s: { part: string; param: string; values: string }, k = 0): SweepDim | null {
   const part = s.part === TEMP_ID ? TEMP_PART : c.parts.find((p) => p.id === s.part);
   const param = part && sweepableParams(part).find((q) => q.key === s.param);
-  const values = sweepValues(s.values);
+  const values = sweepValues(s.values, k);
   if (!part || !param || values.length < 1) return null;
-  return { part, param, values };
+  return { part, param, values, ...(isRandom(s.values) ? { random: true } : {}) };
 }
 
 /**
@@ -110,22 +115,39 @@ export function sweepTarget(c: Circuit): (SweepDim & { dims: SweepDim[] }) | nul
   if (!s?.on || c.analysis.kind === "op") return null;
   const first = dimOf(c, s);
   if (!first) return null;
-  const more = (s.more ?? []).map((m) => dimOf(c, m)).filter((d): d is SweepDim => !!d && !(d.part.id === first.part.id && d.param.key === first.param.key));
+  const more = (s.more ?? []).map((m, k) => dimOf(c, m, k + 1)).filter((d): d is SweepDim => !!d && !(d.part.id === first.part.id && d.param.key === first.param.key));
   return { ...first, dims: [first, ...more] };
 }
 
 /**
  * Every combination of the variables' values, first variable slowest, at most MAX_RUNS: each is
- * the value per variable, in the same order as dims.
+ * the value per variable, in the same order as dims. Random variables don't combine with each other:
+ * each run is one draw of all of them, as each board built has one of every part.
  */
 export function sweepCombos(dims: SweepDim[]): string[][] {
   let out: string[][] = [[]];
-  for (const d of dims) out = out.flatMap((pre) => d.values.map((v) => [...pre, v]));
+  for (const axis of axesOf(dims))
+    out = out.flatMap((pre) =>
+      Array.from({ length: axis.length }, (_, k) => {
+        const next = [...pre];
+        for (const i of axis.dims) next[i] = dims[i].values[k % dims[i].values.length];
+        return next;
+      }),
+    );
   return out.slice(0, MAX_RUNS);
 }
 
+/** What the runs step through: each variable by itself, and the random ones as one. */
+function axesOf(dims: Pick<SweepDim, "values" | "random">[]): { dims: number[]; length: number }[] {
+  const drawn = dims.flatMap((d, i) => (d.random ? [i] : []));
+  return dims.flatMap((d, i) => {
+    if (!d.random) return [{ dims: [i], length: d.values.length }];
+    return i === drawn[0] ? [{ dims: drawn, length: Math.max(...drawn.map((k) => dims[k].values.length)) }] : [];
+  });
+}
+
 /** How many runs the sweep settings make (before the MAX_RUNS cap). */
-export const runCount = (dims: SweepDim[]) => dims.reduce((n, d) => n * d.values.length, 1);
+export const runCount = (dims: Pick<SweepDim, "values" | "random">[]) => axesOf(dims).reduce((n, a) => n * a.length, 1);
 
 /** The circuit with the swept parameter set to one value. */
 export const withValue = (c: Circuit, partId: string, key: string, value: string) =>

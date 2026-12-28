@@ -4,6 +4,8 @@ import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
 import { NoiseView } from "./NoiseView";
+import { ToleranceView } from "./ToleranceView";
+import { band } from "../sim/tolerance";
 import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
@@ -334,6 +336,7 @@ function OpTable({ r }: { r: SimResult }) {
   const nl = useStore((s) => s.resultNetlist);
   const circuit = useStore((s) => s.circuit);
   const labels = useMemo(() => vectorLabels(nl, circuit), [nl, circuit]);
+  const tol = useStore((s) => s.tolResult);
   // hide helper nodes/sources that parts create internally (e.g. a relay's control node)
   const shown = r.vectors.filter((v) => labels[v.name] || !isInternal(v.name));
   const volts = shown.filter((v) => v.type === "voltage");
@@ -349,6 +352,7 @@ function OpTable({ r }: { r: SimResult }) {
         </button>
       </div>
       <div className="op-grid">
+        {tol && <ToleranceView r={r} label={name} />}
         <table className="op-table">
           <thead>
             <tr>
@@ -552,12 +556,32 @@ function Charts({ r }: { r: SimResult }) {
 
   const setTrace = (name: string, p: Partial<{ visible: boolean; color: string }>) => set({ traces: { ...traces, [name]: { ...traces[name], ...p } } });
 
+  // the spread of the tolerance runs behind each curve, once they are all in
+  const tol = useStore((s) => s.tolResult);
+  const bands = useMemo(() => {
+    const out = new Map<string, { y: ReturnType<typeof band>; phase: ReturnType<typeof band> }>();
+    if (!tol?.done || !x.length) return out;
+    for (const name of visibleNames.split("\n").slice(0, 6)) {
+      const runs = tol.runs.flatMap((q) => {
+        const v = q.vectors.find((o) => o.name === name);
+        return v && q.x ? [{ x: q.x, v }] : [];
+      });
+      if (!runs.length) continue;
+      const mag = (v: (typeof runs)[number]["v"]) => (!r.complex ? v.re : magMode === "dB" ? magDb(v) : v.re.map((re, k) => Math.hypot(re, v.im?.[k] ?? 0)));
+      out.set(name, {
+        y: band(runs.map((q) => ({ x: q.x, y: mag(q.v) })), x),
+        phase: r.complex && phaseMode === "unwrap" ? band(runs.map((q) => ({ x: q.x, y: phaseDeg(q.v) })), x) : null,
+      });
+    }
+    return out;
+  }, [tol, x, visibleNames, r.complex, magMode, phaseMode]);
+
   let plots: React.ReactNode;
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
   } else if (r.complex) {
-    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: magMode === "lin" ? unitOf(v) : "dB", axis: 0 }));
-    const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0 }));
+    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: magMode === "lin" ? unitOf(v) : "dB", axis: 0, band: bands.get(v.name)?.y }));
+    const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0, band: bands.get(v.name)?.phase }));
     plots = (
       <>
         <Plot x={x} series={mag} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />
@@ -572,6 +596,7 @@ function Charts({ r }: { r: SimResult }) {
       values: v.re,
       unit: unitOf(v),
       axis: v.type === "current" ? 1 : 0,
+      band: bands.get(v.name)?.y,
     });
     // the left axis carries everything but currents; label it with their unit when they share one
     const left = [...new Set(visible.filter((v) => v.type !== "current").map(unitOf))];
@@ -586,7 +611,7 @@ function Charts({ r }: { r: SimResult }) {
       plots = (
         <Plot
           x={fx}
-          series={visible.map((v) => ({ ...toSeries(v), values: spectra.get(v.name)!.amp.slice(0, n) }))}
+          series={visible.map((v) => ({ ...toSeries(v), values: spectra.get(v.name)!.amp.slice(0, n), band: null }))}
           xLog={false}
           xUnit="Hz"
           yUnits={units}
@@ -712,9 +737,14 @@ function Charts({ r }: { r: SimResult }) {
             <PowerView r={r} />
           </div>
         ) : (
-          <div className={noiseTable ? "beside" : "alone"}>
+          <div className={noiseTable || tol ? "beside" : "alone"}>
             <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
-            {noiseTable && <NoiseView r={r} />}
+            {(noiseTable || tol) && (
+              <div className="side">
+                {tol && <ToleranceView r={r} label={label} />}
+                {noiseTable && <NoiseView r={r} />}
+              </div>
+            )}
           </div>
         )}
         {!tableOnly && <div className={`chart-below${swept ? " swept" : ""}`}>

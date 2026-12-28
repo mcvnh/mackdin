@@ -31,6 +31,25 @@ Choose **+ Add a variable** to change a second part as well. MackDin runs every 
 
 For example, three supply voltages and three loads make nine runs.
 
+Values written with `mc` don't multiply. Each run draws one of each at random, like one built board.
+
+## Vary every part within its tolerance
+
+Real parts are never exactly their value. **Tolerances** varies every resistor, capacitor and inductor at random, all at once, and repeats the run 100 times. It shows how often your design works.
+
+1. Open **Tolerances** in the Simulation panel and turn on **Vary all parts at random**.
+2. Set how far each kind of part may be off. **DC sources** start at 0: set 5% for a real supply.
+3. In the **Results** tab, choose a signal and a measurement, such as **−3 dB corner**.
+4. Under **At least** and **At most**, type your limits. **Within limits** is the share of boards that would pass.
+
+The band behind each curve holds every run. **Where the spread comes from** ranks the parts. Buy a better grade of the first one, and leave the rest as they are.
+
+- **Even** makes every value in the range as likely. **Bell curve** puts most parts near their value, with the tolerance at 3 σ.
+- Place both cursors to measure only between them. Cursor A alone adds the value at that point.
+- The same settings give the same runs, so you can compare a change.
+- Values inside your own components, and values written as `{R}`, don't vary.
+- These settings belong to the open session. They aren't saved with the circuit.
+
 ## Sweep the temperature
 
 Choose **Temperature** as the **Part**, at the end of the list. MackDin suggests `-40 27 85`, in °C.
@@ -51,7 +70,8 @@ Place both cursors, or choose **Measure once settled**, to look only at that par
 
 - Only the first four plotted curves are measured. Untick the ones you don't need, such as the input.
 - Random values are the same each time you run the same settings.
-- **DC op** can't be swept. Choose another analysis.
+- Tolerance runs: up to 1000.
+- **DC op** can't be swept, but tolerances work with it.
 
 ## Related
 

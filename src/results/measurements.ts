@@ -5,7 +5,8 @@
  */
 import { eng } from "../model/units";
 
-export type Measure = [label: string, value: string];
+/** A measurement as it is shown and, where it is a single number, that number and its unit. */
+export type Measure = [label: string, value: string, raw?: number, unit?: string];
 
 /** x where y crosses level between samples i-1 and i (log-x interpolated on a log axis). */
 function cross(x: number[], y: number[], i: number, level: number, log: boolean) {
@@ -26,9 +27,9 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   const lo = db[0];
   const hi = db[n - 1];
   const ref = Math.max(lo, hi) >= db[pk] - 0.5 ? Math.max(lo, hi) : db[pk];
-  out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`]);
+  out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`, lo >= hi ? lo : hi, "dB"]);
   if (db[pk] > ref + 0.1 || (pk > 0 && pk < n - 1 && db[pk] > Math.max(lo, hi) + 0.1))
-    out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`]);
+    out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`, db[pk], "dB"]);
   // a low- or high-pass that rises above its passband before rolling off: how much, and the Q a
   // second-order section needs for that peak (Mp = 1 / (2ζ√(1−ζ²)), Q = 1/(2ζ))
   const flat = lo >= hi ? lo : hi;
@@ -41,12 +42,12 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   const level = ref - 3;
   const corners: number[] = [];
   for (let i = 1; i < n; i++) if ((db[i - 1] - level) * (db[i] - level) < 0) corners.push(cross(f, db, i, level, true));
-  if (corners.length) out.push([corners.length > 1 ? "−3 dB" : "−3 dB corner", corners.slice(0, 3).map((c) => eng(c, "Hz", 4)).join(", ")]);
+  if (corners.length) out.push([corners.length > 1 ? "−3 dB" : "−3 dB corner", corners.slice(0, 3).map((c) => eng(c, "Hz", 4)).join(", "), corners[0], "Hz"]);
   if (corners.length >= 2) {
     const bw = corners[1] - corners[0];
-    out.push(["Bandwidth", eng(bw, "Hz", 3)]);
+    out.push(["Bandwidth", eng(bw, "Hz", 3), bw, "Hz"]);
     // a band-pass's quality factor: its centre over its bandwidth
-    if (pk > 0 && pk < n - 1) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3)]);
+    if (pk > 0 && pk < n - 1) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3), Math.sqrt(corners[0] * corners[1]) / bw, ""]);
   }
   // roll-off just past the corner, 2× to 20× fc (or fc/2 to fc/20 for a high-pass): the filter's own
   // slope, not the far end, where op-amp output impedance or feedthrough can make it rise again
@@ -101,7 +102,7 @@ export function loopMeasures(f: number[], db: number[], phase: number[]): Measur
     out.push(["Crossover", db[0] < 0 ? "none: the loop gain stays below 0 dB, so the loop can't oscillate" : `not reached by ${eng(f[n - 1], "Hz", 3)}: raise the stop frequency`]);
     return out;
   }
-  out.push(["Crossover", eng(worst.f, "Hz", 4)], ["Phase margin", `${worst.pm.toFixed(1)}° (${verdict(worst.pm)})`]);
+  out.push(["Crossover", eng(worst.f, "Hz", 4), worst.f, "Hz"], ["Phase margin", `${worst.pm.toFixed(1)}° (${verdict(worst.pm)})`, worst.pm, "°"]);
   let gm: { f: number; db: number } | null = null;
   for (let i = 1; i < n; i++) {
     if ((ph[i - 1] + 180) * (ph[i] + 180) > 0 || ph[i - 1] === ph[i]) continue;
@@ -109,7 +110,7 @@ export function loopMeasures(f: number[], db: number[], phase: number[]): Measur
     const m = -between(db, i, at);
     if (!gm || Math.abs(m) < Math.abs(gm.db)) gm = { f: at, db: m };
   }
-  out.push(["Gain margin", gm ? `${gm.db.toFixed(1)} dB @ ${eng(gm.f, "Hz", 4)}` : `none needed: the phase stays above −180° up to ${eng(f[n - 1], "Hz", 3)}`]);
+  out.push(["Gain margin", gm ? `${gm.db.toFixed(1)} dB @ ${eng(gm.f, "Hz", 4)}` : `none needed: the phase stays above −180° up to ${eng(f[n - 1], "Hz", 3)}`, gm?.db, "dB"]);
   return out;
 }
 
@@ -173,10 +174,10 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
   const periodic = gaps.length >= 2 && alike.length >= 0.7 * gaps.length && alike.reduce((a, b) => a + b, 0) >= 0.5 * span;
   if (rises.length >= 2 && periodic) {
     const per = (rises[rises.length - 1] - rises[0]) / (rises.length - 1);
-    out.push(["Frequency", `${eng(1 / per, "Hz", 4)} (T ${eng(per, "s", 3)})`]);
+    out.push(["Frequency", `${eng(1 / per, "Hz", 4)} (T ${eng(per, "s", 3)})`, 1 / per, "Hz"]);
     const r0 = rises[rises.length - 2];
     const f0 = falls.find((x) => x > r0);
-    if (f0 !== undefined && f0 < rises[rises.length - 1]) out.push(["Duty", `${((100 * (f0 - r0)) / per).toFixed(1)} %`]);
+    if (f0 !== undefined && f0 < rises[rises.length - 1]) out.push(["Duty", `${((100 * (f0 - r0)) / per).toFixed(1)} %`, (100 * (f0 - r0)) / per, "%"]);
   }
   // the first rising edge: 10–90 % time, and how far it overshoots the level it settles at
   if (pp <= RELTOL * level) return out;
@@ -186,7 +187,7 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
   if (i10 > 0) {
     const i90 = y.findIndex((v, i) => i >= i10 && v >= hi);
     if (i90 > 0) {
-      out.push(["Rise 10–90 %", eng(cross(t, y, i90, hi, false) - cross(t, y, i10, lo, false), "s", 3)]);
+      out.push(["Rise 10–90 %", eng(cross(t, y, i90, hi, false) - cross(t, y, i10, lo, false), "s", 3), cross(t, y, i90, hi, false) - cross(t, y, i10, lo, false), "s"]);
       // the high phase the edge leads into: until the signal goes low again, less that falling edge.
       // Ringing can dip under the midpoint and come back
       let end = i90;
@@ -201,7 +202,7 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
       const ov = o ? (100 * (o.peak - o.settled)) / Math.max(1e-12, o.settled - min) : 0;
       // overshoot is a step response's: the output starts low and rises once, or does so every cycle.
       // A drain that is clamped as a coil turns off starts high, and its peak is not an overshoot.
-      if (ov > 0.5 && (periodic || (rises.length === 1 && y[0] < mid))) out.push(["Overshoot", `${ov.toFixed(1)} %`]);
+      if (ov > 0.5 && (periodic || (rises.length === 1 && y[0] < mid))) out.push(["Overshoot", `${ov.toFixed(1)} %`, ov, "%"]);
     }
   }
   return out;
