@@ -9,7 +9,7 @@ import { numbersOf } from "./numbers";
 
 /** dB, degrees and per cent have no prefixes: −3.01 dB, not −3010 mdB. */
 const PLAIN = new Set(["dB", "°", "%", ""]);
-const show = (v: number, unit: string, digits = 4) => (!Number.isFinite(v) ? "—" : PLAIN.has(unit) ? `${Number(v.toPrecision(digits))}${unit === "°" ? "" : " "}${unit}`.trim() : eng(v, unit, digits));
+export const show = (v: number, unit: string, digits = 4) => (!Number.isFinite(v) ? "—" : PLAIN.has(unit) ? `${Number(v.toPrecision(digits))}${unit === "°" ? "" : " "}${unit}`.trim() : eng(v, unit, digits));
 
 const limit = (s: string) => {
   const v = parseSpice(s);

@@ -11,6 +11,7 @@ import { isRandom, runCount, MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum,
 import type { PartInstance } from "../model/types";
 import { toleranceParts, toleranceRuns } from "../sim/tolerance";
 import { getDef } from "../parts/library";
+import { SeekSection } from "./SeekSection";
 import { useDraft } from "./useDraft";
 
 const KINDS: { kind: AnalysisKind; noise?: boolean; label: string; hint: string }[] = [
@@ -204,6 +205,7 @@ export function AnalysisPanel() {
         </div>
       )}
       {!custom && <SweepSection />}
+      {!custom && <SeekSection />}
       {!custom && <ToleranceSection />}
       <ExtraDirectives value={a.extra} onCommit={(v) => upd((d) => void (d.extra = v))} />
       {/* never disabled: live mode's own short runs would swallow a click that lands on one */}

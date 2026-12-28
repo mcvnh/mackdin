@@ -4796,3 +4796,15 @@ textarea.note-input {
 .measured-table :is(th, td) {
   padding: 4px 12px 4px 0;
 }
+
+/* find a value */
+.seek-go {
+  align-self: end;
+}
+.seek-table {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.seek-table td {
+  text-align: left;
+}

@@ -33,6 +33,21 @@ For example, three supply voltages and three loads make nine runs.
 
 Values written with `mc` don't multiply. Each run draws one of each at random, like one built board.
 
+## Find the value that gives a result
+
+A sweep shows what each value does. **Find a value** works the other way: say what you want, and MackDin finds the value.
+
+1. Run the analysis once, then open **Find a value** in the Simulation panel.
+2. Under **Change**, choose the part, and which of its values may change.
+3. Under **So that**, choose the signal, the measurement and the number you want. For example: *out* has a *−3 dB corner* of *1k*.
+4. Choose **Find**.
+
+You get the exact value and the standard values on either side of it (E24 for resistors, E12 for capacitors and inductors), each with what it really gives. Choose **Use** to put one in. `Ctrl Z` takes it back.
+
+- The search covers a thousand times up and down from the present value, and takes the nearest answer. For another answer, start from a value closer to it.
+- It moves in steps, so it can miss a narrow peak. If it finds nothing, sweep the value to see the whole picture.
+- Place the cursors first to measure between them, or at cursor A.
+
 ## Vary every part within its tolerance
 
 Real parts are never exactly their value. **Tolerances** varies every resistor, capacitor and inductor at random, all at once, and repeats the run 100 times. It shows how often your design works.

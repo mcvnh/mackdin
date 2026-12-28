@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { HeldRun } from "../results/held";
 import type { MeasuredFile } from "../ui/MeasuredModal";
+import type { Sought } from "../sim/seek";
 import { DEFAULT_TOLERANCE, type ToleranceResult, type ToleranceSettings } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
@@ -135,6 +136,9 @@ interface State {
   tolResult: ToleranceResult | null;
   /** what is measured on them: a signal, one of its numbers, and the limits it has to stay in */
   tolPick: { signal: string; measure: string; min: string; max: string };
+  /** "Find a value": what is asked, and how it went (src/ui/SeekSection.tsx) */
+  seek: SeekAsk;
+  seekResult: SeekResult | null;
   /** a run kept to compare later ones with (src/results/held.ts) */
   held: HeldRun | null;
   /** expressions added to the plot, worked out again for every run (src/results/exprTraces.ts) */
@@ -265,6 +269,27 @@ function centerOf(parts: PartInstance[]): Pt {
   return { x: snap((Math.min(...xs) + Math.max(...xs)) / 2), y: snap((Math.min(...ys) + Math.max(...ys)) / 2) };
 }
 
+/** Which value to look for: the part and its setting, and what should measure how much. Empty is the first choice. */
+export interface SeekAsk {
+  part: string;
+  param: string;
+  signal: string;
+  measure: string;
+  want: string;
+}
+export interface SeekResult {
+  ask: SeekAsk;
+  /** the circuit it was found in, whatever value the part has (seekSignature) */
+  sig: string;
+  runs: number;
+  /** null while it searches */
+  end: Sought | null;
+  /** the values to choose from, each simulated: the exact one and the standard ones beside it */
+  offers: { value: string; got: number; standard: boolean }[];
+  unit: string;
+  error?: string;
+}
+const NO_SEEK: SeekAsk = { part: "", param: "", signal: "", measure: "", want: "" };
 const NO_PICK = { signal: "", measure: "", min: "", max: "" };
 
 export const useStore = create<Store>()((set, get) => ({
@@ -297,6 +322,8 @@ export const useStore = create<Store>()((set, get) => ({
   tolResult: null,
   tolPick: NO_PICK,
   held: null,
+  seek: NO_SEEK,
+  seekResult: null,
   exprs: [],
   exprErrors: {},
   netlistMode: "schematic",
@@ -386,6 +413,8 @@ export const useStore = create<Store>()((set, get) => ({
       tolResult: null,
       tolPick: NO_PICK,
       held: null,
+      seek: NO_SEEK,
+      seekResult: null,
       exprs: [],
       exprErrors: {},
       netlistMode: "schematic",

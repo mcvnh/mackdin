@@ -1076,6 +1076,28 @@ test("a held run stays on the plot, and measurements say what they were", async 
   await expect(strip).not.toContainText("was");
 });
 
+test("the value that gives a wanted result is found, and put in", async ({ page }) => {
+  await openExample(page, "rlc-bandpass");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const strip = page.getByLabel("Measurements", { exact: true });
+  await expect(strip).toContainText("Bandwidth");
+  await page.locator("summary", { hasText: "Find a value" }).click();
+  await page.getByLabel("Part to change").selectOption({ label: "R1" });
+  await page.getByLabel("Measurement to reach the target").selectOption("Bandwidth");
+  await page.getByLabel("Target", { exact: true }).fill("500");
+  await page.getByRole("button", { name: "Find", exact: true }).click();
+  // 2π · 10 mH · 500 Hz = 31.4 Ω
+  const found = page.getByRole("table", { name: "Values found" });
+  await expect(found).toContainText(/31\.\d+ Ω exact\s*(499|500)/);
+  await expect(found).toContainText(/30 Ω standard.*33 Ω standard/s);
+  await page.getByRole("button", { name: "Use 33", exact: true }).click();
+  await expect(page.locator('g.part[data-part="resistor"]', { hasText: "R1" })).toContainText("33Ω");
+  // another change to the board, and the answers no longer hold
+  await page.getByLabel("Temperature").fill("50");
+  await page.getByLabel("Temperature").press("Enter");
+  await expect(found).toHaveCount(0);
+});
+
 test("a trace measured on the bench is lined up with the run and compared", async ({ page }) => {
   await openExample(page, "rc-lowpass");
   await page.getByRole("button", { name: "Run", exact: true }).click();

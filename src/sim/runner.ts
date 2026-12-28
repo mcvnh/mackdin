@@ -1,16 +1,17 @@
-import { useStore, PALETTE, type TraceStyle } from "../store/store";
+import { useStore, PALETTE, type SeekAsk, type SeekResult, type TraceStyle } from "../store/store";
 import { generateNetlist, type NetlistResult } from "../model/netlist";
 import { EngineRestarted, simulate, warm } from "./client";
 import type { SimResult } from "./engine";
 import { fusesToBlow, tripMessage } from "../model/fuse";
-import { eng } from "../model/units";
+import { eng, parseSpice } from "../model/units";
 import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { numbersOf } from "../results/numbers";
 import { draw, keepOf, offValue, random, toleranceParts, toleranceRuns, type ToleranceRun, type ToleranceSettings } from "./tolerance";
-import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
+import { mergeRuns, splitSwept, sweepCombos, sweepLabel, spiceNum, sweepableParams, sweepTarget, TEMP_ID, TEMP_PART, withValue } from "./sweep";
+import { rangeFor, seek, standardValues, type Sought } from "./seek";
 import { opFromValues } from "./snapshot";
-import { keepCursors } from "../results/cursors";
+import { keepCursors, type CursorPair } from "../results/cursors";
 import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
 import { isExpr, namedNets, withExprs } from "../results/exprTraces";
@@ -429,6 +430,66 @@ export function stopTolerance() {
   tolSeq++;
   const t = useStore.getState().tolResult;
   if (t && !t.done) useStore.setState({ tolResult: { ...t, total: t.runs.length + t.failed, done: true } });
+}
+
+/** What the answers of a search depend on: everything but the value that was looked for. */
+export const seekSignature = (c: Circuit, part: string, param: string, cursors: CursorPair) => JSON.stringify([part, param, cursors, runSignature(withValue(c, part, param, "1"), "schematic", "")]);
+
+let seekSeq = 0;
+/** Stop looking for a value. */
+export function stopSeek() {
+  seekSeq++;
+  if (useStore.getState().seekResult?.end === null) useStore.setState({ seekResult: null });
+}
+
+/**
+ * Look for the value of a part that brings a measurement to a target: the analysis runs again and
+ * again with other values, and the circuit itself stays as it is. A change to it ends the search.
+ */
+export async function seekValue(ask: SeekAsk, want: number, unit: string) {
+  const mine = ++seekSeq;
+  const { circuit: c, exprs, plotCursors: cursors } = useStore.getState();
+  const part = ask.part === TEMP_ID ? TEMP_PART : c.parts.find((p) => p.id === ask.part);
+  const param = part && sweepableParams(part).find((q) => q.key === ask.param);
+  if (!part || !param) return;
+  const temp = part.id === TEMP_ID;
+  const range = rangeFor(parseSpice(temp ? (c.analysis.temp ?? param.default) : (part.params[param.key] ?? param.default)), param);
+  const sig = seekSignature(c, part.id, param.key, cursors);
+  let runs = 0;
+  const show = (end: Sought | null, offers: SeekResult["offers"] = [], error?: string) => useStore.setState({ seekResult: { ask, sig, runs, end, offers, unit, error } });
+  if (!range) return show(null, [], `${part.name} needs a number to start from, not 0 or a formula.`);
+  show(null);
+  class Stopped extends Error {}
+  const measure = async (v: number) => {
+    const cv = withValue(c, part.id, param.key, spiceNum(v, 9));
+    const nl = generateNetlist(cv, options(cv));
+    let got = NaN;
+    if (!nl.errors.length) {
+      const r = await simulateMain(nl, cv);
+      if (r.ok && r.stoppedAt === undefined) {
+        const s = withExprs(r, exprs, nl, cv, vectorLabels(nl, cv)).result.vectors.find((q) => q.name === ask.signal);
+        got = (s && numbersOf(r.kind, s, r.x?.re, cursors).find((n) => n.label === ask.measure)?.value) ?? NaN;
+      }
+    }
+    if (mine !== seekSeq || seekSignature(useStore.getState().circuit, part.id, param.key, useStore.getState().plotCursors) !== sig) throw new Stopped();
+    runs++;
+    show(null);
+    return got;
+  };
+  try {
+    const end = await seek(measure, want, range);
+    if (!end.found) return show(end);
+    const exact = param.kind === "range" || temp ? String(Number(end.value.toPrecision(4))) : spiceNum(end.value, 4);
+    const offers: SeekResult["offers"] = [];
+    const standard = standardValues(end.value, param.unit ?? "");
+    if (!standard.some((v) => Math.abs(v / end.value - 1) < 1e-3)) offers.push({ value: exact, got: await measure(parseSpice(exact)), standard: false });
+    for (const v of standard) offers.push({ value: spiceNum(v), got: await measure(v), standard: true });
+    show(end, offers);
+  } catch (e) {
+    if (mine !== seekSeq) return;
+    if (e instanceof Stopped) return useStore.setState({ seekResult: null });
+    show(null, [], (e as Error).message);
+  }
 }
 
 /** Run the analysis once per swept value and merge the runs (the first failure stops it). */
