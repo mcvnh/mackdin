@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { previewFiles } from "./scripts/blog-site.ts";
+import { readFilter } from "./worker/blogPages.ts";
 import { helpFiles, helpUrls } from "./scripts/help-site.ts";
 
 // With OC_API set (`pnpm dev:accounts`), /api goes to the Worker running under `pnpm dev:api`, so
@@ -96,11 +97,11 @@ const seo: Plugin = {
 // help/x.html at /help/x; the development and preview servers do the same here.
 const TYPES: Record<string, string> = { png: "image/png", css: "text/css", woff2: "font/woff2", json: "application/json", html: "text/html; charset=utf-8" };
 /** Answers addresses under /name from files made for each request. */
-const serve = (name: string, files: () => Record<string, string | Uint8Array>) => (req: { url?: string }, res: ServerResponse, next: () => void) => {
+const serve = (name: string, files: (query: URLSearchParams) => Record<string, string | Uint8Array>) => (req: { url?: string }, res: ServerResponse, next: () => void) => {
   const path = (req.url?.split("?")[0] ?? "").replace(/^\/|\/$/g, "");
   if (path !== name && !path.startsWith(`${name}/`)) return next();
   const file = path === name ? `${name}/index.html` : /\.(png|json|css|woff2)$/.test(path) ? path : `${path}.html`;
-  const body = files()[file];
+  const body = files(new URLSearchParams(req.url?.split("?")[1]))[file];
   if (!body) return next();
   res.setHeader("content-type", TYPES[file.split(".").at(-1)!]);
   res.end(body);
@@ -123,8 +124,8 @@ const help: Plugin = {
 // written on this computer (scripts/blog-site.ts).
 const blog: Plugin = {
   name: "blog-preview",
-  configureServer: (server) => void server.middlewares.use(serve("blog", () => previewFiles(site))),
-  configurePreviewServer: (server) => void server.middlewares.use(serve("blog", () => previewFiles(site))),
+  configureServer: (server) => void server.middlewares.use(serve("blog", (query) => previewFiles(site, undefined, readFilter(query)))),
+  configurePreviewServer: (server) => void server.middlewares.use(serve("blog", (query) => previewFiles(site, undefined, readFilter(query)))),
 };
 
 // Styles and fonts for the formulas in blog posts (KaTeX; scripts/blog-site.ts makes their HTML). Every

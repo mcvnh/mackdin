@@ -75,6 +75,82 @@ div.draft ul {
   color: var(--muted);
   font-size: 1.08rem;
 }
+.posts header:has(+ .filter) {
+  margin-bottom: 24px;
+}
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 20px;
+  margin-bottom: 32px;
+}
+.filter form {
+  display: flex;
+  flex: 1 1 280px;
+  max-width: 420px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.filter form:focus-within {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+}
+.filter input[type="search"] {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 4px 0 14px;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+.filter input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.filter form button {
+  align-self: center;
+  margin-right: 2px;
+  color: var(--muted);
+}
+.filter ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.filter li {
+  margin: 0;
+}
+.filter li a {
+  display: block;
+  padding: 6px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 0.92rem;
+  text-decoration: none;
+}
+.filter li a:hover {
+  border-color: var(--accent);
+}
+.filter li a[aria-current] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.found {
+  margin: 0 0 24px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
 .posts > ul {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

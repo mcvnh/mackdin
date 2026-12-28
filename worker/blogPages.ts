@@ -2,7 +2,7 @@
  * The blog's pages as HTML, from what is stored about each post. The Worker (worker/blog.ts) and the
  * local preview of drafts (scripts/blog-site.ts) both use these, so a draft looks as it will when published.
  */
-import { BRAND, esc, FOOTER, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "./pageParts.ts";
+import { BRAND, esc, FOOTER, icon, THEME_BUTTON, THEME_SCRIPT, VIEWER } from "./pageParts.ts";
 
 export const PER_PAGE = 6;
 export const COVER = { width: 1200, height: 630 };
@@ -36,11 +36,41 @@ export type PostLink = Pick<PostSummary, "slug" | "title">;
 
 /** Where a post's pictures are, on the site and in the bucket: `<this>/images/x.png`, `<this>/cover.png`. */
 export const assetsPath = (p: Pick<PostSummary, "slug" | "version">) => `blog/${p.slug}/${p.version}`;
-export const listUrl = (n: number) => (n === 1 ? "/blog/" : `/blog/page/${n}`);
+
+/** Which posts the list shows: those of a level, those with every one of the words in `q`, or both. */
+export interface Filter {
+  q: string;
+  level: Level | null;
+}
+export const NO_FILTER: Filter = { q: "", level: null };
+/** What a search may have. Longer ones are cut, so that nobody can make the database do much work. */
+export const MAX_SEARCH = { length: 80, words: 8 };
+// as SQLite's lower(): A to Z only, so that both sides of a comparison are changed alike
+const lower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+/** The filter in an address, in one form for everything that means the same. What isn't a level is ignored. */
+export function readFilter(params: URLSearchParams): Filter {
+  const words = (params.get("q") ?? "").replace(/\p{Cc}/gu, " ").replace(/[\u2018\u2019]/g, "'").split(/\s+/).filter(Boolean);
+  // by character, so that none is cut in half
+  const q = [...words.slice(0, MAX_SEARCH.words).join(" ")].slice(0, MAX_SEARCH.length).join("").trim();
+  return { q, level: LEVELS.find((l) => l === params.get("level")) ?? null };
+}
+export const searchWords = (f: Filter) => [...new Set(lower(f.q).split(" ").filter(Boolean))];
+/** For the local preview; the Worker asks the database the same (worker/blog.ts). */
+export const matches = (f: Filter, level: Level, text: string) => (!f.level || f.level === level) && searchWords(f).every((w) => lower(text).includes(w));
+
+/** The address of page `n` of the list. Not HTML yet: it can have an `&`. */
+export function listUrl(n: number, f: Filter = NO_FILTER): string {
+  const params = new URLSearchParams();
+  if (f.q) params.set("q", f.q);
+  if (f.level) params.set("level", f.level);
+  return (n === 1 ? "/blog/" : `/blog/page/${n}`) + (params.size ? `?${params}` : "");
+}
 export const pageCount = (posts: number) => Math.max(1, Math.ceil(posts / PER_PAGE));
 
 const cover = (p: PostSummary) => `/${assetsPath(p)}/cover.png`;
-const badge = (l: Level) => `<span class="level ${l}">${l[0].toUpperCase()}${l.slice(1)}</span>`;
+const levelName = (l: Level) => l[0].toUpperCase() + l.slice(1);
+const badge = (l: Level) => `<span class="level ${l}">${levelName(l)}</span>`;
 const day = (d: string) =>
   d ? `<time datetime="${d}">${new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</time>` : "<span>Not published</span>";
 const facts = (p: PostSummary) => `<p class="facts">${badge(p.level)}${day(p.date)}<span>${p.minutes} min read</span></p>`;
@@ -53,11 +83,11 @@ function shell(o: { origin: string; url: string; title: string; description: str
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>${esc(o.title)} · MackDin blog</title>
     <meta name="description" content="${esc(o.description)}" />
-    <link rel="canonical" href="${o.origin}${o.url}" />
+    <link rel="canonical" href="${esc(o.origin + o.url)}" />
     <meta property="og:site_name" content="MackDin" />
     <meta property="og:title" content="${esc(o.title)}" />
     <meta property="og:description" content="${esc(o.description)}" />
-    <meta property="og:url" content="${o.origin}${o.url}" />
+    <meta property="og:url" content="${esc(o.origin + o.url)}" />
     <meta name="twitter:card" content="summary_large_image" />
     ${o.head}
     <link rel="icon" href="/favicon.svg" />
@@ -87,13 +117,33 @@ function shell(o: { origin: string; url: string; title: string; description: str
 `;
 }
 
-/** Page `n` of the list. `posts` are that page's only, newest first. */
-export function listPage(posts: PostSummary[], n: number, pages: number, origin: string): string {
-  const step = (to: number, rel: string, label: string) => (to >= 1 && to <= pages ? `<a rel="${rel}" href="${listUrl(to)}">${label}</a>` : `<span aria-hidden="true">${label}</span>`);
+const SEARCH_ICON = icon('<path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l4.5 4.5"/>');
+
+/** The search field and the levels. A plain form and links, so they work without a script. */
+function filterBar(f: Filter): string {
+  const level = (l: Level | null, label: string) => `<li><a href="${esc(listUrl(1, { ...f, level: l }))}"${l === f.level ? ' aria-current="true"' : ""}>${label}</a></li>`;
+  return `<div class="filter">
+        <form action="/blog/" method="get" role="search">
+          <input type="search" name="q" value="${esc(f.q)}" maxlength="${MAX_SEARCH.length}" placeholder="Search articles" aria-label="Search articles" autocomplete="off" />
+          ${f.level ? `<input type="hidden" name="level" value="${f.level}" />` : ""}<button type="submit" class="icon-btn" aria-label="Search">${SEARCH_ICON}</button>
+        </form>
+        <nav aria-label="Level"><ul>${level(null, "All levels")}${LEVELS.map((l) => level(l, levelName(l))).join("")}</ul></nav>
+      </div>`;
+}
+
+/** Page `n` of the list. `posts` are that page's only, newest first; `total` is how many the filter finds. */
+export function listPage(posts: PostSummary[], n: number, total: number, origin: string, filter: Filter = NO_FILTER): string {
+  const pages = pageCount(total);
+  const filtered = !!(filter.q || filter.level);
+  const url = (i: number) => esc(listUrl(i, filter));
+  const what = [filter.level ? `${levelName(filter.level)} articles` : "Articles", filter.q ? `with “${filter.q}”` : ""].filter(Boolean).join(" ");
+  const title = filtered ? what : "Circuits, step by step";
+  const found = `${total} ${filter.level ? `${filter.level} ` : ""}article${total === 1 ? "" : "s"}${filter.q ? ` with “${esc(filter.q)}”` : ""}`;
+  const step = (to: number, rel: string, label: string) => (to >= 1 && to <= pages ? `<a rel="${rel}" href="${url(to)}">${label}</a>` : `<span aria-hidden="true">${label}</span>`);
   const pager =
     pages > 1
       ? `<nav class="pager" aria-label="Pages">${step(n - 1, "prev", "Newer")}<ol>${Array.from({ length: pages }, (_, i) => i + 1)
-          .map((i) => `<li><a href="${listUrl(i)}" aria-label="Page ${i}"${i === n ? ' aria-current="page"' : ""}>${i}</a></li>`)
+          .map((i) => `<li><a href="${url(i)}" aria-label="Page ${i}"${i === n ? ' aria-current="page"' : ""}>${i}</a></li>`)
           .join("")}</ol>${step(n + 1, "next", "Older")}</nav>`
       : "";
   const cards = posts
@@ -108,18 +158,20 @@ export function listPage(posts: PostSummary[], n: number, pages: number, origin:
     .join("\n        ");
   return shell({
     origin,
-    url: listUrl(n),
-    title: n === 1 ? "Circuits, step by step" : `Circuits, step by step: page ${n}`,
+    url: listUrl(n, filter),
+    title: n === 1 ? title : `${title}: page ${n}`,
     description: "Step-by-step articles about electronics, for beginners to circuit designers, each with a circuit you can run in the page.",
     head: `<meta property="og:type" content="website" />
-    <meta property="og:image" content="${origin}/og-image.png" />`,
-    home: n === 1,
+    <meta property="og:image" content="${origin}/og-image.png" />${filter.q ? '\n    <meta name="robots" content="noindex" />' : ""}`,
+    home: n === 1 && !filtered,
     body: `<main id="content" class="posts">
       <header>
         <h1>Circuits, step by step</h1>
         <p>Each article ends with its circuit, ready to run in the page.</p>
       </header>
-      ${posts.length ? `<ul>\n        ${cards}\n      </ul>` : '<p class="none">No articles yet. Until the first one is out, the <a href="/help/getting-started">tutorial</a> is a good place to start.</p>'}
+      ${total || filtered ? filterBar(filter) : ""}
+      ${filtered ? `<p class="found">${total ? found : `No ${found.slice(2)}`}. <a href="/blog/">Show all articles</a></p>` : ""}
+      ${posts.length ? `<ul>\n        ${cards}\n      </ul>` : filtered ? "" : '<p class="none">No articles yet. Until the first one is out, the <a href="/help/getting-started">tutorial</a> is a good place to start.</p>'}
       ${pager}
     </main>`,
   });
