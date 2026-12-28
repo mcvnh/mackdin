@@ -6,7 +6,7 @@ import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
-import { draw, keepOf, offValue, random, toleranceParts, toleranceRuns, type ToleranceRun } from "./tolerance";
+import { draw, keepOf, offValue, random, toleranceParts, toleranceRuns, type ToleranceRun, type ToleranceSettings } from "./tolerance";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
 import { keepCursors } from "../results/cursors";
@@ -377,7 +377,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     });
     if (r.ok && byUser && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
     if (!r.ok || !varied.length) useStore.setState({ tolResult: null });
-    else await runTolerance(my, st.circuit, varied);
+    else await runTolerance(my, st.circuit, varied, st.tol);
   } catch (e) {
     if (my !== seq) return;
     // it never got its turn: an earlier run was stuck
@@ -391,8 +391,10 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
  * After the run at the parts' own values: the runs with them off it, shown as they come in. A newer
  * run, or stopTolerance, ends them. A set of values the simulator finds no solution for is counted.
  */
-async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof toleranceParts>) {
-  const { tol, exprs, traces, result } = useStore.getState();
+let tolSeq = 0;
+async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof toleranceParts>, tol: ToleranceSettings) {
+  const mine = ++tolSeq;
+  const { exprs, traces, result } = useStore.getState();
   const total = toleranceRuns(tol);
   const rnd = random(1);
   const labels = vectorLabels(useStore.getState().resultNetlist, c);
@@ -401,12 +403,14 @@ async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof tol
   const runs: ToleranceRun[] = [];
   let failed = 0;
   let shown = 0;
+  // the settings changed while the first run was going
+  if (useStore.getState().tol !== tol) return;
   for (let k = 0; k < total; k++) {
     const dev = draw(parts.length, tol.spread, rnd);
     const cv = offValue(c, parts, dev);
     const nl = generateNetlist(cv, options(cv));
     const r = await simulateMain(nl, cv);
-    if (my !== seq || replaced(c)) return;
+    if (my !== seq || mine !== tolSeq || replaced(c)) return;
     if (!r.ok || r.stoppedAt !== undefined) failed++;
     else runs.push({ dev, ...keepOf(withExprs(r, exprs, nl, cv, labels).result, keep, total) });
     const done = k === total - 1;
@@ -418,7 +422,7 @@ async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof tol
 
 /** Stop the tolerance runs, and keep the ones that finished. */
 export function stopTolerance() {
-  seq++;
+  tolSeq++;
   const t = useStore.getState().tolResult;
   if (t && !t.done) useStore.setState({ tolResult: { ...t, total: t.runs.length + t.failed, done: true } });
 }
@@ -524,6 +528,11 @@ export function initSimulation() {
     }
     // playback shows the run's values on the circuit it ran on: an edit ends it
     if (s.circuit !== prev.circuit && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
+    // turned off: the spread goes at once, also when live doesn't run a slow analysis again
+    if (!s.tol.on && prev.tol.on) {
+      tolSeq++;
+      useStore.setState({ tolResult: null });
+    }
     const running = runningOn(s);
     const mode = running !== runningOn(prev);
     if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
