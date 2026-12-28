@@ -18,5 +18,5 @@ const needsPinCurrents = (p: PartInstance) => {
  */
 export function mainOptions(c: Circuit, noise?: NoiseWanted & { on: boolean }): NetlistOptions {
   const kind = c.analysis.kind;
-  return kind === "tran" || kind === "op" ? { analysis: "main", saveCurrents: true, pinCurrents: needsPinCurrents } : { analysis: "main", saveCurrents: true, ...(noise?.on && kind === "ac" ? { noise: { out: noise.out, source: noise.source } } : {}) };
+  return kind === "tran" || kind === "op" ? { analysis: "main", saveCurrents: true, pinCurrents: needsPinCurrents } : { analysis: "main", saveCurrents: true, acCurrents: true, ...(noise?.on && kind === "ac" ? { noise: { out: noise.out, source: noise.source } } : {}) };
 }

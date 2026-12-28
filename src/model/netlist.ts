@@ -37,6 +37,8 @@ export interface NetlistOptions {
    * multi-pin parts whose power it needs)
    */
   pinCurrents?: boolean | ((p: PartInstance) => boolean);
+  /** measure two-pin parts' currents in an AC run, which can't read them from the device as others can */
+  acCurrents?: boolean;
   /** work out the noise over the AC analysis's frequencies, in place of the response */
   noise?: NoiseWanted;
 }
@@ -168,6 +170,14 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       });
       pinVectors.set(inst.id, vecs);
     }
+    // ngspice has no @r1[i] in an AC run: a 0 V source at the first pin has the current as its own
+    let acVector: string | null = null;
+    if (opts.acCurrents && opts.analysis === "main" && c.analysis.kind === "ac" && !noisy && emitNets === pinNets && def.pins.length === 2 && def.current?.(primary).save) {
+      const k = ++senseCount;
+      lines.push(`Vocp${k} ${pinNets[0]} ocp${k} 0`);
+      emitNets = [`ocp${k}`, pinNets[1]];
+      acVector = `i(vocp${k})`;
+    }
     const out = def.spice(inst, emitNets, ctx);
     for (const l of out) {
       const el = l.split(/\s+/)[0].toUpperCase();
@@ -177,7 +187,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     lines.push(...out);
     if (def.current) {
       const cur = def.current(primary);
-      currents.set(inst.id, cur.vector);
+      currents.set(inst.id, acVector ?? cur.vector);
       // ngspice can't write some device currents in every analysis (and then aborts), so only save safe ones
       const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
       if (cur.save && (kind === "op" || kind === "tran" || (kind === "dc" && inst.type !== "capacitor"))) saves.push(cur.save);

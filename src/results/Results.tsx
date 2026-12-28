@@ -9,7 +9,7 @@ import { ToleranceView } from "./ToleranceView";
 import { band } from "../sim/tolerance";
 import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
-import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
+import { download, interp, isOhmic, magDb, magnitude, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
 import { NotesView } from "./NotesView";
@@ -22,7 +22,7 @@ import { overloads } from "../model/power";
 import { extractNets } from "../model/nets";
 import { stuckOpamps } from "../model/opamp";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
-import { acMeasures, loopMeasures, tranMeasures } from "./measurements";
+import { acMeasures, impedanceMeasures, loopMeasures, tranMeasures } from "./measurements";
 import { isLoopGain } from "../sim/loopGain";
 import { timedTripMessage, tripsIn } from "../model/fuse";
 import { useTranOverloads } from "../sim/useTranStats";
@@ -534,7 +534,7 @@ function Charts({ r }: { r: SimResult }) {
         const ph = phaseDeg(v);
         m.set(v.name, {
           db,
-          mag: magMode === "lin" ? v.re.map((re, i) => Math.hypot(re, v.im?.[i] ?? 0)) : db,
+          mag: magMode === "lin" || isOhmic(v) ? magnitude(v) : db,
           phase: phaseMode === "wrap" ? ph.map(wrapDeg) : ph,
         });
       }
@@ -542,7 +542,7 @@ function Charts({ r }: { r: SimResult }) {
   }, [r, magMode, phaseMode]);
   const visible = r.vectors.filter((v) => traces[v.name]?.visible);
   // the axis names a unit only when every plotted signal has it
-  const magUnits = [...new Set(visible.map(unitOf))];
+  const magUnits = [...new Set(visible.filter((v) => !isOhmic(v)).map(unitOf))];
   const magUnit = magMode === "dB" ? "dB" : magUnits.length === 1 ? magUnits[0] : "";
   // swept runs are named "v(out) @ R1=2k": label the base vector, keep the run
   const label = (n: string) => {
@@ -568,7 +568,7 @@ function Charts({ r }: { r: SimResult }) {
         return v && q.x ? [{ x: q.x, v }] : [];
       });
       if (!runs.length) continue;
-      const mag = (v: (typeof runs)[number]["v"]) => (!r.complex ? v.re : magMode === "dB" ? magDb(v) : v.re.map((re, k) => Math.hypot(re, v.im?.[k] ?? 0)));
+      const mag = (v: (typeof runs)[number]["v"]) => (!r.complex ? v.re : magMode === "dB" && !isOhmic(v) ? magDb(v) : magnitude(v));
       out.set(name, {
         y: band(runs.map((q) => ({ x: q.x, y: mag(q.v) })), x),
         phase: r.complex && phaseMode === "unwrap" ? band(runs.map((q) => ({ x: q.x, y: phaseDeg(q.v) })), x) : null,
@@ -585,7 +585,7 @@ function Charts({ r }: { r: SimResult }) {
     for (const name of visibleNames.split("\n")) {
       const v = heldSignal(held, r, allLabels[name]);
       if (!v) continue;
-      const y = !r.complex ? v.re : magMode === "dB" ? magDb(v) : v.re.map((re, k) => Math.hypot(re, v.im?.[k] ?? 0));
+      const y = !r.complex ? v.re : magMode === "dB" && !isOhmic(v) ? magDb(v) : magnitude(v);
       const ph = r.complex ? phaseDeg(v) : null;
       out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: heldOn(held, phaseMode === "wrap" ? ph.map(wrapDeg) : ph, x) } : {}) });
     }
@@ -602,11 +602,15 @@ function Charts({ r }: { r: SimResult }) {
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
   } else if (r.complex) {
-    const mag: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: magMode === "lin" ? unitOf(v) : "dB", axis: 0, band: bands.get(v.name)?.y }));
+    const magOf = (vs: typeof visible): PlotSeries[] => vs.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.mag!, unit: magMode === "lin" || isOhmic(v) ? unitOf(v) : "dB", axis: 0, band: bands.get(v.name)?.y }));
+    // impedances apart, in ohms over decades: decibels would say nothing
+    const [gains, ohmic] = [visible.filter((v) => !isOhmic(v)), visible.filter(isOhmic)];
+    const ohmicUnits = [...new Set(ohmic.map(unitOf))];
     const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0, band: bands.get(v.name)?.phase }));
     plots = (
       <>
-        <Plot x={x} series={withHeld(mag)} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />
+        {gains.length > 0 && <Plot x={x} series={withHeld(magOf(gains))} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />}
+        {ohmic.length > 0 && <Plot x={x} series={withHeld(magOf(ohmic))} xLog yLog xUnit="Hz" yUnits={[ohmicUnits.length === 1 ? ohmicUnits[0] : ""]} cursors={cursors} onCursor={onCursor} title={ohmicUnits.join() === "S" ? "Admittance" : "Impedance"} />}
         <Plot x={x} series={withHeld(ph, "phase")} xLog xUnit="Hz" yUnits={["°"]} cursors={cursors} onCursor={onCursor} title="Phase" />
       </>
     );
@@ -847,13 +851,14 @@ function CornerTable({
   r: SimResult;
   names: string[];
   label(n: string): string;
-  derived: Map<string, { db?: number[] }>;
+  derived: Map<string, { db?: number[]; mag?: number[] }>;
   cursors: Cursors;
 }) {
   const gate = cursorWindow(r.x?.re ?? [], cursors);
-  const rows = useMemo(() => cornerRows(r, names, gate, (n) => derived.get(n)?.db), [r, names.join("\n"), gate?.[0], gate?.[1], derived]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ohm = (base: string) => r.complex && r.vectors.some((v) => splitSwept(v.name).base === base && isOhmic(v));
+  const rows = useMemo(() => cornerRows(r, names, gate, (n) => (ohm(splitSwept(n).base) ? derived.get(n)?.mag : derived.get(n)?.db)), [r, names.join("\n"), gate?.[0], gate?.[1], derived]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!rows.length) return null;
-  const unitFor = (base: string) => (r.complex ? "dB" : unitOf(r.vectors.find((v) => splitSwept(v.name).base === base) ?? { name: base, type: "voltage", re: [] }));
+  const unitFor = (base: string) => (r.complex && !ohm(base) ? "dB" : unitOf(r.vectors.find((v) => splitSwept(v.name).base === base) ?? { name: base, type: "voltage", re: [] }));
   return (
     <div className="corner-wrap">
       <table className="corner-table" aria-label="Worst case across the sweep">
@@ -909,7 +914,7 @@ function MeasureStrip({
     const xs = x.slice(i0, i1);
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
+      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
     });
     // the held run's own samples, over the same window
     function heldMeasures(n: string): Map<string, string> {
@@ -918,7 +923,7 @@ function MeasureStrip({
       const [h0, h1] = windowSlice(held.x, gate);
       const hx = held.x.slice(h0, h1);
       const cut = (ys: number[]) => ys.slice(h0, h1);
-      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex ? acMeasures(hx, cut(magDb(v))) : tranMeasures(hx, cut(v.re), unitOf(v));
+      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : tranMeasures(hx, cut(v.re), unitOf(v));
       return new Map(m.map(([k, val]) => [k, val]));
     }
   }, [r, x, names, derived, held, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -996,12 +1001,12 @@ function CursorTable({
   for (const n of visible) {
     const v = r.vectors.find((q) => q.name === n)!;
     if (r.complex) {
-      rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: linear ? unitOf(v) : "dB", vals: derived.get(n)!.mag! });
+      rows.push({ name: `${label(n)} ${isOhmic(v) ? "size" : "|gain|"}`, color: color(n), unit: linear || isOhmic(v) ? unitOf(v) : "dB", vals: derived.get(n)!.mag! });
       rows.push({ name: `${label(n)} phase`, color: color(n), unit: "°", vals: derived.get(n)!.phase! });
     } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
     const h = held.get(n);
     if (!h) continue;
-    rows.push({ name: `${label(n)}${r.complex ? " |gain|" : ""} (held)`, color: color(n), unit: r.complex && !linear ? "dB" : unitOf(v), vals: h.y });
+    rows.push({ name: `${label(n)}${r.complex ? (isOhmic(v) ? " size" : " |gain|") : ""} (held)`, color: color(n), unit: r.complex && !linear && !isOhmic(v) ? "dB" : unitOf(v), vals: h.y });
     if (h.phase) rows.push({ name: `${label(n)} phase (held)`, color: color(n), unit: "°", vals: h.phase });
   }
   return (

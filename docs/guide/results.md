@@ -78,6 +78,14 @@ After a transient run, the figures are averages over the settled part of the run
 
 The table doesn't list logic gates, which have no supply pins. When the powers don't add up, a line below says why: energy still being stored in a coil or capacitor, or a part that isn't measured.
 
+### Plot an impedance
+
+In an AC run, divide a voltage by a current: `V(in)/I(R1)`, where R1 carries all the current into the circuit. The plot shows ohms, on a scale of decades, and the measurements give the lowest and highest impedance with their frequencies.
+
+AC runs have the current of every part with two pins. I(V1) of a source counts current *into* its + pin, so the impedance it drives is `-V(in)/I(V1)`.
+
+**Example.** For 10 Ω, 1 mH and 1 µF in series, the lowest is 10 Ω at 5.03 kHz: the resonance.
+
 ## Compare with an earlier run
 
 1. Run the circuit, then choose **Hold** above the plot.

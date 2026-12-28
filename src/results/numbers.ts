@@ -3,8 +3,8 @@ import type { ResultKind, Vector } from "../sim/engine";
 import { isLoopGain } from "../sim/loopGain";
 import { totalRms } from "../sim/noise";
 import { cursorWindow, windowSlice, type CursorPair } from "./cursors";
-import { interp, magDb, phaseDeg, unitOf } from "./data";
-import { acMeasures, loopMeasures, tranMeasures, type Measure } from "./measurements";
+import { interp, isOhmic, magDb, magnitude, phaseDeg, unitOf } from "./data";
+import { acMeasures, impedanceMeasures, loopMeasures, tranMeasures, type Measure } from "./measurements";
 
 export interface NumberOf {
   label: string;
@@ -24,6 +24,10 @@ export function numbersOf(kind: ResultKind, v: Vector, x: number[] | undefined, 
   const { a } = cursors;
   const log = kind === "ac" || kind === "noise";
   const at = (ys: number[], q: number) => (log ? interp(x.map(Math.log), ys, Math.log(q)) : interp(x, ys, q));
+  if (kind === "ac" && isOhmic(v)) {
+    const z = magnitude(v);
+    return [...raw(impedanceMeasures(xs, cut(z), unit)), ...(a != null ? [{ label: "At cursor A", value: at(z, a), unit }, { label: "Phase at cursor A", value: at(phaseDeg(v), a), unit: "°" }] : [])];
+  }
   if (kind === "ac") {
     const [db, ph] = [magDb(v), phaseDeg(v)];
     return [

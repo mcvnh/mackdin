@@ -75,6 +75,22 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   return out;
 }
 
+/** An impedance (or an admittance) over frequency, from its magnitude: where it is lowest and highest. */
+export function impedanceMeasures(f: number[], z: number[], unit: string): Measure[] {
+  const n = Math.min(f.length, z.length);
+  if (n < 3) return [];
+  let lo = 0;
+  let hi = 0;
+  for (let i = 1; i < n; i++) {
+    if (z[i] < z[lo]) lo = i;
+    if (z[i] > z[hi]) hi = i;
+  }
+  return [
+    ["Lowest", `${eng(z[lo], unit, 4)} @ ${eng(f[lo], "Hz", 4)}`, z[lo], unit],
+    ["Highest", `${eng(z[hi], unit, 4)} @ ${eng(f[hi], "Hz", 4)}`, z[hi], unit],
+  ];
+}
+
 /** What a phase margin means for the closed loop, in words. */
 const verdict = (pm: number) => (pm <= 0 ? "unstable: it oscillates" : pm < 30 ? "barely stable: rings for a long time" : pm < 45 ? "stable, but rings" : pm < 60 ? "stable, overshoots a little" : "stable, well damped");
 
