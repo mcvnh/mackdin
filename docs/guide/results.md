@@ -117,6 +117,23 @@ The held run stays on the plot as a dotted line in the same colour. Where a meas
 
 Choose **Release** to drop it. A swept run can't be held, and a held run shows only on the same kind of analysis.
 
+## Compare with a measurement
+
+You built the circuit and measured it. To see how close the simulation came:
+
+1. Save the trace on the instrument as a **CSV** file.
+2. Run the same analysis here: a transient run for an oscilloscope, an AC run for a network analyser.
+3. Choose **Import CSV** above the plot and pick the file.
+4. Check which signal each column was measured on, then choose **Compare**.
+
+The measured curve is dotted, in its signal's colour. The measurements show both values, and how far apart the two are.
+
+- **Move by** lines the times up. An oscilloscope counts from its trigger and a run counts from 0, so this is worked out from the shape of the first signal. **Line up** works it out again after a change.
+- **Multiply by** corrects a probe. Enter 10 for a ×10 probe that the instrument wasn't told about.
+- For an AC run, a column can be a gain in dB, a gain as a ratio, or a phase.
+
+Change a part and run again: the measurement stays, until you choose **Release** or open another circuit. The file is read in your browser. It isn't uploaded, and it isn't saved with the circuit.
+
 ## AC plots
 
 An AC run shows two plots: magnitude and phase.

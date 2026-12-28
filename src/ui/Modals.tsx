@@ -15,6 +15,7 @@ import { ShareModal } from "./ShareModal";
 import { RequestsModal } from "./RequestsModal";
 import { ImportSpiceModal } from "./SpiceImport";
 import { EditSymbolModal } from "./SymbolEditor";
+import { MeasuredModal } from "./MeasuredModal";
 import { KicadModal } from "./KicadModal";
 import { getComponent } from "../io/components";
 import { componentId, componentOf } from "../parts/user";
@@ -97,6 +98,7 @@ export function Modals() {
   if (modal.kind === "account") return <AccountModal />;
   if (modal.kind === "share") return <ShareModal />;
   if (modal.kind === "requests") return <RequestsModal id={modal.id} />;
+  if (modal.kind === "measured") return <MeasuredModal {...modal} />;
   if (modal.kind === "spice") return <ImportSpiceModal edit={modal.id ? (getComponent(modal.id) ?? undefined) : undefined} />;
   if (modal.kind === "symbol") {
     // the library's newest version when it has one, otherwise the placed copy's own

@@ -1076,6 +1076,31 @@ test("a held run stays on the plot, and measurements say what they were", async 
   await expect(strip).not.toContainText("was");
 });
 
+test("a trace measured on the bench is lined up with the run and compared", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const strip = page.getByLabel("Measurements", { exact: true });
+  await expect(strip).toContainText("Phase from in");
+  // the output's steady wave, 10 % high, as a scope counts it: from a trigger 2.3 ms into the run, in ms and mV
+  const rows = Array.from({ length: 1001 }, (_, k) => {
+    const t = -2 + k * 0.004;
+    return `${t.toFixed(4)},${(1000 * 1.1 * 0.157 * Math.sin(2 * Math.PI * (t + 2.3) - 1.413)).toFixed(3)}`;
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await (await chooser).setFiles({ name: "scope.csv", mimeType: "text/csv", buffer: Buffer.from(`Time,Channel A\n(ms),(mV)\n\n${rows.join("\n")}`) });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Channel A (mV) was measured on").selectOption("out");
+  await dialog.getByRole("button", { name: "Line up" }).click();
+  await dialog.getByRole("button", { name: "Compare" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".u-legend").first()).toContainText("out (measured)");
+  await expect(strip).toContainText(/RMS difference \d+(\.\d+)? mV/);
+  await expect(strip).toContainText(/Peak-to-peak[^(]*\(measured 345\.\d mV\)/);
+  await page.getByRole("button", { name: "Release", exact: true }).click();
+  await expect(strip).not.toContainText("measured");
+});
+
 test("the plot is saved as a picture, and two signals show their phase shift", async ({ page }) => {
   await openExample(page, "bjt-amp");
   await page.getByRole("button", { name: "Run", exact: true }).click();

@@ -12,6 +12,10 @@ export interface HeldRun {
   xName: string;
   x: number[];
   signals: Record<string, Vector>;
+  /** measured on the bench, not simulated: the file it came from (measured.ts) */
+  measured?: string;
+  /** measured signals that came without a phase */
+  noPhase?: string[];
 }
 
 export function hold(r: SimResult, labels: Record<string, string>): HeldRun | null {

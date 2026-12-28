@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
+import { apart } from "./measured";
 import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
 import { NoiseView } from "./NoiseView";
@@ -592,7 +593,7 @@ function Charts({ r }: { r: SimResult }) {
       const v = heldSignal(held, r, allLabels[name]);
       if (!v) continue;
       const y = !r.complex ? v.re : magMode === "dB" && !isOhmic(v) ? magDb(v) : magnitude(v);
-      const ph = r.complex ? phaseDeg(v) : null;
+      const ph = r.complex && !held.noPhase?.includes(allLabels[name]) ? phaseDeg(v) : null;
       out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: phaseMode === "wrap" ? heldOn(held, ph.map(wrapDeg), x) : sameTurn(heldOn(held, ph, x), derived.get(name)?.phase) } : {}) });
     }
     return out;
@@ -601,7 +602,7 @@ function Charts({ r }: { r: SimResult }) {
   const withHeld = (series: PlotSeries[], what: "y" | "phase" = "y"): PlotSeries[] =>
     series.flatMap((s) => {
       const values = heldVisible.get(s.key)?.[what];
-      return values ? [{ ...s, key: `${s.key} held`, label: `${s.label} (held)`, values, band: null, held: true }, s] : [s];
+      return values ? [{ ...s, key: `${s.key} held`, label: `${s.label} ${held!.measured ? "(measured)" : "(held)"}`, values, band: null, held: true }, s] : [s];
     });
 
   const plotsRef = useRef<HTMLDivElement>(null);
@@ -687,9 +688,24 @@ function Charts({ r }: { r: SimResult }) {
   const noiseTable = r.kind === "noise" && !!nl?.noise && x.length > 1;
   const swept = visible.some((v) => splitSwept(v.name).run);
 
+  // data measured on the bench, over this run
+  const compareFile = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".csv,.tsv,.txt,text/csv,text/plain";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      if (f.size > 50e6) return useStore.getState().showToast("That file is over 50 MB. Save fewer points on the instrument.");
+      const plotted = visible.map((v) => allLabels[v.name]).filter(Boolean);
+      const signals = [...new Set([...plotted, ...r.vectors.map((v) => allLabels[v.name]).filter(Boolean)])];
+      set({ modal: { kind: "measured", file: f.name, text: await f.text(), r, labels: allLabels, signals } });
+    };
+    input.click();
+  };
   const savePicture = async () => {
     const host = plotsRef.current;
-    const png = host && (await plotPicture(host, circuit.title, visible.flatMap((v) => [{ label: label(v.name), color: color(v.name) }, ...(mode !== "spectrum" && heldVisible.has(v.name) ? [{ label: `${label(v.name)} (held, dotted)`, color: color(v.name) }] : [])])));
+    const png = host && (await plotPicture(host, circuit.title, visible.flatMap((v) => [{ label: label(v.name), color: color(v.name) }, ...(mode !== "spectrum" && heldVisible.has(v.name) ? [{ label: `${label(v.name)} (${held?.measured ? "measured" : "held"}, dotted)`, color: color(v.name) }] : [])])));
     if (png) downloadBlob(`${circuit.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || r.kind}-plot.png`, png);
     else useStore.getState().showToast("The picture couldn't be made.");
   };
@@ -800,9 +816,14 @@ function Charts({ r }: { r: SimResult }) {
               aria-pressed={!!held}
               disabled={!held && r.vectors.some((v) => splitSwept(v.name).run)}
               onClick={() => set({ held: held ? null : hold(r, allLabels) })}
-              title={held ? "Stop comparing with the held run" : "Keep this run on the plot, dashed, to compare the next ones with"}
+              title={held ? (held.measured ? `Stop comparing with ${held.measured}` : "Stop comparing with the held run") : "Keep this run on the plot, dashed, to compare the next ones with"}
             >
               {held ? "Release" : "Hold"}
+            </button>
+          )}
+          {!tableOnly && mode !== "spectrum" && mode !== "xy" && x.length > 1 && (
+            <button className="btn small" disabled={r.vectors.some((v) => splitSwept(v.name).run)} onClick={compareFile} title="Draw what you measured on the bench over this run: a CSV file from an oscilloscope or a network analyser">
+              Import CSV
             </button>
           )}
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
@@ -961,18 +982,20 @@ function MeasureStrip({
   const rows = useMemo(() => {
     const [i0, i1] = windowSlice(x, gate);
     const xs = x.slice(i0, i1);
-    const repeats = new Map(names.slice(0, 4).map((n) => [n, r.kind === "tran" && tranMeasures(xs, r.vectors.find((q) => q.name === n)!.re.slice(i0, i1), "").some(([k]) => k === "Frequency")]));
+    // the first signal that repeats, or keeps in step with one that does: a short window can hold too few of its edges to say
+    const own = (n: string) => r.vectors.find((q) => q.name === n)!.re.slice(i0, i1);
+    const four = names.slice(0, 4);
+    const sure = r.kind === "tran" ? four.find((n) => tranMeasures(xs, own(n), "").some(([k]) => k === "Frequency")) : undefined;
+    const ref = sure && four.find((n) => n === sure || phaseAgainst(xs, own(n), own(sure)));
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : [...tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)), ...phase(n, (q) => r.vectors.find((w) => w.name === q), x)] };
+      return { was: heldMeasures(n), off: offBy(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : [...tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)), ...phase(n, (q) => r.vectors.find((w) => w.name === q), x)] };
     });
     // how far a signal is behind the first one listed that repeats, in this run or in the held one
     function phase(n: string, find: (n: string) => Vector | null | undefined, xs: number[]): Measure[] {
       if (r.kind !== "tran") return [];
       const [k0, k1] = windowSlice(xs, gate);
       const t = xs.slice(k0, k1);
-      const refs = names.slice(0, 4);
-      const ref = refs.find((q) => repeats.get(q));
       const [v, w] = [find(n), ref && find(ref)];
       if (!ref || ref === n || !v || !w) return [];
       const p = phaseAgainst(t, v.re.slice(k0, k1), w.re.slice(k0, k1));
@@ -980,11 +1003,22 @@ function MeasureStrip({
       const when = Math.abs(p.deg) < 0.05 ? "in step" : p.delay === null ? "between the fundamentals" : `${eng(Math.abs(p.delay), "s", 3)} ${p.delay > 0 ? "later" : "earlier"}`;
       return [[`Phase from ${label(ref)}`, `${p.deg.toFixed(1)}° (${when})`, p.deg, "°"]];
     }
+    // how far the simulation is from what was measured
+    function offBy(n: string): [string, string] | null {
+      const v = held?.measured ? heldSignal(held, r, label(n)) : null;
+      const now = r.vectors.find((q) => q.name === n)!;
+      if (!v || !held) return null;
+      const db = r.complex && !isOhmic(now);
+      const read = (q: Vector) => (db ? magDb(q) : r.complex ? magnitude(q) : q.re);
+      const d = apart(xs, read(now).slice(i0, i1), { x: held.x, y: read(v) }, db);
+      return d && (d.at !== undefined ? ["Most apart", `${d.value > 0 ? "+" : ""}${d.value.toFixed(2)} dB @ ${eng(d.at, "Hz", 3)}`] : ["RMS difference", eng(d.value, unitOf(now), 3)]);
+    }
     // the held run's own samples, over the same window
     function heldMeasures(n: string): Map<string, string> {
       const v = heldSignal(held, r, label(n));
       if (!v || !held) return new Map();
-      const [h0, h1] = windowSlice(held.x, gate);
+      // an instrument's record goes on past the run: only the part they share is compared
+      const [h0, h1] = windowSlice(held.x, gate ?? (held.measured ? [Math.min(x[0], x[x.length - 1]), Math.max(x[0], x[x.length - 1])] : null));
       const hx = held.x.slice(h0, h1);
       const cut = (ys: number[]) => ys.slice(h0, h1);
       const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : [...tranMeasures(hx, cut(v.re), unitOf(v)), ...phase(n, (q) => heldSignal(held, r, label(q)), held.x)];
@@ -1013,7 +1047,7 @@ function MeasureStrip({
           </button>
         </span>
       )}
-      {rows.map(({ n, m, was }) => (
+      {rows.map(({ n, m, was, off }) => (
         <div key={n} className="measure-row">
           <span className="measure-name">
             <span className="swatch" style={{ background: color(n) }} /> {label(n)}
@@ -1022,11 +1056,16 @@ function MeasureStrip({
             m.map(([k, val]) => (
               <span key={k} className="measure">
                 <span className="muted">{k}</span> {val}
-                {was.has(k) && was.get(k) !== val && <span className="muted"> (was {was.get(k)})</span>}
+                {was.has(k) && was.get(k) !== val && <span className="muted"> ({held?.measured ? "measured" : "was"} {was.get(k)})</span>}
               </span>
             ))
           ) : (
             <span className="muted">—</span>
+          )}
+          {off && (
+            <span className="measure" title="Between the simulation and what was measured">
+              <span className="muted">{off[0]}</span> {off[1]}
+            </span>
           )}
         </div>
       ))}
@@ -1057,7 +1096,8 @@ function CursorTable({
   derived: Map<string, { mag?: number[]; phase?: number[] }>;
   xUnit: string;
 }) {
-  const x = r.x?.re ?? [];
+  
+  const heldAs = useStore((q) => (q.held?.measured ? "measured" : "held"));const x = r.x?.re ?? [];
   const at = (vals: number[], c?: number) => (c == null ? undefined : interp(x, vals, c));
   const f = (v: number | undefined, u: string) => (v == null || Number.isNaN(v) ? "—" : eng(v, u, 4));
   const dx = cursors.a != null && cursors.b != null ? cursors.b - cursors.a : undefined;
@@ -1070,8 +1110,8 @@ function CursorTable({
     } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
     const h = held.get(n);
     if (!h) continue;
-    rows.push({ name: `${label(n)}${r.complex ? (isOhmic(v) ? " size" : " |gain|") : ""} (held)`, color: color(n), unit: r.complex && !linear && !isOhmic(v) ? "dB" : unitOf(v), vals: h.y });
-    if (h.phase) rows.push({ name: `${label(n)} phase (held)`, color: color(n), unit: "°", vals: h.phase });
+    rows.push({ name: `${label(n)}${r.complex ? (isOhmic(v) ? " size" : " |gain|") : ""} (${heldAs})`, color: color(n), unit: r.complex && !linear && !isOhmic(v) ? "dB" : unitOf(v), vals: h.y });
+    if (h.phase) rows.push({ name: `${label(n)} phase (${heldAs})`, color: color(n), unit: "°", vals: h.phase });
   }
   return (
     <table className="cursor-table">

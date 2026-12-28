@@ -4763,3 +4763,36 @@ textarea.note-input {
   margin-right: 5px;
   vertical-align: middle;
 }
+
+/* compare with measured data */
+.measured {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.measured p {
+  margin: 0;
+}
+.measured .error-text {
+  color: var(--danger, #dc2626);
+}
+.measured .inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.measured input.input {
+  width: 90px;
+}
+.measured-scroll {
+  max-width: 100%;
+  max-height: 40vh;
+  overflow: auto;
+}
+.measured-table th {
+  text-align: left;
+  font-weight: 500;
+}
+.measured-table :is(th, td) {
+  padding: 4px 12px 4px 0;
+}

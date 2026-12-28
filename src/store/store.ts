@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { HeldRun } from "../results/held";
+import type { MeasuredFile } from "../ui/MeasuredModal";
 import { DEFAULT_TOLERANCE, type ToleranceResult, type ToleranceSettings } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
@@ -153,7 +154,7 @@ interface State {
   hideSide: boolean;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" };
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" } | ({ kind: "measured" } & MeasuredFile);
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**
