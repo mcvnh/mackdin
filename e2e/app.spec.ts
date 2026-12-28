@@ -1096,6 +1096,26 @@ test("the value that gives a wanted result is found, and put in", async ({ page 
   await page.getByLabel("Temperature").fill("50");
   await page.getByLabel("Temperature").press("Enter");
   await expect(found).toHaveCount(0);
+  await expect(page.getByText(/^It was .* in the last run\.$/)).toBeVisible();
+});
+
+test("a measured file: units, several runs and rows that can't be read", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByLabel("Measurements", { exact: true })).toContainText("Phase from in");
+  const run = (gain: number) => Array.from({ length: 200 }, (_, k) => `${(k * 5e-5).toExponential(4)}\t${(gain * Math.sin(k / 3)).toFixed(4)}`).join("\n");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await (await chooser).setFiles({ name: "steps.txt", mimeType: "text/plain", buffer: Buffer.from(`time\tCH1\nStep Information: R=1K  (Run: 1/2)\n${run(1)}\nStep Information: R=2K  (Run: 2/2)\noops\tx\n${run(2)}`) });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Run in the file").selectOption("R=2K");
+  await expect(dialog).toContainText("200 rows");
+  await expect(dialog).toContainText("1 row among the data couldn't be read and is left out.");
+  await expect(dialog).toContainText("No unit was found for CH1 (read as V)");
+  await dialog.getByLabel("CH1 is in").selectOption("mV");
+  await expect(dialog).not.toContainText("No unit was found");
+  await dialog.getByRole("button", { name: "Compare" }).click();
+  await expect(page.getByLabel("Measurements", { exact: true })).toContainText(/measured (4|3\.9\d*) mV/);
 });
 
 test("a trace measured on the bench is lined up with the run and compared", async ({ page }) => {

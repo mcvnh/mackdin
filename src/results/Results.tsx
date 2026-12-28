@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
-import { apart } from "./measured";
+import { apart, withSpikes } from "./measured";
 import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
 import { NoiseView } from "./NoiseView";
@@ -587,21 +587,23 @@ function Charts({ r }: { r: SimResult }) {
   // the held run's curves, at this run's points
   const held = useStore((s) => s.held);
   const heldVisible = useMemo(() => {
-    const out = new Map<string, { v: Vector; y: number[]; phase?: number[] }>();
+    const out = new Map<string, { v: Vector; y: number[]; drawn?: number[]; phase?: number[] }>();
     if (!held || x.length < 2) return out;
     for (const name of visibleNames.split("\n")) {
       const v = heldSignal(held, r, allLabels[name]);
       if (!v) continue;
       const y = !r.complex ? v.re : magMode === "dB" && !isOhmic(v) ? magDb(v) : magnitude(v);
       const ph = r.complex && !held.noPhase?.includes(allLabels[name]) ? phaseDeg(v) : null;
-      out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: phaseMode === "wrap" ? heldOn(held, ph.map(wrapDeg), x) : sameTurn(heldOn(held, ph, x), derived.get(name)?.phase) } : {}) });
+      const at = heldOn(held, y, x);
+      out.set(name, { v, y: at, ...(held.measured && r.kind === "tran" ? { drawn: withSpikes({ x: held.x, y }, x, at) } : {}), ...(ph ? { phase: phaseMode === "wrap" ? heldOn(held, ph.map(wrapDeg), x) : sameTurn(heldOn(held, ph, x), derived.get(name)?.phase) } : {}) });
     }
     return out;
   }, [held, r, x, visibleNames, allLabels, magMode, phaseMode]);
   /** a plot's series, each held one behind its own */
   const withHeld = (series: PlotSeries[], what: "y" | "phase" = "y"): PlotSeries[] =>
     series.flatMap((s) => {
-      const values = heldVisible.get(s.key)?.[what];
+      const of = heldVisible.get(s.key);
+      const values = what === "y" ? (of?.drawn ?? of?.y) : of?.phase;
       return values ? [{ ...s, key: `${s.key} held`, label: `${s.label} ${held!.measured ? "(measured)" : "(held)"}`, values, band: null, held: true }, s] : [s];
     });
 
@@ -698,7 +700,7 @@ function Charts({ r }: { r: SimResult }) {
       if (!f) return;
       if (f.size > 50e6) return useStore.getState().showToast("That file is over 50 MB. Save fewer points on the instrument.");
       const plotted = visible.map((v) => allLabels[v.name]).filter(Boolean);
-      const signals = [...new Set([...plotted, ...r.vectors.map((v) => allLabels[v.name]).filter(Boolean)])];
+      const signals = [...new Set([...plotted, ...r.vectors.filter((v) => !isInternal(v.name) || /^[IPω]/.test(allLabels[v.name] ?? "")).map((v) => allLabels[v.name]).filter(Boolean)])];
       set({ modal: { kind: "measured", file: f.name, text: await f.text(), r, labels: allLabels, signals } });
     };
     input.click();
@@ -1010,8 +1012,11 @@ function MeasureStrip({
       if (!v || !held) return null;
       const db = r.complex && !isOhmic(now);
       const read = (q: Vector) => (db ? magDb(q) : r.complex ? magnitude(q) : q.re);
-      const d = apart(xs, read(now).slice(i0, i1), { x: held.x, y: read(v) }, db);
-      return d && (d.at !== undefined ? ["Most apart", `${d.value > 0 ? "+" : ""}${d.value.toFixed(2)} dB @ ${eng(d.at, "Hz", 3)}`] : ["RMS difference", eng(d.value, unitOf(now), 3)]);
+      // a sweep from high to low, turned round
+      const down = xs.length > 1 && xs[0] > xs[xs.length - 1];
+      const turn = (a: number[]) => (down ? [...a].reverse() : a);
+      const d = apart(turn(xs), turn(read(now).slice(i0, i1)), { x: held.x, y: read(v) }, db);
+      return d && (d.at !== undefined ? ["Most apart", `${d.value > 0 ? "+" : ""}${d.value.toFixed(2)} dB @ ${eng(d.at, "Hz", 3)}`] : ["RMS difference", `${eng(d.value, unitOf(now), 3)}${held.moved ? ` (moved by ${eng(held.moved, "s", 3)})` : ""}`]);
     }
     // the held run's own samples, over the same window
     function heldMeasures(n: string): Map<string, string> {
@@ -1021,7 +1026,9 @@ function MeasureStrip({
       const [h0, h1] = windowSlice(held.x, gate ?? (held.measured ? [Math.min(x[0], x[x.length - 1]), Math.max(x[0], x[x.length - 1])] : null));
       const hx = held.x.slice(h0, h1);
       const cut = (ys: number[]) => ys.slice(h0, h1);
-      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : [...tranMeasures(hx, cut(v.re), unitOf(v)), ...phase(n, (q) => heldSignal(held, r, label(q)), held.x)];
+      // a gain that was measured without its phase has a crossover, and no margins
+      const bare = !!held.noPhase?.includes(label(n));
+      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))).filter(([k]) => !bare || k === "Crossover" || k === "Low-frequency loop gain") : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : [...tranMeasures(hx, cut(v.re), unitOf(v)), ...phase(n, (q) => heldSignal(held, r, label(q)), held.x)];
       return new Map(m.map(([k, val]) => [k, val]));
     }
   }, [r, x, names, derived, held, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps

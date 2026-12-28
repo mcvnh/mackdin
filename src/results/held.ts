@@ -5,6 +5,7 @@
  */
 import type { SimResult, Vector } from "../sim/engine";
 import { onGrid } from "../sim/tolerance";
+import { alongPlot } from "./measured";
 
 export interface HeldRun {
   kind: SimResult["kind"];
@@ -16,6 +17,8 @@ export interface HeldRun {
   measured?: string;
   /** measured signals that came without a phase */
   noPhase?: string[];
+  /** how far it was moved in time to lie on the run (s) */
+  moved?: number;
 }
 
 export function hold(r: SimResult, labels: Record<string, string>): HeldRun | null {
@@ -36,7 +39,9 @@ export function heldOn(h: HeldRun, ys: number[], grid: number[]): number[] {
   const xs = down ? [...h.x].reverse() : h.x;
   const vals = down ? [...ys].reverse() : ys;
   const up = grid.length > 1 && grid[grid.length - 1] < grid[0] ? [...grid].reverse() : grid;
-  const out = onGrid(xs, vals, up);
+  // over frequency a line between two points is one on a log scale
+  const log = (h.kind === "ac" || h.kind === "noise") && xs[0] > 0 && up[0] > 0;
+  const out = onGrid(alongPlot(xs, log), vals, alongPlot(up, log));
   const placed = up === grid ? out : out.reverse();
   return placed.map((y, k) => (grid[k] >= Math.min(lo, hi) - slack && grid[k] <= Math.max(lo, hi) + slack ? y : NaN));
 }

@@ -1,9 +1,15 @@
 import { expect, it, describe } from "vitest";
-import { apart, guessUses, guessX, headUnit, heldFrom, lineUp, MOST_POINTS, readTable, type Column } from "../src/results/measured";
+import { apart, guessUses, guessX, headUnit, heldFrom, lineUp, readTable, rowsOf, withSpikes, type Column } from "../src/results/measured";
+import { tranMeasures } from "../src/results/measurements";
 import { toCSV } from "../src/results/data";
 import type { SimResult } from "../src/sim/engine";
 
 const table = (text: string) => {
+  const t = readTable(text);
+  if (typeof t === "string") throw new Error(t);
+  return t.cols;
+};
+const whole = (text: string) => {
   const t = readTable(text);
   if (typeof t === "string") throw new Error(t);
   return t;
@@ -79,9 +85,6 @@ it("sorts, drops gaps, scales, and says what is missing", () => {
   expect(heldFrom(t, 0, [], r, labels, 0, "f")).toMatch(/Choose the signal/);
   expect(heldFrom(t, 0, [{ ...use, as: "deg" }], r, labels, 0, "f")).toMatch(/needs the gain/);
   expect(heldFrom(t, 0, [use, { ...use, col: 0 }], r, labels, 0, "f")).toMatch(/same signal/);
-  const big = Array.from({ length: 3 * MOST_POINTS }, (_, k) => k);
-  const long = heldFrom([{ ...t[0], values: big }, { ...t[1], values: big }], 0, [use], r, labels, 0, "f");
-  expect(typeof long !== "string" && long.x.length).toBe(MOST_POINTS);
 });
 
 describe("lining up", () => {
@@ -92,14 +95,14 @@ describe("lining up", () => {
     const sim = grid(0, 5e-3, 700);
     // another gain, offset and some noise, and triggered as it rises
     const t = grid(-2.5e-3, 2.5e-3, 2500);
-    const s = lineUp(t, t.map((v, k) => 0.3 + 0.8 * step(v + 1.2e-3) + noise(k)), sim, sim.map(step))!;
+    const s = lineUp(t, t.map((v, k) => 0.3 + 0.8 * step(v + 1.2e-3) + noise(k)), sim, sim.map(step))!.shift;
     expect(s).toBeCloseTo(1.2e-3, 5);
   });
   it("a repeating wave moves less than a cycle", () => {
     const w = (t: number) => Math.sin(2 * Math.PI * 1000 * t);
     const sim = grid(0, 10e-3, 2000);
     const t = grid(-5e-3, 5e-3, 2000);
-    const s = lineUp(t, t.map((v) => w(v + 0.2e-3)), sim, sim.map(w))!;
+    const s = lineUp(t, t.map((v) => w(v + 0.2e-3)), sim, sim.map(w))!.shift;
     expect(Math.abs(s - 0.2e-3 - Math.round((s - 0.2e-3) * 1000) / 1000)).toBeLessThan(2e-6);
     expect(Math.abs(s)).toBeLessThan(1e-3);
   });
@@ -112,6 +115,115 @@ describe("lining up", () => {
 it("says how far apart they are", () => {
   const x = [0, 1, 2, 3, 4];
   expect(apart(x, [1, 1, 1, 1, 1], { x: [1, 3], y: [3, 3] }, false)!.value).toBeCloseTo(2, 12);
-  expect(apart(x, [0, -1, -9, -2, 50], { x: [0, 3], y: [0, 0] }, true)).toEqual({ value: -9, at: 2 });
+  // at what was measured: nothing is known of the point between
+  expect(apart(x, [0, -1, -9, -2, 50], { x: [0, 2, 3], y: [0, 0, 0] }, true)).toEqual({ value: -9, at: 2 });
+  expect(apart(x, [0, -1, -9, -2, 50], { x: [0, 3], y: [0, 0] }, true)).toEqual({ value: -2, at: 3 });
   expect(apart(x, x, { x: [10, 11], y: [0, 0] }, false)).toBeNull();
+});
+
+describe("files that used to be misread", () => {
+  const f = [10, 100, 1000];
+  const ac = run({ kind: "ac", complex: true, x: { name: "frequency", type: "frequency", re: f }, vectors: ["v(n1)", "v(n2)"].map((name) => ({ name, type: "voltage", re: [1, 1, 1], im: [0, 0, 0] })) });
+  it("units written other ways", () => {
+    const of = (h: string) => [headUnit(h).unit, headUnit(h).scale];
+    expect(["t/ms", "U/mV", "CH1 (mVrms)", "Time_ms", "Time (milliseconds)", "Out (millivolts)", "Density (nV/rtHz)", "Noise [nV/√Hz]", "n (V/sqrt(Hz))", "f/kHz"].map(of)).toEqual([["s", 1e-3], ["V", 1e-3], ["V", 1e-3], ["s", 1e-3], ["s", 1e-3], ["V", 1e-3], ["V/√Hz", 1e-9], ["V/√Hz", 1e-9], ["V/√Hz", 1], ["Hz", 1e3]]);
+    expect(["V(out)", "Vpp ratio", "CH1", "samples"].map((h) => headUnit(h).unit)).toEqual(["", "", "", ""]);
+  });
+  it("a row counter and the generator's amplitude beside the gain", () => {
+    const t = table("#, Frequency (Hz), Amplitude (Vpp), Gain (dB), Phase (deg)\n1,10,1,-0.1,-1\n2,100,1,-3,-45\n3,1000,1,-20,-84");
+    expect(guessX(t, "ac")).toBe(1);
+    expect(guessUses(t, 1, "ac", ["in", "out"])).toEqual([{ col: 3, signal: "out", as: "dB", times: 1 }, { col: 4, signal: "out", as: "deg", times: 1 }]);
+  });
+  it("one gain alone is the output's, and a reference channel the input's or nobody's", () => {
+    expect(guessUses(table("Freq (Hz),Gain (dB)\n10,-1\n20,-9"), 0, "ac", ["in", "out"])).toMatchObject([{ signal: "out" }]);
+    const two = table("Freq (Hz),Channel 1 (dB),Channel 2 (dB)\n10,0,-1\n20,0,-9");
+    expect(guessUses(two, 0, "ac", ["out", "x"])).toMatchObject([{ col: 2, signal: "out" }]);
+  });
+  it("thousands separators, and rows that can't be read are counted", () => {
+    const t = whole('Frequency (Hz),Gain (dB)\n"900",-1\n"1,000",-2\n"1,250,000.5",-3\nerror here,x\n2e6,-4');
+    expect(t.cols[0].values).toEqual([900, 1000, 1250000.5, 2e6]);
+    expect(t.skipped).toBe(1);
+    expect(table("f (Hz);G (dB)\n900;-1.5\n1,000;-4.1").map(si)).toEqual([[900, 1000], [-1.5, -4.1]]);
+  });
+  it("a stepped LTspice export is one run at a time", () => {
+    const t = whole("time\tV(out)\nStep Information: R=1K  (Run: 1/2)\n0\t1\n1\t2\n2\t3\nStep Information: R=4K  (Run: 2/2)\n0\t5\n1\t6");
+    expect(t.runs).toEqual([{ name: "R=1K", from: 0, to: 3 }, { name: "R=4K", from: 3, to: 5 }]);
+    expect(rowsOf(t.cols, t.runs[1]).map((c) => c.values)).toEqual([[0, 1], [5, 6]]);
+    expect(t.skipped).toBe(0);
+  });
+  it("LTspice's gain and phase in one cell, and complex numbers", () => {
+    for (const row of ["(-6.0206e+000dB,-9.0e+001\u00b0)", "(-6.0206e+000dB,-9.0e+001\ufffd)", "0.0,-0.5"]) {
+      const t = table(`Freq.\tV(out)\n1.0e1\t${row}\n1.0e2\t${row}`);
+      expect(t.map((c) => c.unit)).toEqual(["", "dB", "°"]);
+      expect(t[1].values[1]).toBeCloseTo(-6.0206, 4);
+      expect(t[2].values[1]).toBeCloseTo(-90, 6);
+      expect(guessUses(t, guessX(t, "ac"), "ac", ["in", "out"])).toMatchObject([{ signal: "out", as: "dB" }, { signal: "out", as: "deg" }]);
+    }
+  });
+  it("readings with the clock in the heading, and a voltage never taken for time", () => {
+    const t = table("CH1V,CH2V,t0 =-2.0e-03, tInc =1.0e-03\n0.1,5\n0.3,6\n0.2,7");
+    expect(si(t[0])).toEqual([-2e-3, -1e-3, 0]);
+    expect(t[1].values).toEqual([0.1, 0.3, 0.2]);
+    const wave: Column[] = [0, 1].map((c) => ({ head: `CH${c + 1}`, unit: "V", scale: 1, values: Array.from({ length: 50 }, (_, k) => Math.sin(k + c)) }));
+    const r = run({ x: { name: "time", type: "time", re: f }, vectors: [{ name: "v(a)", type: "voltage", re: f }] });
+    expect(heldFrom(wave, 0, [{ col: 1, signal: "A", as: "value", times: 1 }], r, { "v(a)": "A" }, 0, "f")).toMatch(/goes up and down/);
+  });
+  it("a glitch in a long record is kept, and drawn", () => {
+    const n = 200_000;
+    const t = Array.from({ length: n }, (_, k) => k * 5e-9);
+    const y = t.map((v, k) => (k >= 70_000 && k < 70_010 ? 5 : 0.156 * Math.sin(2 * Math.PI * 2000 * v)));
+    const grid = Array.from({ length: 501 }, (_, k) => k * 2e-6);
+    const r = run({ x: { name: "time", type: "time", re: grid }, vectors: [{ name: "v(a)", type: "voltage", re: grid }] });
+    const h = heldFrom([{ head: "t", unit: "s", scale: 1, values: t }, { head: "a", unit: "V", scale: 1, values: y }], 0, [{ col: 1, signal: "A", as: "value", times: 1 }], r, { "v(a)": "A" }, 0, "f");
+    if (typeof h === "string") throw new Error(h);
+    expect(h.signals.A.re.reduce((a, b) => Math.max(a, b))).toBe(5);
+    const flat = grid.map((v) => 0.156 * Math.sin(2 * Math.PI * 2000 * v));
+    const drawn = withSpikes({ x: h.x, y: h.signals.A.re }, grid, flat);
+    expect(drawn.filter((v) => v === 5)).toHaveLength(1);
+    // the rest is as it was
+    expect(drawn.filter((v, k) => v !== flat[k])).toHaveLength(1);
+  });
+  it("a gap stays one, and isn't counted", () => {
+    const t = Array.from({ length: 1000 }, (_, k) => k * 5e-6);
+    const w = (v: number) => Math.sin(2 * Math.PI * 1000 * v);
+    const y = t.map((v, k) => (k > 400 && k < 550 ? NaN : w(v)));
+    const r = run({ x: { name: "time", type: "time", re: t }, vectors: [{ name: "v(a)", type: "voltage", re: t.map(w) }] });
+    const cols: Column[] = [{ head: "t", unit: "s", scale: 1, values: t }, { head: "a", unit: "V", scale: 1, values: y }];
+    const h = heldFrom(cols, 0, [{ col: 1, signal: "A", as: "value", times: 1 }], r, { "v(a)": "A" }, 0, "f");
+    if (typeof h === "string") throw new Error(h);
+    expect(apart(t, t.map(w), { x: h.x, y: h.signals.A.re }, false)!.value).toBeLessThan(1e-9);
+    expect(Math.abs(lineUp(h.x, h.signals.A.re, t, t.map(w))!.shift)).toBeLessThan(1e-7);
+    // two volts, and three after a gap: half the time each, however long the gap
+    const [a, b] = [[0, 1, 2, 3, 97, 98, 99, 100], [2, 2, 2, NaN, NaN, 3, 3, 3]];
+    expect(tranMeasures(a, b, "V").find(([k]) => k === "Average")![1]).toBe("2.5 V");
+  });
+  it("coarse points of a perfect response are no distance from it", () => {
+    const fs = Array.from({ length: 201 }, (_, k) => 10 ** (1 + k / 50));
+    const db = (v: number) => -10 * Math.log10(1 + (v / 159) ** 2);
+    const at = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 1e4, 2e4, 5e4];
+    expect(Math.abs(apart(fs, fs.map(db), { x: at, y: at.map(db) }, true)!.value)).toBeLessThan(0.01);
+    expect(ac.kind).toBe("ac");
+  });
+});
+
+describe("lining up what used to go wrong", () => {
+  const grid = (a: number, b: number, n: number) => Array.from({ length: n }, (_, k) => a + ((b - a) * k) / (n - 1));
+  const step = (t: number) => (t < 0 ? 0 : 1 - Math.exp(-t / 1e-4));
+  it("a short event in a record a thousand times longer", () => {
+    const [t, sim] = [grid(-0.5, 0.5, 200_001), grid(0, 1e-3, 1000)];
+    const s = lineUp(t, t.map(step), sim, sim.map((v) => step(v - 1e-4)))!;
+    expect(Math.abs(s.shift - 1e-4)).toBeLessThan(5e-6);
+  });
+  it("a narrow pulse", () => {
+    const pulse = (v: number) => (v >= 0 && v < 1e-6 ? 5 : 0);
+    const [t, sim] = [grid(-2.5e-3, 2.5e-3, 50_001), [0, 1e-3, 1e-3 + 1e-9, 1.001e-3, 1.001e-3 + 1e-9, 5e-3]];
+    const s = lineUp(t, t.map(pulse), sim, [0, 0, 5, 5, 0, 0])!;
+    expect(Math.abs(s.shift - 1e-3)).toBeLessThan(1.5e-6);
+  });
+  it("says when it only fits upside down", () => {
+    const [t, sim] = [grid(-1e-3, 1e-3, 2000), grid(0, 1e-3, 800)];
+    const s = lineUp(t, t.map((v) => -step(v)), sim, sim.map((v) => step(v - 2e-4)))!;
+    expect(s.upsideDown).toBe(true);
+    expect(Math.abs(s.shift - 2e-4)).toBeLessThan(5e-6);
+  });
 });

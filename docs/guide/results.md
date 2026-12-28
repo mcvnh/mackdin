@@ -132,7 +132,11 @@ The measured curve is dotted, in its signal's colour. The measurements show both
 
 - **Move by** lines the times up. An oscilloscope counts from its trigger and a run counts from 0, so this is worked out from the shape of the first signal. **Line up** works it out again after a change.
 - **Multiply by** corrects a probe. Enter 10 for a ×10 probe that the instrument wasn't told about.
-- For an AC run, a column can be a gain in dB, a gain as a ratio, or a phase.
+- **In** is the unit a column was read in. If the heading names none, MackDin says so: check it there.
+- For an AC run, a column can be a gain in dB, a gain as a ratio, or a phase. Without a phase, a loop gain shows its crossover but no margins.
+- If the wave fits only upside down, MackDin says so and leaves it where it was. Multiply by −1 to turn it.
+- A stepped export from LTspice holds several runs. Choose which one to compare.
+- A stretch without readings stays empty on the plot, and isn't compared.
 
 Change a part and run again: the measurement stays, until you choose **Release** or open another circuit. The file is read in your browser. It isn't uploaded, and it isn't saved with the circuit.
 
