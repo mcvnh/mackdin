@@ -1182,7 +1182,7 @@ export function rotaryNames(params: Record<string, string>): string[] {
   const given = (params.names ?? "").split(",").map((s) => s.trim());
   return Array.from({ length: ROT_N }, (_, k) => given[k] || String(k + 1));
 }
-const rotaryPos = (params: Record<string, string>) => Math.min(ROT_N, Math.max(1, Math.round(Number(params.pos)) || 1));
+export const rotaryPos = (params: Record<string, string>) => Math.min(ROT_N, Math.max(1, Math.round(Number(params.pos)) || 1));
 
 const rotarySym = (pos: number, names: string[]): Symbol => {
   const paths: string[] = [];

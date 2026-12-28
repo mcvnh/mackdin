@@ -29,6 +29,7 @@ import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
+import { ActionsPanel } from "./ui/ActionsPanel";
 import { Landing } from "./ui/Landing";
 import { LessonPanel, startLesson } from "./ui/LessonPanel";
 
@@ -393,6 +394,7 @@ function Editor() {
       <main className="stage">
         <Canvas />
         <LessonPanel />
+        <ActionsPanel />
         <div className="status-bar" aria-live="polite">
           {viewing && (
             <span>

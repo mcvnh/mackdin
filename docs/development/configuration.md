@@ -87,7 +87,7 @@ Keys start with `mackdin:`. Older `opencircuit:` keys are renamed when the app s
 | `chat-open` | The AI sidebar is open |
 | `theme`, `flow`, `pcbMount` | Theme, current animation, default footprints |
 | `magMode`, `phaseMode`, `measure` | Plot settings |
-| `bottomH`, `hiddenPanels` | Panel layout |
+| `bottomH`, `hiddenPanels`, `actionsFolded` | Panel layout |
 | `bottomOpen` | Results panel open (session storage) |
 
 `library`, `components` and `autosave` hold people's work. Don't rename them, and keep reading older contents.

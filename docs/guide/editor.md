@@ -37,6 +37,8 @@ Some parts can be used while the circuit is live:
 | Blown fuse | Double-click to replace it |
 | Potentiometer, light sensor (LDR), thermistor | Select it and drag its slider |
 
+The **Actions** panel at the top right of the board lists them all. Click one, or press the number beside it: `1` to `9`, `0`, then `Shift 1` and so on. Hold the number down for a push button. For a slider, press its number and then the arrow keys.
+
 ## Connect with wires
 
 **Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot. It never runs over a pin or the end of a wire it isn't meant to join: if there is no other way, no wire is added and a message says so. Move the parts apart and try again.

@@ -931,3 +931,49 @@ test("a note takes a background and a text color, undone in one step each", asyn
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(card).toHaveCSS("fill", usual);
 });
+
+test("the Actions panel operates the parts on the board, by click and by key", async ({ page }) => {
+  await openExample(page, "led-switch");
+  const panel = page.getByRole("region", { name: "Actions" });
+  const s1 = panel.getByRole("button", { name: /^S1/ });
+  const first = (await s1.textContent())!;
+  await s1.click();
+  await expect(s1).not.toHaveText(first);
+  await page.keyboard.press("1");
+  await expect(s1).toHaveText(first);
+  // a digit typed in a field is only that
+  await page.getByLabel("Circuit title").fill("1");
+  await page.getByLabel("Circuit title").press("1");
+  await expect(s1).toHaveText(first);
+
+  // a push button lasts as long as its key, or the mouse, is down
+  await place(page, "Push button (NO)", 200, 60);
+  const btn = panel.getByRole("button", { name: "Hold to press" });
+  // listed after S1
+  await expect(btn.locator("kbd")).toHaveText("2");
+  await page.keyboard.down("2");
+  await expect(btn).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.up("2");
+  await expect(btn).toHaveAttribute("aria-pressed", "false");
+  const at = await centre(btn);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await expect(btn).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.up();
+  await expect(btn).toHaveAttribute("aria-pressed", "false");
+
+  // folded, it stays folded after a reload, and its keys are off
+  await panel.getByRole("button", { name: "Fold the actions away" }).click();
+  await page.reload();
+  const sw = page.locator('g.part[data-part="switch"]');
+  const drawn = await sw.textContent();
+  await page.keyboard.press("1");
+  await expect(sw).toHaveText(drawn!);
+  // A opens and folds it
+  await page.keyboard.press("a");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "Actions", exact: true }).click();
+  await expect(panel).toBeVisible();
+});

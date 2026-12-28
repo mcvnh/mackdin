@@ -40,6 +40,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | + / − | Zoom in / out |
 | Space + drag, middle drag, scroll | Pan |
 | Ctrl + scroll, pinch | Zoom at cursor |
+| A | Open the Actions panel, or fold it away |
 | Shift T | Switch theme: system, light, dark |
 | [ / ] / \\ | Hide or show the parts list / the properties panel / the bottom panel |
 
@@ -51,6 +52,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | Shift L | Toggle live simulation |
 | Shift S | Live values: steady, or running in time |
 | Shift P | Pause a running simulation, or go on |
+| 1 to 9, 0 (then Shift 1 to 0) | Do the action with that number in the Actions panel (hold it for a push button) |
 
 ## File
 

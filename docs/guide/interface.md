@@ -52,6 +52,12 @@ On a Mac, use `Cmd` in place of `Ctrl`.
 - The logo at the left goes to the home page. The next icon opens MackDin's source code.
 - A dot beside them means the circuit has unsaved changes.
 
+## Actions
+
+When a circuit has parts you can operate, the **Actions** panel is at the top right of the board. It lists what you can do to each one now, such as **S1 Close**, with a number. Click a line or press its number. See [Operate parts](editor.md#operate-parts).
+
+The **×**, or `A`, folds the panel to a button. `A` opens it again. The numbers work only while the list shows. Phones don't have it.
+
 ## What the board shows
 
 | You see | It means |

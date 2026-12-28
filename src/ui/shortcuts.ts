@@ -36,6 +36,8 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
   { group: "Simulation", keys: "Shift S", what: "Live values: steady, or running in time" },
   { group: "Simulation", keys: "Shift P", what: "Pause a running simulation, or go on" },
+  { group: "Simulation", keys: "1 to 9, 0 (then Shift 1 to 0)", what: "Do the action with that number in the Actions panel (hold it for a push button)" },
+  { group: "View", keys: "A", what: "Open the Actions panel, or fold it away" },
   { group: "File", keys: "Ctrl S", what: "Save to My circuits (your account when signed in, else this browser)" },
   { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
   { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
@@ -62,7 +64,10 @@ function fit(labelRoom: number) {
   const card = document.querySelector<HTMLElement>(".lesson:not(.folded)");
   const beside = el.clientWidth >= 700;
   const top = card && !beside ? Math.min(card.offsetHeight, el.clientHeight / 2) : 0;
-  const W = el.clientWidth - (card && beside ? card.offsetWidth : 0);
+  // the Actions panel lies there too, left of a lesson's card
+  const cover = beside ? [card, document.querySelector<HTMLElement>(".actions-panel.open")].filter((x) => !!x?.getClientRects().length) : [];
+  const right = el.getBoundingClientRect().right;
+  const W = el.clientWidth - Math.max(0, ...cover.map((x) => right - x!.getBoundingClientRect().left));
   const H = el.clientHeight - top;
   const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));
   st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: top + H / 2 - ((b.y1 + b.y2) / 2) * k } });
