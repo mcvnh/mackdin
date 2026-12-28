@@ -95,7 +95,11 @@ export class LiveRun {
     this.last = from;
     this.rewind(from.t);
     this.end = from.t;
+    // until it has run, this circuit isn't the one running: an edit whose engine got stuck is tried again
+    const sig = this.sig;
+    this.sig = "";
     await this.open(from, first);
+    this.sig = sig;
   }
 
   /** Simulate `dt` more seconds. */

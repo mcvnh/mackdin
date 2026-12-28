@@ -4,7 +4,7 @@ import { defaultAnalysis, type Circuit, type PartInstance } from "../src/model/t
 import { parseSpice } from "../src/model/units";
 import { getDef } from "../src/parts/library";
 import { LiveRun, NotReady } from "../src/sim/liveRun";
-import { LiveSession } from "../src/sim/liveSession";
+import { LiveEngineLost, LiveSession } from "../src/sim/liveSession";
 import { autoRate, stepFor } from "../src/sim/liveDeck";
 
 const defaultParams = (type: string) => Object.fromEntries(getDef(type).params.map((q) => [q.key, q.default]));
@@ -151,6 +151,28 @@ describe("a running simulation", () => {
     expect(was).toBeLessThan(2);
     await run.edit(edited(c, "R1", { R: "10k" }), 1e-6, at, 1e-4);
     expect(Math.abs(values(run, at + 2e-6).get("v(out)")! - was)).toBeLessThan(0.02);
+  });
+
+  it("an edit whose engine was lost is still to be made", { timeout: 60_000 }, async () => {
+    const c = EXAMPLES.find((e) => e.id === "lamps-fuse")!.build();
+    let session = new LiveSession();
+    let lose = false;
+    const run = new LiveRun({
+      advance: (t) => session.advance(t),
+      open: async (deck, t) => {
+        if (!lose) return session.open(deck, t);
+        lose = false;
+        session = new LiveSession();
+        throw new LiveEngineLost();
+      },
+    });
+    await run.start(c, 5e-3, 0.05);
+    const blown = { ...c, parts: c.parts.map((p) => (p.type === "fuse" ? { ...p, params: { ...p.params, state: "blown" } } : p)) };
+    lose = true;
+    await expect(run.edit(blown, 5e-3, run.end, 0.05)).rejects.toThrow(LiveEngineLost);
+    expect(run.differs(blown)).toBe(true);
+    await run.edit(blown, 5e-3, run.end, 0.05);
+    expect(run.differs(blown)).toBe(false);
   });
 
   it("says what is wrong with a circuit that can't run", async () => {
