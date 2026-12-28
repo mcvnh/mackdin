@@ -111,7 +111,14 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const pinVectors = new Map<string, string[]>();
   const channelVectors = new Map<string, string[]>();
   const loops: NetlistResult["loops"] = [];
+  // sense nodes ocp1, ocp2…, passing over a net or a source that is called that
+  const named = new Set([...nets.netPoints.keys(), ...c.parts.map((p) => clean(p.name).replace(/^v(?=ocp)/i, ""))].map((n) => n.toLowerCase()));
   let senseCount = 0;
+  const nextSense = () => {
+    do senseCount++;
+    while (named.has(`ocp${senseCount}`));
+    return senseCount;
+  };
   const noisy = opts.analysis === "main" && c.analysis.kind === "ac" && !!opts.noise;
 
   const elements = c.parts.filter((p) => getDef(p.type).spice);
@@ -166,7 +173,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       // net --[V 0]--> private pin node --> part; i(V) is the current into the part at that pin
       const vecs: string[] = [];
       emitNets = pinNets.map((net) => {
-        const k = ++senseCount;
+        const k = nextSense();
         lines.push(`Vocp${k} ${net} ocp${k} 0`);
         vecs.push(`i(vocp${k})`);
         return `ocp${k}`;
@@ -176,7 +183,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     // ngspice has no @r1[i] in an AC run: a 0 V source at the first pin has the current as its own
     let acVector: string | null = null;
     if (opts.acCurrents && opts.analysis === "main" && c.analysis.kind === "ac" && !noisy && emitNets === pinNets && def.pins.length === 2 && def.current?.(primary).save) {
-      const k = ++senseCount;
+      const k = nextSense();
       lines.push(`Vocp${k} ${pinNets[0]} ocp${k} 0`);
       emitNets = [`ocp${k}`, pinNets[1]];
       acVector = `i(vocp${k})`;

@@ -512,13 +512,15 @@ const crystal: PartDef = {
   spice: (i, n, c) => {
     const nm = c.name("L");
     return [
-      `${nm} ${n[0]} ${nm}_a ${crystalL(i.params)}`,
+      // the current through both of its branches, not only the resonant one
+      `V${nm}_s ${n[0]} ${nm}_s 0`,
+      `${nm} ${nm}_s ${nm}_a ${crystalL(i.params)}`,
       `C${nm}_m ${nm}_a ${nm}_b ${sv(i.params.cm, "F")}`,
       `R${nm}_m ${nm}_b ${n[1]} ${sv(i.params.rm, "Ω")}`,
-      `C${nm}_0 ${n[0]} ${n[1]} ${sv(i.params.c0, "F")}`,
+      `C${nm}_0 ${nm}_s ${n[1]} ${sv(i.params.c0, "F")}`,
     ];
   },
-  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+  current: (s) => ({ vector: `i(v${s.toLowerCase()}_s)` }),
 };
 
 const speaker: PartDef = {
