@@ -2,14 +2,15 @@
  * Protective headers for what the Worker answers itself. public/_headers sends the same ones with the
  * static files, which never reach this code; tests/security-headers.test.ts keeps the two the same.
  *
- * The policy names where scripts may come from: this site, and Google for Drive and reCAPTCHA.
+ * The policy names where scripts may come from: this site, Google for Drive and reCAPTCHA, and
+ * Cloudflare Web Analytics, which Cloudflare adds to the pages.
  * 'wasm-unsafe-eval' lets the simulation engine (WebAssembly) start. 'unsafe-inline' is there because
  * Cloudflare's bot detection adds an inline script to every page, different each time.
  * Connections aren't limited: people choose their own AI address.
  */
 export const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/; object-src 'none'; base-uri 'self'; form-action 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://static.cloudflareinsights.com/; object-src 'none'; base-uri 'self'; form-action 'self'",
   "Strict-Transport-Security": "max-age=31536000",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
