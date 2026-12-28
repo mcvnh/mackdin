@@ -75,7 +75,7 @@ export default function BoardView() {
   const space = useRef(false);
   const [draft, setDraft] = useState<Pt[]>([]);
   const [hover, setHover] = useState<Pt | null>(null);
-  const flip = side === "solder";
+  const solder = side === "solder";
   const last = board.cols - 1;
 
   const screenPt = (e: { clientX: number; clientY: number }) => {
@@ -85,7 +85,7 @@ export default function BoardView() {
   const toBoard = (e: { clientX: number; clientY: number }): Pt => {
     const s = screenPt(e);
     const x = (s.x - view.x) / view.k;
-    return { x: flip ? last - x : x, y: (s.y - view.y) / view.k };
+    return { x, y: (s.y - view.y) / view.k };
   };
   const holeAt = (w: Pt): Pt => ({ x: Math.max(0, Math.min(last, Math.round(w.x))) + 0, y: Math.max(0, Math.min(board.rows - 1, Math.round(w.y))) + 0 });
 
@@ -232,7 +232,7 @@ export default function BoardView() {
     }
     const reach = Math.max(0.35, (touch ? 14 : 5) / view.k);
     // what is on top on the side being looked at comes first
-    const link = hitLink(flip ? board.links : board.links.filter((l) => l.kind === "jumper"), w, reach);
+    const link = hitLink(solder ? board.links : board.links.filter((l) => l.kind === "jumper"), w, reach);
     const part = link ? null : hitPart(check, w);
     const under = link || part ? null : hitLink(board.links, w, reach);
     const l = link ?? under;
@@ -328,7 +328,7 @@ export default function BoardView() {
         onPointerLeave={() => setHover(null)}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})${flip ? ` translate(${last} 0) scale(-1 1)` : ""}`}>
+        <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
           <BoardDrawing board={board} check={check} side={side} net={net} selParts={parts} selLinks={links} missing />
           <g pointerEvents="none">
             {check.problems.flatMap((p, i) => (p.kind === "short" ? p.at.slice(0, 40) : p.at).map((q) => <circle key={`${i}.${at(q)}`} cx={q.x} cy={q.y} r={0.46} fill="none" stroke="#dc2626" strokeWidth={0.12} />))}
@@ -349,7 +349,7 @@ export default function BoardView() {
         )}
         <div className="seg" role="radiogroup" aria-label="Side of the board">
           {(["parts", "solder"] as const).map((s) => (
-            <button key={s} role="radio" aria-checked={side === s} className={side === s ? "on" : ""} title={s === "parts" ? "The side the parts are on (X)" : "The underside, mirrored as when you turn the board over (X)"} onClick={() => useBoard.setState({ side: s })}>
+            <button key={s} role="radio" aria-checked={side === s} className={side === s ? "on" : ""} title={s === "parts" ? "The side the parts are on (X)" : "The wiring on the underside, seen through the board: every hole stays in place (X)"} onClick={() => useBoard.setState({ side: s })}>
               {s === "parts" ? "Component side" : "Solder side"}
             </button>
           ))}

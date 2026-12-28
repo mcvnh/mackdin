@@ -119,7 +119,7 @@ You need to be [signed in](saving.md#in-your-account).
 1. Open **555 LED blinker** and choose **Duplicate to edit**.
 2. Press `B`. The parts are on a board, with thin lines for the connections to make.
 3. Choose **Route the rest**. The panel says that everything is connected.
-4. Press `X` to see the solder side, as it looks when you turn the board over.
+4. Press `X` to see the traces on the solder side. Every hole stays in the same position.
 5. Choose **Print 1:1**, print at 100 % and measure the 50 mm line.
 6. Lay the parts on the paper to check that they fit. Then solder, ticking off the **Build checklist**.
 

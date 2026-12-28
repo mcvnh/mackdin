@@ -35,7 +35,7 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
   { group: "Perfboard", keys: "B", what: "Switch between the schematic and the perfboard" },
   { group: "Perfboard", keys: "T / J", what: "Draw a solder trace / a wire jumper" },
-  { group: "Perfboard", keys: "X", what: "Turn the board over" },
+  { group: "Perfboard", keys: "X", what: "Switch between the component side and the solder side" },
   { group: "Perfboard", keys: "R", what: "Rotate the selected parts" },
   { group: "Perfboard", keys: "arrow keys", what: "Move the selected parts by a hole" },
   { group: "Perfboard", keys: "Delete / Backspace", what: "Delete wiring, or take parts off the board" },

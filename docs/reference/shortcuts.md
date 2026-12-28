@@ -50,7 +50,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | --- | --- |
 | B | Switch between the schematic and the perfboard |
 | T / J | Draw a solder trace / a wire jumper |
-| X | Turn the board over |
+| X | Switch between the component side and the solder side |
 | R | Rotate the selected parts |
 | arrow keys | Move the selected parts by a hole |
 | Delete / Backspace | Delete wiring, or take parts off the board |

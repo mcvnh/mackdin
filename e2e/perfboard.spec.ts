@@ -114,8 +114,12 @@ test("an example can be looked at, but not changed", async ({ page }) => {
   await expect(status(page)).toContainText("of 15 connections made");
   await expect(page.getByRole("radio", { name: "Trace" })).toHaveCount(0);
   await expect(panel(page).getByRole("button", { name: "Route the rest" })).toHaveCount(0);
+  // every hole stays where it is when the side changes
+  await expect(page.locator(".bottom .pill")).toContainText("Done");
+  const before = await hole(page, 2, 3);
   await page.getByRole("radio", { name: "Solder side" }).click();
   await expect(page.getByRole("radio", { name: "Solder side" })).toBeChecked();
+  expect(await hole(page, 2, 3)).toEqual(before);
 });
 
 test("mains voltage stays off the board", async ({ page }) => {
@@ -140,6 +144,10 @@ test("pages print at real size", async ({ page, browserName }) => {
     return Math.hypot(m.a, m.b) * 10;
   });
   expect(ten).toBeCloseTo(96, 1);
+  // on paper the solder side is mirrored, to match the board turned over
+  const across = (i: number) => print.locator("section svg > g").nth(i).evaluate((g) => Math.sign((g as SVGGElement).getScreenCTM()!.a));
+  expect(await across(0)).toBe(1);
+  expect(await across(1)).toBe(-1);
   if (process.env.BOARD_SHOTS && browserName === "chromium") await page.pdf({ path: `${process.env.BOARD_SHOTS}/board.pdf`, format: "A4" });
 });
 

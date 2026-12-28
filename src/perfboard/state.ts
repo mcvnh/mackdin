@@ -10,7 +10,7 @@ export type BoardTool = "select" | "trace" | "jumper";
 
 interface BoardState {
   open: boolean;
-  /** seen from the parts, or from the solder: that side is mirrored, as when the board is turned over */
+  /** the side whose wiring is in front. Both are seen from above, so a hole stays where it is */
   side: "parts" | "solder";
   tool: BoardTool;
   /** selected parts, by the key of their place, and links by id */
