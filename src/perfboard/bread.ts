@@ -3,7 +3,7 @@ import { at, checkBoard, type BoardCheck } from "./check";
 import { BREAD_SIZES, emptyBread, railSign, stripHoles, stripOf } from "./layout";
 import { putAt, shapeFor, type BoardNetlist, type BoardPart, type Placed } from "./parts";
 import type { Routed } from "./route";
-import { onBoard, rectOnBoard, type Rect } from "./shapes";
+import { onBoard, rectOnBoard, type Rect, type Shape } from "./shapes";
 
 /**
  * A breadboard, laid out by itself. Parts go in one by one, each where the strips already join it to
@@ -18,6 +18,9 @@ const covers = (r: Rect, p: Pt) => p.x > r.x1 && p.x < r.x2 && p.y > r.y1 && p.y
 
 /** Which net a rail is meant for, as everyone uses them. */
 const wish = (strip: string, nl: BoardNetlist) => (railSign(strip) === "+" ? nl.supply : railSign(strip) === "−" ? "GND" : undefined);
+
+/** Parts that only fit across the gap go in first. */
+const acrossGap = (s: Shape) => s.look === "dip" || s.look === "display";
 
 /** What is plugged in where. */
 class Bench {
@@ -69,7 +72,7 @@ function spot(part: BoardPart, bench: Bench, noise: () => number): BoardPlace | 
   /** where each of its nets already is */
   const near = new Map<string, Pt[]>();
   for (const [s, n] of bench.net) if (n !== BLOCKED && !railSign(s)) near.set(n, [...(near.get(n) ?? []), stripHoles(b, s)[2]]);
-  const chip = usual.look === "dip";
+  const chip = acrossGap(usual);
   let best: { score: number; place: BoardPlace } | null = null;
   for (const span of spans) {
     const shape = shapeFor(part, span);
@@ -128,7 +131,7 @@ function random(seed: number) {
 
 /** Put parts in, those with the most neighbours on the board first. Returns what didn't fit. */
 function fill(parts: BoardPart[], bench: Bench, noise: () => number): BoardPart[] {
-  const first = (p: BoardPart) => ([...p.pins.values()].some((q) => q.net === bench.nl.supply) && (p.type === "vdc" || p.type === "battery") ? 2000 : shapeFor(p).look === "dip" ? 1000 + p.pins.size : 0);
+  const first = (p: BoardPart) => ([...p.pins.values()].some((q) => q.net === bench.nl.supply) && (p.type === "vdc" || p.type === "battery") ? 2000 : acrossGap(shapeFor(p)) ? 1000 + p.pins.size : 0);
   const rest = [...parts];
   const out: BoardPart[] = [];
   while (rest.length) {

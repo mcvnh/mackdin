@@ -93,7 +93,27 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
         </>
       );
     case "can":
-      return <circle cx={cx} cy={cy} r={w / 2} fill={pick("#8aa596")} {...line} />;
+      return (
+        <>
+          <circle cx={cx} cy={cy} r={w / 2} fill={pick(part.type === "buzzer" ? "#3a3f47" : "#8aa596")} {...line} />
+          {part.type === "buzzer" && (
+            <Label p={{ x: shape.pads[0].x + 0.1, y: -0.55 }} size={0.5} fill={faint ? INK : "#fff"}>
+              +
+            </Label>
+          )}
+        </>
+      );
+    case "display": {
+      // the digit stands on pins 1 to 5, its decimal point at pin 5
+      const [bottom, top, left, right] = [x1 + w * 0.22, x2 - w * 0.22, y1 + h * 0.28, y2 - h * 0.28];
+      return (
+        <>
+          <rect x={x1} y={y1} width={w} height={h} fill={pick("#2b2f36")} {...line} />
+          <path d={`M${bottom} ${left}H${top}V${right}H${bottom}ZM${cx} ${left}V${right}`} fill="none" stroke={faint ? INK : "#8b929c"} strokeWidth={0.22} strokeLinejoin="round" />
+          <circle cx={bottom} cy={right + 0.6} r={0.2} fill={faint ? INK : "#8b929c"} />
+        </>
+      );
+    }
     case "disc":
       return (
         <>
@@ -104,7 +124,7 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
     case "led": {
       // flat at the cathode, pad 1
       const r = w / 2;
-      const fill = part.type === "photodiode" ? "#475569" : (LED_COLORS.find(([re]) => re.test(part.value))?.[1] ?? "#ef4444");
+      const fill = part.type === "rgbled" ? "#f1f5f9" : /^photo/.test(part.type) ? "#475569" : (LED_COLORS.find(([re]) => re.test(part.value))?.[1] ?? "#ef4444");
       return <path d={`M${cx - r * 0.8} ${cy - r * 0.6}A${r} ${r} 0 1 1 ${cx - r * 0.8} ${cy + r * 0.6}Z`} fill={pick(fill)} fillOpacity={0.85} {...line} />;
     }
     case "dip":
@@ -153,7 +173,7 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
 }
 
 /** On the dark bodies a label needs light text. */
-const DARK = new Set(["dip", "to92", "to220", "header", "radial", "trimmer"]);
+const DARK = new Set(["dip", "to92", "to220", "header", "radial", "trimmer", "display"]);
 
 const Part = memo(function Part({ p, faint, halo }: { p: Placed; faint: boolean; halo: string }) {
   const turn = { x: 0, y: 0, rot: p.place.rot };
@@ -163,7 +183,7 @@ const Part = memo(function Part({ p, faint, halo }: { p: Placed; faint: boolean;
   // the pins of a header or a button would cover its name: that goes beside it
   const beside = p.shape.look === "header" || p.shape.look === "button";
   const where = !beside ? mid : p.place.rot % 2 ? { x: room.x2 + 0.65, y: mid.y } : { x: mid.x, y: room.y1 - 0.35 };
-  const dark = !faint && !beside && DARK.has(p.shape.look);
+  const dark = !faint && !beside && (DARK.has(p.shape.look) || p.part.type === "buzzer");
   const tall = Math.min(room.x2 - room.x1, room.y2 - room.y1) > 2.4 && !beside;
   return (
     <g data-part={p.key} opacity={faint ? 0.45 : 1}>
@@ -176,7 +196,7 @@ const Part = memo(function Part({ p, faint, halo }: { p: Placed; faint: boolean;
         </Label>
         {tall && (
           <Label p={{ x: where.x, y: where.y + 0.4 }} size={0.45} fill={dark ? "#e5e7eb" : INK}>
-            {p.part.value.slice(0, 12)}
+            {p.shape.look === "display" ? "7-segment" : p.part.value.slice(0, 12)}
           </Label>
         )}
       </g>

@@ -56,6 +56,12 @@ The layout stays. New parts wait under **Not on the board yet**: click one to pl
 
 Layouts with a small DB104 bridge rectifier saved before 28 December 2026 used a wrong pinout, and now show short circuits at the bridge. Choose **Arrange again**, then **Route the rest**. **If you built one from such a layout, don't power it** until you have checked the bridge against its datasheet.
 
+Some parts were corrected later on 28 December 2026, so older layouts with them may show problems too. Arrange and route those again:
+
+- **BS250, 2N5457 and 2N5460 transistors had the wrong pin order.** If you built a board with one, check it against the datasheet before you power it.
+- RGB LEDs, 7-segment displays, buzzers and phototransistors now have their real shape and pins, not a row of pins.
+- Watch crystals, capacitors over 10 µF, and very large or high-voltage electrolytics have a different size.
+
 ## Build it
 
 - **Print 1:1** prints both sides at real size, and the checklist. In the print window, choose **100 %** or **Actual size**, then measure the 50 mm line on the paper.
@@ -72,7 +78,12 @@ Layouts with a small DB104 bridge rectifier saved before 28 December 2026 used a
 | Resistors | The size for their **Power rating**, up to 5 W. Bigger ones are drawn as 5 W: pick a real part and keep it off the board |
 | Capacitors, diodes, transistors, common ICs | The part itself |
 | Bridge rectifiers | A DB104 (1 A), unless you choose the bigger KBL04 (4 A) footprint |
-| Relays, transformers, buzzers, RGB LEDs, 7-segment displays | Only a row of pins, as they come in many shapes. Find each pin on yours by its name |
+| Capacitors over 10 µF drawn without polarity | An electrolytic's can. Put its − lead at the lower voltage |
+| Buzzers | A 12 mm round one, with pins 7.6 mm apart |
+| RGB LEDs | A 5 mm one with four leads: R, K (the longest), G, B |
+| 7-segment displays | One 0.56 inch digit with ten pins, such as an LTS-6980HR or 5161AS |
+| Phototransistors | A 5 mm LED case |
+| Relays, transformers | Only a row of pins, as they come in many shapes. Find each pin on yours by its name |
 | Supplies, batteries, switches, lamps, motors | A connector for wires |
 | Parts only made for surface mounting | A breakout board, as a row of pins |
 | [Your own components](components.md) | The parts inside them |

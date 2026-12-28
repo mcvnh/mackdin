@@ -42,6 +42,7 @@ const holes = (pts: Pt[], b: Perfboard) => pts.map((p) => holeName(p, b));
 function leads(p: Placed, b: Perfboard): string {
   const name = (q: Pt) => holeName(q, b);
   const { shape, part, pads } = p;
+  if (part.type === "buzzer" || part.type === "phototransistor") return pads.map((q) => `${{ C: "collector", E: "emitter" }[q.name ?? ""] ?? q.name} in ${name(q)}`).join(", ");
   if (pads.length === 2 && !POLAR.test(part.type) && shape.look !== "header" && shape.look !== "terminal") return `${holes(pads, b).join(" – ")}, either way round`;
   if (pads.length === 2 && part.type === "electrolytic") return `+ in ${name(pads[0])}, − (the stripe) in ${name(pads[1])}`;
   if (pads.length === 2 && POLAR.test(part.type)) {
@@ -90,6 +91,7 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
       const extra = [
         !bread && p.shape.look === "dip" && !p.shape.adapter && !/bridge/.test(p.part.type) && "use a socket",
         p.part.type === "capacitor" && parseSpice(p.part.value) >= 1e-6 && "if yours is electrolytic, its − lead goes to the lower voltage",
+        p.shape.look === "display" && "the decimal point is at pin 5",
         p.shape.adapter && "on a breakout board",
         p.shape.drill && (bread ? "its pins are too thick for a breadboard: solder thin wires to them" : `drill its holes to ${p.shape.drill} mm`),
         p.shape.unknown && "no shape is known for its footprint: check it",

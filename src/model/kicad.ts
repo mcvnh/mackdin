@@ -105,10 +105,11 @@ export function bridgeOver(fp: string, iOut: number | undefined): string | null 
 
 /**
  * A radial electrolytic's can grows with C × V (its stored charge): roughly 5 mm up to 1000 µF·V,
- * 10 mm around 1000 µF 25 V, 18 mm for 4700 µF 50 V.
+ * 10 mm around 1000 µF 25 V, 18 mm for 4700 µF 50 V. Above that they are made as snap-ins, with
+ * thick pins 10 mm apart. High-voltage foil holds less: those cans are bigger for the same C × V.
  */
 export function electrolyticFp(c: number, v: number): string {
-  const cv = c * 1e6 * v;
+  const cv = c * 1e6 * v * (v >= 160 ? 4 : v >= 100 ? 2 : 1);
   const sizes: [number, string][] = [
     [1000, "D5.0mm_P2.00mm"],
     [4000, "D6.3mm_P2.50mm"],
@@ -116,10 +117,39 @@ export function electrolyticFp(c: number, v: number): string {
     [30000, "D10.0mm_P5.00mm"],
     [60000, "D12.5mm_P5.00mm"],
     [150000, "D16.0mm_P7.50mm"],
-    [Infinity, "D18.0mm_P7.50mm"],
+    [350000, "D18.0mm_P7.50mm"],
+    [450000, "D22.0mm_P10.00mm_SnapIn"],
+    [700000, "D25.0mm_P10.00mm_SnapIn"],
+    [1100000, "D30.0mm_P10.00mm_SnapIn"],
+    [Infinity, "D35.0mm_P10.00mm_SnapIn"],
   ];
   return `Capacitor_THT:CP_Radial_${sizes.find(([m]) => cv <= m)![1]}`;
 }
+
+/** Above this (F) a capacitor isn't a small ceramic any more, but a can. */
+const C_CERAMIC = 10e-6;
+
+/** The can of a big capacitor drawn without polarity, sized as an electrolytic, and the voltage to buy it for: 1.5× what it sees. */
+function bigCapacitor(c: number, vMax = 0): { fp: string; volts: number } {
+  const volts = [25, 35, 50, 63, 100, 160, 250, 400, 450].find((r) => r >= 1.5 * Math.abs(vMax)) ?? 450;
+  const d = Number(/_D([\d.]+)mm/.exec(electrolyticFp(c, volts))![1]);
+  const cans: [number, string][] = [
+    [5, "D5.0mm_H11.0mm_P2.00mm"],
+    [6.3, "D6.3mm_H11.0mm_P2.50mm"],
+    [8, "D8.0mm_H11.5mm_P3.50mm"],
+    [10, "D10.0mm_H16.0mm_P5.00mm"],
+    [12.5, "D12.5mm_H20.0mm_P5.00mm"],
+    [16, "D16.0mm_H25.0mm_P7.50mm"],
+    [Infinity, "D18.0mm_H35.5mm_P7.50mm"],
+  ];
+  return { fp: `Capacitor_THT:C_Radial_${cans.find(([m]) => d <= m)![1]}`, volts };
+}
+
+/**
+ * A crystal's can by its frequency: watch crystals are thin cylinders, those of a few MHz a tall
+ * HC-49/U, faster ones the low HC-49/US.
+ */
+const crystalFp = (f: number) => `Crystal:Crystal_${f > 0 && f < 200e3 ? "C26-LF_D2.1mm_L6.5mm" : f > 0 && f < 3.5e6 ? "HC49-U" : "HC49-4H"}_Vertical`;
 
 /**
  * An inductor by the current its wire carries: a resistor-sized axial choke up to about 0.3 A, a
@@ -184,7 +214,7 @@ function smdOf(type: string, spec: Spec): Spec | null {
       return chip ? { ...spec, fp: `Resistor_SMD:R_${chip[1]}`, power: chip[2] } : null;
     }
     case "capacitor":
-      return { ...spec, fp: "Capacitor_SMD:C_0805_2012Metric" };
+      return { ...spec, fp: spec.smdFp ?? "Capacitor_SMD:C_0805_2012Metric" };
     case "electrolytic":
       return { ...spec, fp: "Capacitor_SMD:CP_Elec_5x5.4" };
     case "inductor":
@@ -355,6 +385,8 @@ export const W_INDUCTOR = "Inductor sized by its current alone: pick a real one 
 /** Above about this inductance (H), no choke in the standard footprints reaches it, whatever its current. */
 const L_STANDARD = 10e-3;
 export const W_INDUCTOR_BIG = "No standard footprint fits an inductor over about 10 mH: the one placed is only a stand-in, so pick a real part and its footprint";
+export const W_CAPACITOR_BIG = "Over 10 µF is more than a small ceramic holds, so an electrolytic's can is drawn: put its − lead at the lower voltage, or buy a bipolar one if the voltage changes sign";
+export const W_2N2222 = "In a plastic TO-92 case it is sold as the PN2222A, drawn here (E-B-C). A P2N2222A has collector and emitter swapped, and the metal 2N2222 has its pins in a triangle";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
@@ -381,7 +413,14 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return { fp: r.fp, sym: "Device:R", value: p.R, power: r.rating, tolerance: "1%", pNeed: r.need, notes };
     }
     case "capacitor":
+    {
+      const c = parseSpice(p.C ?? "") || 0;
+      if (c > C_CERAMIC * 1.001) {
+        const big = bigCapacitor(c, st?.vMax);
+        return { fp: big.fp, smdFp: "Capacitor_SMD:C_1210_3225Metric", sym: "Device:C", value: p.C, voltage: `${big.volts} V`, warn: W_CAPACITOR_BIG };
+      }
       return { fp: "Capacitor_THT:C_Disc_D5.0mm_W2.5mm_P5.00mm", sym: "Device:C", value: p.C, voltage: `${ceramicVoltage(st?.vMax)} V` };
+    }
     case "electrolytic": {
       const vr = parseSpice(p.vrated ?? "25") || 25;
       return { fp: electrolyticFp(parseSpice(p.C ?? "") || 0, vr), sym: "Device:C_Polarized", value: `${p.C}${p.vrated ? ` ${p.vrated}V` : ""}`, voltage: `${vr} V`, tolerance: "20%" };
@@ -397,7 +436,7 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       // A, B are the track ends, W the wiper: pad 2 is the wiper
       return { fp: "Potentiometer_THT:Potentiometer_Bourns_3386P_Vertical", sym: "Device:R_Potentiometer", pads: ["1", "3", "2"], value: p.R };
     case "crystal":
-      return { fp: "Crystal:Crystal_HC49-4H_Vertical", sym: "Device:Crystal", value: `${p.freq}Hz` };
+      return { fp: crystalFp(parseSpice(p.freq ?? "") || 0), sym: "Device:Crystal", value: `${p.freq}Hz` };
     case "fuse":
       return { fp: "Fuse:Fuseholder_Cylinder-5x20mm_Schurter_0031_8201_Horizontal_Open", sym: "Device:Fuse", value: `${p.rating}A` };
     case "ldr":
@@ -428,7 +467,7 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       const m = p.model || (inst.type === "npn" ? "Q2N3904" : "Q2N3906");
       const generic = m === "QNPN" || m === "QPNP";
       // TO-92 E-B-C (2N3904, 2N3906, PN2222): pins C, B, E -> pads 3, 2, 1
-      return { fp: TO92, sym: inst.type === "npn" ? "Device:Q_NPN_EBC" : "Device:Q_PNP_EBC", pads: ["3", "2", "1"], value: generic ? inst.type.toUpperCase() : strip(m, "Q"), warn: generic ? W_GENERIC : undefined };
+      return { fp: TO92, sym: inst.type === "npn" ? "Device:Q_NPN_EBC" : "Device:Q_PNP_EBC", pads: ["3", "2", "1"], value: generic ? inst.type.toUpperCase() : strip(m, "Q"), warn: generic ? W_GENERIC : m === "Q2N2222" ? W_2N2222 : undefined };
     }
     case "nmos":
     case "pmos": {
@@ -441,6 +480,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       }
       // TO-92 S-G-D (2N7000): pins D, G, S. N90/P90 are 90 nm chip transistors: generic here
       const generic = ["MNMOS", "MPMOS", "N90", "P90"].includes(m);
+      // the BS250 is the other way round, D-G-S (Vishay 72712, Diodes DS33014)
+      if (m === "MBS250") return { fp: TO92, sym: "Transistor_FET:BS250", pads: ["1", "2", "3"], value: "BS250", warn: W_PINOUT };
       return {
         fp: TO92,
         sym: inst.type === "nmos" ? "Device:Q_NMOS_SGD" : "Device:Q_PMOS_SGD",
@@ -451,7 +492,11 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     }
     case "njfet":
     case "pjfet":
-      return { fp: TO92, sym: inst.type === "njfet" ? "Device:Q_NJFET_DGS" : "Device:Q_PJFET_DGS", value: strip(p.model || "JFET", "J"), warn: W_PINOUT };
+    {
+      // pins D, G, S. 2N3819: D-G-S. 2N5457: D-S-G (onsemi, case 29 style 5). 2N5460: S-D-G (style 7)
+      const [order, pads] = ({ J2N5457: ["DSG", ["1", "3", "2"]], J2N5460: ["SDG", ["2", "3", "1"]] } as Record<string, [string, string[]]>)[p.model ?? ""] ?? ["DGS", ["1", "2", "3"]];
+      return { fp: TO92, sym: `Device:Q_${inst.type === "njfet" ? "N" : "P"}JFET_${order}`, pads, value: strip(p.model || "JFET", "J"), warn: W_PINOUT };
+    }
     case "scr":
       // TO-220 K-A-G (BT151): pins A, K, G
       return { fp: TO220, sym: "Device:Q_SCR_KAG", pads: ["2", "1", "3"], value: "SCR", warn: W_PINOUT };
@@ -506,13 +551,16 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       };
     }
     case "rgbled":
-      return header(pinCount, "RGB LED", W_PICK);
+      // 5 mm, four leads: R, K (the longest), G, B. Pins R, G, B, K
+      return { fp: "LED_THT:LED_D5.0mm-4_RGB", sym: "Device:LED_RKGB", pads: ["1", "3", "4", "2"], value: "RGB LED", warn: W_PINOUT };
     case "seg7":
-      return header(pinCount, "7-segment display", W_PICK);
+      // one 0.56" digit with ten pins (LTS-6980HR, 5161AS): 1 e, 2 d, 3 K, 4 c, 5 dp, 6 b, 7 a, 8 K, 9 f, 10 g
+      return { fp: "Display_7Segment:7SegmentLED_LTS6760_LTS6780", sym: "Display_Character:LTS-6980HR", pads: ["7", "6", "4", "2", "1", "9", "10", "3"], value: "7-segment display", warn: W_PINOUT };
     case "buzzer":
-      return header(pinCount, "Buzzer", W_PICK);
+      return { fp: "Buzzer_Beeper:Buzzer_12x9.5RM7.6", sym: "Device:Buzzer", value: "Buzzer" };
     case "phototransistor":
-      return header(pinCount, "Phototransistor", W_PICK);
+      // a 5 mm LED case, collector at the flat (SFH 300, BPW40)
+      return { fp: LED5, sym: "Device:Q_Photo_NPN", value: "Phototransistor", warn: W_PINOUT };
 
     // ---- off the board: wired in through a connector ----
     case "vdc":
@@ -667,6 +715,10 @@ export function bomValueOf(inst: PartInstance): string | undefined {
     case "inductor": {
       const l = num(p.L);
       return Number.isFinite(l) ? eng(l, "H", 4) : undefined;
+    }
+    case "crystal": {
+      const f = num(p.freq);
+      return Number.isFinite(f) ? eng(f, "Hz", 8) : undefined;
     }
     default:
       return undefined;

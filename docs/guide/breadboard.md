@@ -48,7 +48,7 @@ Choose **Jumper** or press `J`, then drag from hole to hole. Click a wire to sel
 
 - **About 1 A.** The contacts get hot and can melt above that. After a simulation, the panel [warns about it](perfboard.md#power-and-current).
 - **Thin leads only.** Some parts, such as terminal blocks and large diodes, have pins that are too thick. **Before you build** lists them: solder thin wires to those.
-- **Not every part fits.** Relays, displays and some others are drawn only as a row of pins. **Before you build** lists them too.
+- **Not every part fits.** Relays and transformers are drawn only as a row of pins. **Before you build** lists them too.
 - **Low frequencies.** Neighbouring strips act as small capacitors, so circuits above a few MHz may behave differently from the simulation.
 - **Rails can be split.** On many full size boards the rails are cut in the middle. Join the halves with a jumper.
 - **Never mains voltage.** MackDin leaves those parts off the board.
