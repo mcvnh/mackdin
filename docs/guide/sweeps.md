@@ -38,7 +38,7 @@ Values written with `mc` don't multiply. Each run draws one of each at random, l
 Real parts are never exactly their value. **Tolerances** varies every resistor, capacitor and inductor at random, all at once, and repeats the run 100 times. It shows how often your design works.
 
 1. Open **Tolerances** in the Simulation panel and turn on **Vary all parts at random**.
-2. Set how far each kind of part may be off. **DC sources** start at 0: set 5% for a real supply.
+2. Set how far each kind of part may be off. **DC sources** (supplies, split supplies and batteries) start at 0: set 5% for a real supply.
 3. In the **Results** tab, choose a signal and a measurement, such as **−3 dB corner**.
 4. Under **At least** and **At most**, type your limits. **Within limits** is the share of boards that would pass.
 
@@ -47,7 +47,7 @@ The band behind each curve holds every run. **Where the spread comes from** rank
 - **Even** makes every value in the range as likely. **Bell curve** puts most parts near their value, with the tolerance at 3 σ.
 - Place both cursors to measure only between them. Cursor A alone adds the value at that point.
 - The same settings give the same runs, so you can compare a change.
-- Values inside your own components, and values written as `{R}`, don't vary.
+- Potentiometers, AC sources, values inside your own components, and values written as `{R}`, don't vary.
 - These settings belong to the open session. They aren't saved with the circuit.
 
 ## Sweep the temperature

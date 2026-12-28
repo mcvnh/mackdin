@@ -123,6 +123,8 @@ Beside the plot:
 
 Densities are read at 1 kHz, or at cursor A if you place it.
 
+The light on a photodiode, phototransistor or optocoupler adds the shot noise of its current. **Other** is noise from your own SPICE lines, which belong to no part on the board.
+
 **Example.** A 1 kΩ resistor makes about 4 nV/√Hz. In an inverting amplifier with a gain of 10 it gives 41 nV/√Hz at the output, while the 10 kΩ feedback resistor gives only 13.
 
 ## Play a run on the schematic

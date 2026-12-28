@@ -111,7 +111,8 @@ export function eng(v: number, unit = "", digits = 3): string {
 
 function trimNum(n: number, digits: number) {
   const s = n.toPrecision(digits);
-  return s.includes("e") ? s : String(parseFloat(s));
+  // three digits to show and two that count: 320, not 3.2e+2
+  return Math.abs(n) < 1e6 || !s.includes("e") ? String(parseFloat(s)) : s;
 }
 
 /**

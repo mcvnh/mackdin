@@ -5,6 +5,7 @@ import { numbersOf } from "../src/results/numbers";
 import { runNetlist } from "../src/sim/engine";
 import { runCount, sweepCombos, sweepTarget } from "../src/sim/sweep";
 import { band, DEFAULT_TOLERANCE, draw, influences, keepOf, offValue, onGrid, random, spreadOf, toleranceParts, toleranceRuns, type ToleranceRun } from "../src/sim/tolerance";
+import { eng } from "../src/model/units";
 import { NetBuilder } from "./build";
 
 const near = (got: number, want: number, rel: number) => expect(Math.abs(got / want - 1), `${got} against ${want}`).toBeLessThan(rel);
@@ -56,7 +57,7 @@ describe("a divider and an RC filter", () => {
     for (let k = 0; k < 300; k++) {
       const dev = draw(parts.length, "uniform", rnd);
       const r = await runNetlist(generateNetlist(offValue(b.c, parts, dev)).text);
-      runs.push({ dev, ...keepOf(r, new Set(["v(out)"]), 300) });
+      runs.push({ dev, ...keepOf(r, new Set(["v(out)"]), 300, () => []) });
     }
     const v = runs.map((r) => numbersOf("op", r.vectors[0], r.x)[0].value);
     // V = 10·R2/(R1+R2): each resistor's 5 % moves it by 0.9 × 5 % × 1 V, evenly spread
@@ -102,7 +103,7 @@ it("the band holds every run, whatever its time steps", () => {
 it("long waveforms are thinned to fit, keeping both ends", () => {
   const n = 100_001;
   const x = Array.from({ length: n }, (_, k) => k);
-  const r = keepOf({ ok: true, kind: "tran", plotName: "", x: { name: "time", type: "time", re: x }, vectors: [{ name: "v(a)", type: "voltage", re: x }, { name: "v(b)", type: "voltage", re: x }], complex: false, points: n, errors: [], warnings: [], ms: 0 }, new Set(["v(a)"]), 100);
+  const r = keepOf({ ok: true, kind: "tran", plotName: "", x: { name: "time", type: "time", re: x }, vectors: [{ name: "v(a)", type: "voltage", re: x }, { name: "v(b)", type: "voltage", re: x }], complex: false, points: n, errors: [], warnings: [], ms: 0 }, new Set(["v(a)"]), 100, (v, t) => numbersOf("tran", v, t));
   expect(r.vectors.map((v) => v.name)).toEqual(["v(a)"]);
   expect(r.x!.length * 2 * 100).toBeLessThanOrEqual(1.01e7);
   expect([r.x![0], r.x![r.x!.length - 1], r.vectors[0].re.length]).toEqual([0, n - 1, r.x!.length]);
@@ -123,3 +124,81 @@ it("a sweep's random variables are drawn together, not in every combination", ()
   expect(combos.every((x) => x[0] !== x[2])).toBe(true);
   expect(new Set(combos.map((x) => `${x[0]} ${x[2]}`)).size).toBe(8);
 });
+
+it("a long waveform is measured before it is thinned, and its spikes stay in the band", () => {
+  // 1 % duty pulses, 5 samples to a pulse out of 500
+  const n = 200_000;
+  const x = Array.from({ length: n }, (_, k) => k * 1e-6);
+  const y = x.map((_, k) => (k % 500 < 5 ? 1 : 0));
+  const v = { name: "v(a)", type: "voltage", re: y };
+  const kept = keepOf({ ok: true, kind: "tran", plotName: "", x: { name: "time", type: "time", re: x }, vectors: [v], complex: false, points: n, errors: [], warnings: [], ms: 0 }, new Set(["v(a)"]), 200, (q, t) => numbersOf("tran", q, t));
+  expect(kept.x!.length).toBeLessThan(n / 5);
+  expect(kept.numbers!["v(a)"]).toEqual(numbersOf("tran", v, x));
+  near(kept.numbers!["v(a)"].find((q) => q.label === "RMS")!.value, 0.1, 0.02);
+  // every one of the 400 pulses is still there
+  const pulses = new Set(kept.x!.filter((_, k) => kept.vectors[0].re[k] === 1).map((t) => Math.floor(t / 500e-6 + 1e-6)));
+  expect(pulses.size).toBe(400);
+});
+
+it("a peaking low-pass's corner is under its passband, in every run", () => {
+  const f = Array.from({ length: 201 }, (_, k) => 100 * 10 ** (k / 50));
+  const corner = (q: number, f0: number) => {
+    const re = f.map((x) => 1 / Math.hypot(1 - (x / f0) ** 2, x / f0 / q));
+    const m = numbersOf("ac", { name: "v(out)", type: "voltage", re, im: re.map(() => 0) }, f);
+    const k = 1 - 1 / (2 * q * q);
+    near(m.find((v) => v.label === "−3 dB corner")!.value, f0 * Math.sqrt(k + Math.sqrt(k * k + 10 ** 0.3 - 1)), 2e-3);
+    // and the high-pass that mirrors it
+    const h = numbersOf("ac", { name: "v(out)", type: "voltage", re: f.map((x) => (x / f0) ** 2 / Math.hypot(1 - (x / f0) ** 2, x / f0 / q)), im: re.map(() => 0) }, f);
+    near(h.find((v) => v.label === "−3 dB corner")!.value, f0 / Math.sqrt(k + Math.sqrt(k * k + 10 ** 0.3 - 1)), 2e-3);
+  };
+  for (const q of [0.6, 0.707, 1, 1.3, 1.5, 2, 5, 9]) corner(q, 7958);
+});
+
+it("a band-pass keeps its two corners, and a tall resonance its bandwidth", () => {
+  const f = Array.from({ length: 401 }, (_, k) => 10 * 10 ** (k / 100));
+  // centre 1 kHz, Q 5; seen from two decades below and one above, so its ends differ
+  const m = numbersOf("ac", { name: "v(out)", type: "voltage", re: f.map((x) => 1 / Math.hypot(1, 5 * (x / 1000 - 1000 / x))), im: f.map(() => 0) }, f);
+  near(m.find((v) => v.label === "Bandwidth")!.value, 200, 0.02);
+  near(m.find((v) => v.label === "Q")!.value, 5, 0.02);
+});
+
+it("a sweep run downwards reads the same as one run upwards", async () => {
+  const run = async (start: string, stop: string, step: string) => {
+    const b = new NetBuilder();
+    b.part("vdc", ["in", "0"], { V: "10" }, "V1");
+    b.part("resistor", ["in", "out"], { R: "1k" }, "R1");
+    b.part("resistor", ["out", "0"], { R: "1k" }, "R2");
+    b.c.analysis = { ...b.c.analysis, kind: "dc", dc: { source: "V1", start, stop, step } };
+    const r = await runNetlist(generateNetlist(b.c).text);
+    return numbersOf("dc", r.vectors.find((v) => v.name === "v(out)")!, r.x!.re, { a: 3.656 });
+  };
+  const [down, up] = [await run("10", "0", "-0.5"), await run("0", "10", "0.5")];
+  near(down.find((v) => v.label === "Value at cursor A")!.value, 1.828, 1e-6);
+  down.forEach((v, k) => expect(v.value).toBeCloseTo(up[k].value, 9));
+});
+
+it("noise between the cursors is what the Noise panel says, and 1 kHz is only named when it is there", () => {
+  const f = Array.from({ length: 51 }, (_, k) => 10 * 10 ** (k / 10));
+  const flat = { name: "onoise_spectrum", type: "voltage-density", re: f.map(() => 12.87e-9) };
+  near(numbersOf("noise", flat, f, { a: 300, b: 3400 })[0].value, 12.87e-9 * Math.sqrt(3100), 1e-6);
+  near(numbersOf("noise", flat, f, { a: 350, b: 450 })[0].value, 12.87e-9 * Math.sqrt(100), 1e-6);
+  expect(numbersOf("noise", flat, f)[1].label).toBe("Density at 1 kHz");
+  expect(numbersOf("noise", flat, f.map((x) => x * 1e4))[1].label).toBe("Density at 31.6 MHz");
+});
+
+it("DC sources are batteries and split supplies too, off their own voltage", async () => {
+  const b = new NetBuilder();
+  b.part("battery", ["a", "0"], { type: "pp3" }, "BT1");
+  b.part("vsplit", ["p", "0", "n"], { V: "12" }, "VS");
+  for (const n of ["a", "p", "n"]) b.part("resistor", [n, "0"], { R: "1Meg" });
+  const parts = toleranceParts(b.c, { ...DEFAULT_TOLERANCE, R: "0", V: "5" });
+  expect(parts.map((p) => [p.name, p.nominal])).toEqual([["BT1", 9], ["VS", 12]]);
+  b.c.analysis = { ...b.c.analysis, kind: "op" };
+  const r = await runNetlist(generateNetlist(offValue(b.c, parts, [1, -1])).text);
+  const v = (n: string) => r.vectors.find((q) => q.name === n)!.re[0];
+  near(v("v(a)"), 9.45, 1e-4);
+  near(v("v(p)"), 11.4, 1e-4);
+  near(v("v(n)"), -11.4, 1e-4);
+});
+
+it("a spread of hundreds shows as a number", () => expect([eng(318.4, "Hz", 2), eng(0.1123, "V", 2), eng(1234, "Hz", 2)]).toEqual(["320 Hz", "110 mV", "1.2 kHz"]));

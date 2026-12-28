@@ -71,3 +71,15 @@ it("turned off, the spread goes at once, and a run on its way doesn't bring it b
   expect(tolResult()).toBeNull();
   expect(store.getState().status).toBe("done");
 });
+
+it("an edit that can't run ends the runs, instead of leaving them on their way", async () => {
+  store.getState().set({ tol: { ...tol(), on: true, runs: "1000" }, tolResult: null });
+  const run = runner.runMain();
+  await until(() => !!tolResult());
+  const c = store.getState().circuit;
+  store.getState().set({ circuit: { ...c, parts: c.parts.map((p) => (p.name === "R1" ? { ...p, params: { ...p.params, R: "1,,k" } } : p)) } });
+  await runner.runMain();
+  await run;
+  expect(store.getState().status).toBe("error");
+  expect(tolResult()!.done).toBe(true);
+});

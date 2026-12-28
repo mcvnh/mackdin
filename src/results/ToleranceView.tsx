@@ -20,7 +20,10 @@ const limit = (s: string) => {
 export function ToleranceView({ r, label }: { r: SimResult; label(n: string): string }) {
   const t = useStore((s) => s.tolResult);
   const pick = useStore((s) => s.tolPick);
-  const cursors = useStore((s) => s.plotCursors);
+  const live = useStore((s) => s.plotCursors);
+  // runs too long to keep whole were measured as they came in, with the cursors where they were then
+  const fixed = !!t?.runs[0]?.numbers;
+  const cursors = fixed ? t!.cursors : live;
   const traces = useStore((s) => s.traces);
   const set = useStore((s) => s.set);
   const kept = t?.runs[0]?.vectors ?? [];
@@ -38,7 +41,7 @@ export function ToleranceView({ r, label }: { r: SimResult; label(n: string): st
       of && t
         ? t.runs.map((q) => {
             const v = q.vectors.find((x) => x.name === signal);
-            return (v && numbersOf(r.kind, v, q.x, cursors).find((n) => n.label === of.label)?.value) ?? NaN;
+            return (v && (q.numbers?.[v.name] ?? numbersOf(r.kind, v, q.x, cursors)).find((n) => n.label === of.label)?.value) ?? NaN;
           })
         : [],
     [t, signal, of?.label, r.kind, cursors], // eslint-disable-line react-hooks/exhaustive-deps
@@ -132,6 +135,7 @@ export function ToleranceView({ r, label }: { r: SimResult; label(n: string): st
       )}
       {t.failed > 0 && <p className="small warn">{t.failed} {t.failed === 1 ? "run" : "runs"} gave no result: the simulator found no solution with those values.</p>}
       {values.length > s.n && <p className="muted small">{values.length - s.n} runs have no {of.label.toLowerCase()}: it wasn't found in their range.</p>}
+      {fixed && (live.a !== t.cursors.a || live.b !== t.cursors.b) && <p className="muted small">These runs were measured before you moved the cursors. Run again to measure with the cursors where they are now.</p>}
       {missing && t.done && <p className="muted small">Run again to include the signals ticked since.</p>}
     </div>
   );

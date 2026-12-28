@@ -1,7 +1,8 @@
 /** What can be measured on a signal as one number per run: for the spread over tolerance runs. */
+import { eng } from "../model/units";
 import type { ResultKind, Vector } from "../sim/engine";
 import { isLoopGain } from "../sim/loopGain";
-import { totalRms } from "../sim/noise";
+import { noiseBand } from "../sim/noise";
 import { cursorWindow, windowSlice, type CursorPair } from "./cursors";
 import { interp, isOhmic, magDb, magnitude, phaseDeg, unitOf } from "./data";
 import { acMeasures, impedanceMeasures, loopMeasures, tranMeasures, type Measure } from "./measurements";
@@ -22,7 +23,7 @@ export function numbersOf(kind: ResultKind, v: Vector, x: number[] | undefined, 
   const xs = x.slice(i0, i1);
   const cut = (ys: number[]) => ys.slice(i0, i1);
   const { a } = cursors;
-  const log = kind === "ac" || kind === "noise";
+  const log = kind === "ac";
   const at = (ys: number[], q: number) => (log ? interp(x.map(Math.log), ys, Math.log(q)) : interp(x, ys, q));
   if (kind === "ac" && isOhmic(v)) {
     const z = magnitude(v);
@@ -35,11 +36,13 @@ export function numbersOf(kind: ResultKind, v: Vector, x: number[] | undefined, 
       ...(a != null ? [{ label: "Gain at cursor A", value: at(db, a), unit: "dB" }, { label: "Phase at cursor A", value: at(ph, a), unit: "°" }] : []),
     ];
   }
-  if (kind === "noise")
+  if (kind === "noise") {
+    const n = noiseBand(x, cursors);
     return [
-      ...(unit === "V/√Hz" ? [{ label: "RMS over the band", value: totalRms(xs, cut(v.re)), unit: "V" }] : []),
-      { label: a != null ? "Density at cursor A" : "Density at 1 kHz", value: at(v.re, a ?? 1000), unit },
+      ...(unit === "V/√Hz" ? [{ label: "RMS over the band", value: n.total(v.re), unit: "V" }] : []),
+      { label: a != null && n.read === a ? "Density at cursor A" : `Density at ${eng(n.read, "Hz", 3)}`, value: n.at(v.re, n.read), unit },
     ];
+  }
   const ys = cut(v.re);
   const min = ys.reduce((p, q) => Math.min(p, q), Infinity);
   const max = ys.reduce((p, q) => Math.max(p, q), -Infinity);

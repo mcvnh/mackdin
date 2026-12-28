@@ -26,7 +26,14 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   // for a band-pass, the peak itself
   const lo = db[0];
   const hi = db[n - 1];
-  const ref = Math.max(lo, hi) >= db[pk] - 0.5 ? Math.max(lo, hi) : db[pk];
+  // a low- or high-pass may rise above its passband before it rolls off: its corner is still 3 dB
+  // under the passband, which is flat where the response ends. (More than 20 dB above it is a
+  // resonance to look at for itself.)
+  const end = lo >= hi ? 0 : n - 1;
+  const octave = lo >= hi ? f.findIndex((v) => v >= 2 * f[0]) : f.findIndex((v) => v >= f[n - 1] / 2);
+  const flatEnd = octave > 0 && Math.abs(db[octave] - db[end]) < 1 && db[pk] - db[end] < 20;
+  const passes = Math.abs(lo - hi) > 6 && (flatEnd || db[end] >= db[pk] - 0.5);
+  const ref = passes || db[end] >= db[pk] - 0.5 ? db[end] : db[pk];
   out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`, lo >= hi ? lo : hi, "dB"]);
   if (db[pk] > ref + 0.1 || (pk > 0 && pk < n - 1 && db[pk] > Math.max(lo, hi) + 0.1))
     out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`, db[pk], "dB"]);
@@ -42,6 +49,8 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   const level = ref - 3;
   const corners: number[] = [];
   for (let i = 1; i < n; i++) if ((db[i - 1] - level) * (db[i] - level) < 0) corners.push(cross(f, db, i, level, true));
+  // the edge of the passband: one corner, whatever ripple or feedthrough crosses the level besides
+  if (passes && corners.length > 1) corners.splice(0, corners.length, lo >= hi ? corners[corners.length - 1] : corners[0]);
   if (corners.length) out.push([corners.length > 1 ? "−3 dB" : "−3 dB corner", corners.slice(0, 3).map((c) => eng(c, "Hz", 4)).join(", "), corners[0], "Hz"]);
   if (corners.length >= 2) {
     const bw = corners[1] - corners[0];

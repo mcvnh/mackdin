@@ -6,6 +6,9 @@
 import type { Circuit } from "../model/types";
 import { parseSpice } from "../model/units";
 import type { SimResult, Vector } from "./engine";
+import { batteryVR } from "../parts/library";
+import type { NumberOf } from "../results/numbers";
+import type { CursorPair } from "../results/cursors";
 import { spiceNum } from "./sweep";
 
 export interface ToleranceSettings {
@@ -31,6 +34,8 @@ const KIND: Record<string, { key: string; kind: "R" | "C" | "L" | "V" }> = {
   electrolytic: { key: "C", kind: "C" },
   inductor: { key: "L", kind: "L" },
   vdc: { key: "V", kind: "V" },
+  battery: { key: "V", kind: "V" },
+  vsplit: { key: "V", kind: "V" },
 };
 
 export interface TolerancePart {
@@ -40,6 +45,8 @@ export interface TolerancePart {
   nominal: number;
   /** ±, as a fraction */
   tol: number;
+  /** further settings its varied copies need */
+  also?: Record<string, string>;
 }
 
 export interface ToleranceRun {
@@ -47,6 +54,8 @@ export interface ToleranceRun {
   dev: number[];
   x?: number[];
   vectors: Vector[];
+  /** a waveform too long to keep whole: what was measured on it before it was thinned for the plot */
+  numbers?: Record<string, NumberOf[]>;
 }
 
 export interface ToleranceResult {
@@ -56,6 +65,8 @@ export interface ToleranceResult {
   total: number;
   failed: number;
   done: boolean;
+  /** where the cursors were when `numbers` were measured */
+  cursors: CursorPair;
 }
 
 const percent = (s: string) => {
@@ -69,8 +80,10 @@ export function toleranceParts(c: Circuit, s: ToleranceSettings): TolerancePart[
   return c.parts.flatMap((p) => {
     const k = KIND[p.type];
     const tol = k ? percent(s[k.kind]) : 0;
-    const nominal = tol ? parseSpice(p.params[k.key] ?? "") : NaN;
-    return Number.isFinite(nominal) && nominal !== 0 ? [{ id: p.id, name: p.name, key: k.key, nominal, tol }] : [];
+    // a 9 V block's voltage comes with its type: set off its value, it is a custom battery like it
+    const cell = p.type === "battery" ? batteryVR(p.params) : null;
+    const nominal = !tol ? NaN : cell ? cell.v : parseSpice(p.params[k.key] ?? "");
+    return Number.isFinite(nominal) && nominal !== 0 ? [{ id: p.id, name: p.name, key: k.key, nominal, tol, ...(cell ? { also: { type: "custom", rint: String(cell.r) } } : {}) }] : [];
   });
 }
 
@@ -98,20 +111,36 @@ export function draw(n: number, spread: ToleranceSettings["spread"], rnd: () => 
 
 /** The circuit with its parts that far off their values. */
 export function offValue(c: Circuit, parts: TolerancePart[], dev: number[]): Circuit {
-  const to = new Map(parts.map((p, k) => [p.id, { key: p.key, value: spiceNum(p.nominal * (1 + p.tol * dev[k]), 9) }]));
-  return { ...c, parts: c.parts.map((p) => (to.has(p.id) ? { ...p, params: { ...p.params, [to.get(p.id)!.key]: to.get(p.id)!.value } } : p)) };
+  const to = new Map(parts.map((p, k) => [p.id, { ...p.also, [p.key]: spiceNum(p.nominal * (1 + p.tol * dev[k]), 9) }]));
+  return { ...c, parts: c.parts.map((p) => (to.has(p.id) ? { ...p, params: { ...p.params, ...to.get(p.id) } } : p)) };
 }
 
-/** What is kept of a run: the signals looked at, thinned if all the runs together would take too much memory. */
-export function keepOf(r: SimResult, keep: ReadonlySet<string>, runs: number): Pick<ToleranceRun, "x" | "vectors"> {
+/**
+ * What is kept of a run: the signals looked at. If all the runs together would take too much memory,
+ * only what the plot's band needs, the lowest and highest of every stretch, and the measurements,
+ * taken first: ngspice puts its samples at the edges, and leaving some out changes an RMS or a rise time.
+ */
+export function keepOf(r: SimResult, keep: ReadonlySet<string>, runs: number, measure: (v: Vector, x: number[]) => NumberOf[]): Pick<ToleranceRun, "x" | "vectors" | "numbers"> {
   const vectors = r.vectors.filter((v) => keep.has(v.name));
   const x = r.x?.re;
   if (!x) return { vectors };
   const width = 1 + vectors.reduce((n, v) => n + (v.im ? 2 : 1), 0);
   const step = Math.ceil((x.length * width * runs) / BUDGET);
   if (step <= 1) return { x, vectors };
-  const thin = (ys: number[]) => ys.filter((_, k) => k % step === 0 || k === ys.length - 1);
-  return { x: thin(x), vectors: vectors.map((v) => ({ ...v, re: thin(v.re), ...(v.im ? { im: thin(v.im) } : {}) })) };
+  const numbers = Object.fromEntries(vectors.map((v) => [v.name, measure(v, x)]));
+  const at = new Set([0, x.length - 1]);
+  const stretch = step * 2 * Math.max(1, vectors.length);
+  for (const { re } of vectors)
+    for (let k = 0; k < re.length; k += stretch) {
+      let [lo, hi] = [k, k];
+      for (let i = k + 1; i < Math.min(re.length, k + stretch); i++) {
+        if (re[i] < re[lo]) lo = i;
+        if (re[i] > re[hi]) hi = i;
+      }
+      at.add(lo).add(hi);
+    }
+  const thin = (ys: number[]) => ys.filter((_, k) => at.has(k));
+  return { numbers, x: thin(x), vectors: vectors.map((v) => ({ ...v, re: thin(v.re), ...(v.im ? { im: thin(v.im) } : {}) })) };
 }
 
 /** `ys` over `xs`, read at every point of `grid` (both ascending). */

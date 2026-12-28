@@ -135,6 +135,8 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   const convergence = convergenceMessage(msgs);
   let x: Vector | undefined;
   if (kind === "tran" || kind === "ac" || kind === "dc" || kind === "noise") x = vectors.shift();
+  // a sweep run downwards reads the same from its low end, which plots, cursors and measurements expect
+  if (kind === "dc" && x && x.re.length > 1 && x.re.every((v, k) => !k || v < x!.re[k - 1])) for (const v of [x, ...vectors]) v.re.reverse();
   // ngspice can abort a transient midway ("timestep too small") and still return what it had: say so
   const stop = kind === "tran" ? tranStop(deck) : null;
   const reached = x?.re.at(-1);

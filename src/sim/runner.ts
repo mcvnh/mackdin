@@ -6,6 +6,7 @@ import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
 import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
+import { numbersOf } from "../results/numbers";
 import { draw, keepOf, offValue, random, toleranceParts, toleranceRuns, type ToleranceRun, type ToleranceSettings } from "./tolerance";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
@@ -327,6 +328,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     const undef = undefinedNames(text);
     if (undef.length) {
       asked = false;
+      stopTolerance();
       useStore.setState({ status: "error", simError: undef.map((u) => undefinedMessage(u.name, u.at)).join("\n"), simHint: null, ...(opts.fromLive ? {} : { bottomOpen: true }) });
       return;
     }
@@ -335,6 +337,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     if (nl.errors.length) {
       asked = false;
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
+      stopTolerance();
       // the user pressed Run: show what's wrong, not only a red "Error"
       const show = !opts.fromLive && !nl.errors.every(isSetupError);
       useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null, ...(show ? { bottomOpen: true } : {}) });
@@ -383,6 +386,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     // it never got its turn: an earlier run was stuck
     if (e instanceof EngineRestarted) return runMain({ fromLive: true });
     asked = false;
+    stopTolerance();
     useStore.setState({ status: "error", simError: (e as Error).message });
   }
 }
@@ -394,7 +398,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
 let tolSeq = 0;
 async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof toleranceParts>, tol: ToleranceSettings) {
   const mine = ++tolSeq;
-  const { exprs, traces, result } = useStore.getState();
+  const { exprs, traces, result, plotCursors: cursors } = useStore.getState();
   const total = toleranceRuns(tol);
   const rnd = random(1);
   const labels = vectorLabels(useStore.getState().resultNetlist, c);
@@ -412,11 +416,11 @@ async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof tol
     const r = await simulateMain(nl, cv);
     if (my !== seq || mine !== tolSeq || replaced(c)) return;
     if (!r.ok || r.stoppedAt !== undefined) failed++;
-    else runs.push({ dev, ...keepOf(withExprs(r, exprs, nl, cv, labels).result, keep, total) });
+    else runs.push({ dev, ...keepOf(withExprs(r, exprs, nl, cv, labels).result, keep, total, (v, x) => numbersOf(r.kind, v, x, cursors)) });
     const done = k === total - 1;
     if (!done && performance.now() - shown < 400) continue;
     shown = performance.now();
-    useStore.setState({ tolResult: { parts, runs: [...runs], total, failed, done } });
+    useStore.setState({ tolResult: { parts, runs: [...runs], total, failed, done, cursors } });
   }
 }
 
