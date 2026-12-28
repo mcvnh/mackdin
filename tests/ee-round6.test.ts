@@ -282,13 +282,13 @@ describe("EE-34: a part drawn as a row of pins is pointed out on the boards", ()
     const c = circuit([
       ["vdc", "V1", ["VCC", "0"], { V: "12" }],
       ["relay", "K1", ["VCC", "0", "A", "B", "VCC"]],
-      ["buzzer", "BZ1", ["VCC", "0"]],
+      ["relay_spst", "K2", ["VCC", "0", "VCC", "out"]],
       ["resistor", "R1", ["A", "0"]],
     ]);
     const notes = buildNotes(boardNetlist(c));
     const row = notes.filter((n) => /row of pins/.test(n));
     expect(row).toHaveLength(1);
-    expect(row[0]).toMatch(/K1, BZ1/);
+    expect(row[0]).toMatch(/K1, K2/);
     expect(notes.join()).not.toMatch(/KiCad/);
     expect(buildNotes(boardNetlist(one({})))).toEqual([]);
   });

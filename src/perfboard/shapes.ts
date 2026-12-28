@@ -8,7 +8,7 @@ import { PITCH } from "./layout";
  * side, with y down and pad 1 at the origin (as in KiCad).
  */
 
-export type Look = "axial" | "radial" | "disc" | "led" | "box" | "dip" | "to92" | "to220" | "header" | "terminal" | "button" | "trimmer" | "can";
+export type Look = "axial" | "radial" | "disc" | "led" | "box" | "dip" | "to92" | "to220" | "header" | "terminal" | "button" | "trimmer" | "can" | "display";
 
 export interface Shape {
   look: Look;
@@ -121,12 +121,24 @@ export function shapeOf(fp: string, used: string[] = [], span?: number): Shape {
     const [len, wide] = /DO-35|SOD27/.test(name) ? [4, 2] : /DO-201/.test(name) ? [9.5, 5.2] : [5.2, 2.7];
     return twoLead("axial", usual, len, wide, wide, { span, min: Math.min(usual, Math.ceil(mm(len)) + 1), max: usual + 4, drill: /DO-201/.test(name) ? 1.6 : undefined });
   }
-  if (/^C_/.test(name) && P) return twoLead("disc", holes(P), L || D || 5, W || 2.5, 6, { span, min: 1, max: holes(P) + 2 });
-  if (/^(CP|C|L)_Radial/.test(name) && D) return twoLead(name[0] === "L" ? "can" : "radial", holes(P || 5), D, D, D < 7 ? 11 : D < 11 ? 16 : 30, { span, min: holes(P || 5), max: holes(P || 5) + 1, drill: /^L_/.test(name) ? 1.3 : undefined });
+  if (/^C_/.test(name) && !/^C_Radial/.test(name) && P) return twoLead("disc", holes(P), L || D || 5, W || 2.5, 6, { span, min: 1, max: holes(P) + 2 });
+  if (/^(CP|C|L)_Radial/.test(name) && D) return twoLead(name.startsWith("CP") ? "radial" : "can", holes(P || 5), D, D, D < 7 ? 11 : D < 11 ? 16 : 30, { span, min: holes(P || 5), max: holes(P || 5) + 1, drill: /^L_/.test(name) ? 1.3 : /SnapIn/.test(name) ? 2 : undefined });
   if (/^L_Toroid/.test(name) && P) return twoLead("can", Math.ceil(mm(P)), D || 21.8, D || 21.8, 12, { drill: 1.8 });
+  // four leads 1.27 mm apart: they are spread to a hole each
+  if (/^LED_D5\.0mm-4_RGB/.test(name)) return row("led", 4, 1, { x1: 1.5 - mm(2.9), y1: -mm(2.9), x2: 1.5 + mm(2.9), y2: mm(2.9) }, 9);
   if (/^LED_D/.test(name)) return twoLead("led", 1, D === 3 ? 3 : 5.8, D === 3 ? 3 : 5.8, 9);
   if (/^R_LDR/.test(name)) return twoLead("disc", 1, 5.1, 4.3, 7, { span, min: 1, max: 2 });
-  if (/^Crystal_/.test(name)) return twoLead("box", 2, 11.05, 4.65, 4.5);
+  if (/^Buzzer_12x9\.5/.test(name)) return twoLead("can", 3, 12, 12, 9.5);
+  // a digit lying on its left side; its two common pins are one inside
+  if (/^7SegmentLED_LTS67[68]0/.test(name))
+    return withRoom({
+      look: "display",
+      pads: Array.from({ length: 10 }, (_, i) => ({ n: i === 7 ? "3" : String(i + 1), x: i < 5 ? 0 : 6, y: i < 5 ? i : 9 - i })),
+      body: { x1: mm(-1.905), y1: mm(-1.22), x2: mm(17.145), y2: mm(11.38) },
+      height: 8,
+    });
+  if (/^Crystal_C\d+/.test(name)) return twoLead("can", 1, D, D, L);
+  if (/^Crystal_/.test(name)) return twoLead("box", 2, 11.05, 4.65, /HC49-U/.test(name) ? 13.5 : 4.5);
   if (/^Fuseholder/.test(name)) return twoLead("box", 9, 22.5, 9.6, 12, { drill: 1.3 });
   if (/^SW_PUSH_6mm/.test(name))
     return withRoom({
