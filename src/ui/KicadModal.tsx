@@ -1,9 +1,7 @@
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
-import { bomCsv, kicadNetlist, type Mount, type PartStress } from "../model/kicad";
-import { useTranStats } from "../sim/useTranStats";
-import { dissipation, partVoltage } from "../model/power";
-import { extractNets } from "../model/nets";
+import { bomCsv, kicadNetlist, type Mount } from "../model/kicad";
+import { useStress } from "../sim/useStress";
 import { download } from "../results/data";
 import { Modal } from "./Modals";
 import { Icon } from "./Icon";
@@ -19,25 +17,9 @@ export function KicadModal() {
     localStorage.setItem("mackdin:pcbMount", m);
     setMountState(m);
   };
-  // what each part has to take, to size it: the transient run once settled, else the operating point
-  const tran = useTranStats();
-  const liveOp = useStore((s) => (s.live ? s.liveOp : null));
-  const stress = useMemo(() => {
-    const m = new Map<string, PartStress>();
-    if (tran) {
-      for (const [id, st] of tran.parts) m.set(id, { pAvg: st.pAvg, iRms: st.iRms, vMax: Math.max(Math.abs(st.vMax ?? 0), Math.abs(st.vMin ?? 0)) });
-    } else if (liveOp) {
-      const nets = extractNets(circuit);
-      for (const p of circuit.parts) {
-        const pins = nets.pinNets.get(p.id);
-        const v = partVoltage(pins, liveOp.nodeV);
-        m.set(p.id, { pAvg: dissipation(pins, liveOp.nodeV, liveOp.partI[p.id], liveOp.pinI?.[p.id]), iRms: liveOp.partI[p.id] === undefined ? undefined : Math.abs(liveOp.partI[p.id]), vMax: v === undefined ? undefined : Math.abs(v) });
-      }
-    }
-    return m;
-  }, [tran, liveOp, circuit]);
+  // what each part has to take, to size it
+  const { parts: stress, from: sizedFrom } = useStress();
   const res = useMemo(() => kicadNetlist(circuit, { mount, stress }), [circuit, mount, stress]);
-  const sizedFrom = tran ? (tran.basis === "running" ? "the running simulation" : "the transient run") : liveOp ? "the live operating point" : null;
 
   return (
     <Modal title="Export for PCB (KiCad)" className="share-modal kicad-modal">

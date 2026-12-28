@@ -12,6 +12,8 @@ import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resi
 import { BOARD_SIZES, holeName, PITCH, WIRE_COLORS } from "./layout";
 import { boardSvg, buildSteps, PrintPages, wireLines } from "./output";
 import { boardBom, type Placed } from "./parts";
+import { boardHeat } from "./stress";
+import { useStress } from "../sim/useStress";
 import { useBoard } from "./state";
 
 const fileBase = (c: Circuit) => `${c.title.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "circuit"}-perfboard`;
@@ -182,6 +184,8 @@ export default function BoardPanel() {
   const jumpers = board.links.filter((l) => l.kind === "jumper" && links.includes(l.id));
   const jumperCount = board.links.filter((l) => l.kind === "jumper").length;
   const colors = new Set(jumpers.map((l) => check.colors.get(l.id)!));
+  const stress = useStress();
+  const heat = useMemo(() => boardHeat(circuit, nl, board, check, stress), [circuit, nl, board, check, stress]);
   const wire = useMemo(() => wireLines(board, check), [board, check]);
   const size = BOARD_SIZES.findIndex((s) => s.cols === board.cols && s.rows === board.rows);
   // said first: it is why those parts are not on the board, and "Place them all" leaves them off
@@ -300,6 +304,21 @@ export default function BoardPanel() {
           </div>
         )}
       </section>
+      {check.placed.length > 0 && (
+        <section className="board-sec" aria-label="Power and current">
+          <h2 className="panel-title">Power and current</h2>
+          {heat.warnings.map((h) => (
+            <p key={h.text} className="board-heat">
+              {h.text}
+            </p>
+          ))}
+          <p className="small muted">
+            {stress.from
+              ? `${heat.warnings.length ? "Going by" : "No problem found, going by"} ${stress.from}.${heat.unknown ? ` The current in ${heat.unknown} of ${board.links.length} wires isn't known: a chip or a transistor is at both ends.` : ""}`
+              : "Run a simulation to check the power and current on this board."}
+          </p>
+        </section>
+      )}
       <section className="board-sec" aria-label="Board">
         <h2 className="panel-title">Board</h2>
         <fieldset className="side-fields" disabled={viewing}>

@@ -51,6 +51,8 @@ export interface PartStress {
   /** RMS current: what an inductor's wire has to carry */
   iRms?: number;
   vMax?: number;
+  /** the current at each pin, where it was measured (A) */
+  pins?: number[];
 }
 
 /** Axial resistors by power, with 2× margin (DIN 0207 is ¼ W, 0309 ½ W, 0411 1 W, 0617 2 W, 0918 3 W). */
