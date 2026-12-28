@@ -187,3 +187,14 @@ describe("phase of signals that aren't twins", () => {
     expect(p.delay).toBeNull();
   });
 });
+
+it("a wide amplifier has no peaking and no Q; two settled cycles still have a phase", () => {
+  const f = Array.from({ length: 401 }, (_, k) => 10 ** (k / 50));
+  const m = acMeasures(f, f.map((x) => 20 - 10 * Math.log10(1 + (100 / x) ** 2) - 10 * Math.log10(1 + (x / 1e5) ** 2))).map(([k]) => k);
+  expect(m).toContain("Bandwidth");
+  expect(m).not.toContain("Peaking");
+  expect(m).not.toContain("Q");
+  const t = Array.from({ length: 2001 }, (_, k) => 3e-3 + k * 1e-6);
+  const p = phaseAgainst(t, t.map((x) => Math.sin(2 * Math.PI * 1000 * x - Math.PI / 4)), t.map((x) => Math.sin(2 * Math.PI * 1000 * x) + 1e-9))!;
+  expect(p.deg).toBeCloseTo(-45, 1);
+});

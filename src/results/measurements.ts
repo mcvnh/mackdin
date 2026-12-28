@@ -55,7 +55,7 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   // second-order section needs for that peak (Mp = 1 / (2ζ√(1−ζ²)), Q = 1/(2ζ))
   const flat = lo >= hi ? lo : hi;
   const rise = db[pk] - flat;
-  if (pk > 0 && pk < n - 1 && rise > 0.05 && Math.abs(lo - hi) > 6) {
+  if (passes && pk > 0 && pk < n - 1 && rise > 0.05) {
     const mp = 10 ** (rise / 20);
     const zeta = Math.sqrt((1 - Math.sqrt(1 - 1 / (mp * mp))) / 2);
     out.push(["Peaking", `${rise.toFixed(2)} dB (Q ≈ ${(1 / (2 * zeta)).toPrecision(3)} if 2nd-order)`]);
@@ -79,8 +79,8 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   if (corners.length >= 2) {
     const bw = corners[1] - corners[0];
     out.push(["Bandwidth", eng(bw, "Hz", 3), bw, "Hz"]);
-    // a band-pass's quality factor: its centre over its bandwidth
-    if (pk > 0 && pk < n - 1) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3), Math.sqrt(corners[0] * corners[1]) / bw, ""]);
+    // a band-pass's quality factor: its centre over its bandwidth. An amplifier's wide band has none to speak of
+    if (pk > 0 && pk < n - 1 && corners[1] / corners[0] < 10) out.push(["Q", (Math.sqrt(corners[0] * corners[1]) / bw).toPrecision(3), Math.sqrt(corners[0] * corners[1]) / bw, ""]);
   }
   // roll-off just past the corner, 2× to 20× fc (or fc/2 to fc/20 for a high-pass): the filter's own
   // slope, not the far end, where op-amp output impedance or feedthrough can make it rise again
@@ -299,25 +299,33 @@ function cycle(t: number[], y: number[], from: number): { hz: number; high: numb
   let [min, max] = [Infinity, -Infinity];
   for (let k = k0; k < y.length; k++) [min, max] = [Math.min(min, y[k]), Math.max(max, y[k])];
   const mid = (min + max) / 2;
-  const ups: number[] = [];
+  const [ups, downs]: number[][] = [[], []];
   // it counts again only after a real swing below, so ripple on the edge isn't a cycle
   let armed = false;
+  let high = false;
   let up = 0;
   let down = 0;
   for (let k = k0 + 1; k < y.length; k++) {
     if (y[k] < mid - 0.1 * (max - min)) armed = true;
+    if (y[k] > mid + 0.1 * (max - min)) high = true;
+    if (high && y[k - 1] > mid && y[k] <= mid) {
+      downs.push(cross(t, y, k, mid, false));
+      high = false;
+    }
     if (armed && y[k - 1] < mid && y[k] >= mid) {
       ups.push(cross(t, y, k, mid, false));
       armed = false;
     }
   }
-  if (ups.length < 2) return { hz: NaN, high: NaN };
+  // a window of two cycles that starts on an edge can hold two falling ones and one rising
+  const edges = ups.length >= 2 ? ups : downs;
+  if (edges.length < 2) return { hz: NaN, high: NaN };
   for (let k = k0 + 1; k < y.length; k++) {
-    if (t[k] <= ups[0] || t[k] > ups[ups.length - 1]) continue;
+    if (t[k] <= edges[0] || t[k] > edges[edges.length - 1]) continue;
     if ((y[k] + y[k - 1]) / 2 >= mid) up += t[k] - t[k - 1];
     else down += t[k] - t[k - 1];
   }
-  return { hz: (ups.length - 1) / (ups[ups.length - 1] - ups[0]), high: up / (up + down) };
+  return { hz: (edges.length - 1) / (edges[edges.length - 1] - edges[0]), high: up / (up + down) };
 }
 
 /**
