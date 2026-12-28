@@ -3100,6 +3100,53 @@ textarea.note-input {
   min-height: 60px;
 }
 
+.color-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.color-chip {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 5px;
+  background: none;
+  cursor: pointer;
+}
+.color-chip.auto {
+  width: auto;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.color-chip.custom::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+.color-chip.custom::-moz-color-swatch {
+  border: none;
+}
+/* no colour of its own picked: any colour, rather than one that looks like a swatch */
+.color-chip.custom:not(.on) {
+  background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444);
+}
+.color-chip.custom:not(.on)::-webkit-color-swatch {
+  visibility: hidden;
+}
+.color-chip.custom:not(.on)::-moz-color-swatch {
+  visibility: hidden;
+}
+.color-chip.on {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.color-chip:focus-visible {
+  outline: 2px solid var(--sel);
+  outline-offset: 1px;
+}
+.color-chip:disabled {
+  cursor: default;
+}
+
 /* ---------- landing page (/) ---------- */
 /* the app's body never scrolls: the landing page is its own scroll container */
 .landing {

@@ -96,6 +96,8 @@ Opening another circuit is also an undo step, so you can go back to the one befo
 
 Both are saved and shared with the circuit.
 
+To color a note on the board, select it. Under **Background color** and **Text color** on the right, choose a color, or the last box for any other. **Auto** goes back to the usual one. With several notes selected, the color applies to all of them.
+
 ## Move around
 
 | To | Do this |

@@ -5,9 +5,11 @@ export interface ParamDef {
   label: string;
   default: string;
   unit?: string;
-  /** multiline: a text area (notes on the board) */
-  kind?: "text" | "select" | "range" | "multiline";
+  /** multiline: a text area (notes on the board); color: "#rrggbb", or empty for the usual colour */
+  kind?: "text" | "select" | "range" | "multiline" | "color";
   options?: { value: string; label: string }[];
+  /** color: the ones offered beside the colour picker */
+  swatches?: { value: string; label: string }[];
   min?: number;
   max?: number;
   help?: string;

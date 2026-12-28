@@ -1097,13 +1097,15 @@ Marks an outside connection when you turn this circuit into your own component (
 
 ### Note
 
-Text on the board, to explain a part of the circuit or leave a reminder. It isn't connected to anything and isn't simulated. Double-click a note to edit its text; it can be grouped with the parts it describes.
+Text on the board, to explain a part of the circuit or leave a reminder. It isn't connected to anything and isn't simulated. Double-click a note to edit its text; it can be grouped with the parts it describes. Its background and text can have their own colors, as #rrggbb.
 
 **Type** `note`
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | Text | `text` | `Note` |  |  |
+| Background color | `bg` |  |  | #rrggbb; empty for the usual yellow |
+| Text color | `color` |  |  | #rrggbb; empty to match the background |
 
 ### Voltage probe
 

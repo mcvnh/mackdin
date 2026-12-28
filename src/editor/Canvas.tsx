@@ -13,7 +13,7 @@ import { labelAnchors, routeWire, partBox } from "./router";
 import { isNetLabel, labelObstacles, netLabelBox, placeOnWire, wireSegments, type PlacedText, type Rect } from "./labels";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
-import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteLines } from "../parts/note";
+import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteColors, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
 import { showsRunning } from "../sim/liveMode";
 import { useRunning } from "../sim/running";
@@ -764,11 +764,12 @@ function editNoteText() {
 function NoteView({ part, selected }: { part: PartInstance; selected: boolean }) {
   const b = partBox(part);
   const lines = noteLines(part.params.text ?? "");
+  const { bg, text } = noteColors(part.params);
   return (
     <g className={`part note${selected ? " selected" : ""}`} data-part="note">
-      <rect x={b.x1} y={b.y1} width={b.x2 - b.x1} height={b.y2 - b.y1} rx={3} className="note-card" />
+      <rect x={b.x1} y={b.y1} width={b.x2 - b.x1} height={b.y2 - b.y1} rx={3} className="note-card" style={bg ? { fill: bg, stroke: `color-mix(in srgb, ${bg} 70%, #808080)` } : undefined} />
       {selected && <rect x={b.x1 - 4} y={b.y1 - 4} width={b.x2 - b.x1 + 8} height={b.y2 - b.y1 + 8} rx={5} className="sel-box" />}
-      <text className="note-text" fontSize={NOTE_FONT}>
+      <text className="note-text" fontSize={NOTE_FONT} style={text ? { fill: text } : undefined}>
         {lines.map((l, i) => (
           <tspan key={i} x={b.x1 + NOTE_PAD} y={b.y1 + NOTE_PAD + NOTE_FONT - 1 + i * NOTE_LINE}>
             {l || "\u00a0"}

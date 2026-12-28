@@ -1,11 +1,11 @@
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { getDef, transformerModel } from "../parts/library";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
-import { NOTE_MAX } from "../parts/note";
+import { hexColor, NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
@@ -14,7 +14,7 @@ import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
 import { PCB_FP, PCB_MPN, footprintOf, heatsinkFor, presetsFor } from "../model/kicad";
-import type { PartInstance } from "../model/types";
+import type { Circuit, PartInstance } from "../model/types";
 import { usePlayback } from "../sim/playback";
 import { useTranStats } from "../sim/useTranStats";
 import { tranOverloads, windowText } from "../sim/tranStats";
@@ -92,6 +92,52 @@ function CommitInput({
         spellCheck={false}
       />
       {unit && <span className="unit">{unit}</span>}
+    </div>
+  );
+}
+
+/** Pick a colour: the usual one, a swatch, or any other. `value` null: the selected parts differ. */
+function ColorField({ q, value, onPick }: { q: ParamDef; value: string | null; onPick(v: string): void }) {
+  const beginGesture = useStore((s) => s.beginGesture);
+  const endGesture = useStore((s) => s.endGesture);
+  const own = hexColor(value ?? undefined);
+  const custom = !!own && !q.swatches?.some((o) => o.value === own);
+  const input = useRef<HTMLInputElement>(null);
+  const picking = useRef(false);
+  // the picker sends a value for every move in it: one undo step, ended when it closes ("change")
+  useEffect(() => {
+    const el = input.current;
+    const done = () => {
+      if (picking.current) endGesture();
+      picking.current = false;
+    };
+    el?.addEventListener("change", done);
+    return () => {
+      el?.removeEventListener("change", done);
+      done();
+    };
+  }, [endGesture]);
+  return (
+    <div className="color-row" role="group" aria-label={q.label}>
+      <button type="button" className={`color-chip auto${value !== null && !own ? " on" : ""}`} aria-pressed={value !== null && !own} title="The usual color" onClick={() => onPick("")}>
+        Auto
+      </button>
+      {q.swatches?.map((o) => (
+        <button key={o.value} type="button" className={`color-chip${own === o.value ? " on" : ""}`} aria-pressed={own === o.value} title={o.label} aria-label={o.label} style={{ background: o.value }} onClick={() => onPick(o.value)} />
+      ))}
+      <input
+        ref={input}
+        type="color"
+        className={`color-chip custom${custom ? " on" : ""}`}
+        title="Any other color"
+        aria-label={`Custom ${q.label.toLowerCase()}`}
+        value={own ?? "#ffffff"}
+        onChange={(e) => {
+          if (!picking.current) beginGesture();
+          picking.current = true;
+          onPick(e.target.value);
+        }}
+      />
     </div>
   );
 }
@@ -249,6 +295,7 @@ function TransistorReadout({ part, pinNets }: { part: PartInstance; pinNets: str
 function SharedParams({ partIds }: { partIds: string[] }) {
   const parts = useStore((s) => s.circuit.parts);
   const commit = useStore((s) => s.commit);
+  const mutate = useStore((s) => s.mutate);
   const sel = parts.filter((p) => partIds.includes(p.id) && getDef(p.type).params.length);
   if (sel.length < 2) return null;
   const defs = sel.map((p) => getDef(p.type).params);
@@ -263,6 +310,16 @@ function SharedParams({ partIds }: { partIds: string[] }) {
       {shared.map((q) => {
         const vals = new Set(sel.map((p) => p.params[q.key] ?? q.default));
         const same = vals.size === 1 ? [...vals][0] : null;
+        const setAll = (v: string) => (d: Circuit) => {
+          for (const p of d.parts) if (partIds.includes(p.id) && getDef(p.type).params.some((o) => o.key === q.key)) p.params[q.key] = v;
+        };
+        if (q.kind === "color")
+          return (
+            <div key={q.key} className="afield">
+              <span>{q.label}</span>
+              <ColorField q={q} value={same} onPick={(v) => (useStore.getState().gestureBase ? mutate(setAll(v)) : commit(setAll(v)))} />
+            </div>
+          );
         return (
           <SharedField
             key={`${q.key}:${[...vals].join("|")}`}
@@ -270,11 +327,7 @@ function SharedParams({ partIds }: { partIds: string[] }) {
             unit={q.unit}
             options={q.kind === "select" ? q.options : undefined}
             value={same}
-            onCommit={(v) =>
-              commit((d) => {
-                for (const p of d.parts) if (partIds.includes(p.id) && getDef(p.type).params.some((o) => o.key === q.key)) p.params[q.key] = v;
-              })
-            }
+            onCommit={(v) => commit(setAll(v))}
           />
         );
       })}
@@ -587,6 +640,7 @@ function PartInspector({ partId }: { partId: string }) {
           ))}
         </select>
       );
+    if (q.kind === "color") return <ColorField q={q} value={val} onPick={(v) => st.setParam(part.id, q.key, v, !!useStore.getState().gestureBase)} />;
     if (q.kind === "multiline") return <CommitTextarea label={q.label} value={val} onCommit={(v) => st.setParam(part.id, q.key, v.slice(0, NOTE_MAX))} />;
     if (q.kind === "range")
       return (
@@ -642,7 +696,7 @@ function PartInspector({ partId }: { partId: string }) {
           <div key={q.key}>
             <label className="lbl" title={q.help}>
               {q.label}
-              {q.help && <span className="muted"> · {q.help}</span>}
+              {q.help && q.kind !== "color" && <span className="muted"> · {q.help}</span>}
             </label>
             {field(q)}
           </div>

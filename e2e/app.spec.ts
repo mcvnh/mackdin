@@ -911,3 +911,23 @@ test("a fuse that blows during a transient run is reported and drawn open in pla
   await page.getByRole("button", { name: "Stop playback" }).click();
   await expect(fuse).not.toHaveClass(/blown/);
 });
+
+test("a note takes a background and a text color, undone in one step each", async ({ page }) => {
+  await page.goto("/app");
+  await place(page, "Note", 300, 420);
+  const canvas = (await page.getByTestId("canvas").boundingBox())!;
+  await page.mouse.click(canvas.x + 310, canvas.y + 428);
+  const card = page.locator(".note-card").last();
+  const usual = await card.evaluate((e) => getComputedStyle(e).fill);
+  await page.getByRole("group", { name: "Background color" }).getByRole("button", { name: "Dark" }).click();
+  await expect(card).toHaveCSS("fill", "rgb(31, 41, 55)");
+  // text without a color of its own stays readable
+  const text = page.locator(".note-text").last();
+  await expect(text).toHaveCSS("fill", "rgb(255, 255, 255)");
+  await page.getByLabel("Custom text color").fill("#ff8800");
+  await expect(text).toHaveCSS("fill", "rgb(255, 136, 0)");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(text).toHaveCSS("fill", "rgb(255, 255, 255)");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(card).toHaveCSS("fill", usual);
+});

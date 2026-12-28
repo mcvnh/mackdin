@@ -2,7 +2,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CircuitBuilder } from "../src/io/examples";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
 import { generateNetlist } from "../src/model/netlist";
-import { noteLines, noteSize } from "../src/parts/note";
+import { noteColors, noteLines, noteSize } from "../src/parts/note";
 import { partBox, routeWire } from "../src/editor/router";
 
 // the store reads browser storage and the colour scheme when it loads
@@ -180,6 +180,19 @@ describe("notes on the board", () => {
     expect(big.w).toBeGreaterThan(small.w);
     expect(big.h).toBeGreaterThan(small.h);
     expect(big.w % 10 + big.h % 10).toBe(0);
+  });
+
+  it("takes its own colors, with readable text on the background, and nothing but #rrggbb", () => {
+    expect(noteColors({ text: "x" })).toEqual({ bg: undefined, text: undefined });
+    expect(noteColors({ bg: "#FECACA" })).toEqual({ bg: "#fecaca", text: "#111827" });
+    expect(noteColors({ bg: "#1f2937" })).toEqual({ bg: "#1f2937", text: "#ffffff" });
+    expect(noteColors({ bg: "#1f2937", color: "#b91c1c" })).toEqual({ bg: "#1f2937", text: "#b91c1c" });
+    // circuits come from links: a value that could load something is ignored
+    expect(noteColors({ bg: "url(https://example.com/x)", color: "red" })).toEqual({ bg: undefined, text: undefined });
+    const c = divider();
+    c.parts.push({ id: "n1", type: "note", name: "1", x: 0, y: -100, rot: 0, mirror: false, params: { text: "Hi", bg: "#bfdbfe", color: "#1d4ed8" } });
+    const back = fromShareHash(new URL(shareUrl(c, "https://example.test/")).hash)!;
+    expect(back.parts.find((p) => p.type === "note")!.params).toMatchObject({ bg: "#bfdbfe", color: "#1d4ed8" });
   });
 
   it("is saved with the circuit but left out of the netlist and of wire routing", () => {

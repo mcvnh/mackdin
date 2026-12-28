@@ -1,6 +1,7 @@
 import type { EmitCtx, PartDef, ParamDef, Symbol } from "./types";
 import { DIODES, LED_COLORS, ledModel, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS, SCHOTTKY, opts, type DeviceModel } from "./models";
 import { parseSpice, spiceValue as sv, eng } from "../model/units";
+import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 
 const H2 = [
   { name: "1", x: -30, y: 0 },
@@ -1684,11 +1685,15 @@ const note: PartDef = {
   prefix: "",
   keywords: ["note", "text", "comment", "annotation", "label", "memo", "description"],
   description:
-    "Text on the board, to explain a part of the circuit or leave a reminder. It isn't connected to anything and isn't simulated. Double-click a note to edit its text; it can be grouped with the parts it describes.",
+    "Text on the board, to explain a part of the circuit or leave a reminder. It isn't connected to anything and isn't simulated. Double-click a note to edit its text; it can be grouped with the parts it describes. Its background and text can have their own colors, as #rrggbb.",
   pins: [],
   box: { x: 0, y: 0, w: 60, h: 30 },
   symbol: { paths: ["M0 0H50L60 10V30H0Z M50 0V10H60", "M8 12H44 M8 20H36"] },
-  params: [{ key: "text", label: "Text", default: "Note", kind: "multiline" }],
+  params: [
+    { key: "text", label: "Text", default: "Note", kind: "multiline" },
+    { key: "bg", label: "Background color", default: "", kind: "color", swatches: NOTE_BACKGROUNDS, help: "#rrggbb; empty for the usual yellow" },
+    { key: "color", label: "Text color", default: "", kind: "color", swatches: NOTE_TEXT_COLORS, help: "#rrggbb; empty to match the background" },
+  ],
 };
 
 /** Parts that name a net instead of being a device (net labels and component pins). */
