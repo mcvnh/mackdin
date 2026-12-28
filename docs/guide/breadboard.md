@@ -26,7 +26,7 @@ The breadboard and the [perfboard](perfboard.md) are two layouts of the same cir
 
 - Two leads in the same group of five are connected, without a wire.
 - Chips sit across the gap in the middle, so that each pin has its own group.
-- MackDin uses the rails for the supply (**+**) and ground (**−**).
+- MackDin uses the rails for the supply (**+**) and ground (**−**). The supply is what a battery or DC voltage source feeds. In a circuit fed by AC, the **+** rails stay empty.
 - A lead plugged into the wrong group shows up as a short circuit under **Problems**.
 
 Point at a hole to see its name, such as **e12**, and what is connected to it.
@@ -39,7 +39,7 @@ Choose **Jumper** or press `J`, then drag from hole to hole. Click a wire to sel
 
 ## Build it
 
-- **Build checklist** gives every step in order, with the hole for each lead and which way round parts go.
+- **Build checklist** gives every step in order, with the hole for each lead and which way round parts go. For a chip it names three corners, starting with pin 1.
 - **Wire to cut** lists each jumper's length and colour. With ready-made jumper wires, take the next longer one.
 - **Print 1:1** prints the board at real size, and the checklist.
 - Connect the supply last.
@@ -48,6 +48,7 @@ Choose **Jumper** or press `J`, then drag from hole to hole. Click a wire to sel
 
 - **About 1 A.** The contacts get hot and can melt above that. After a simulation, the panel [warns about it](perfboard.md#power-and-current).
 - **Thin leads only.** Some parts, such as terminal blocks and large diodes, have pins that are too thick. **Before you build** lists them: solder thin wires to those.
+- **Not every part fits.** Relays, displays and some others are drawn only as a row of pins. **Before you build** lists them too.
 - **Low frequencies.** Neighbouring strips act as small capacitors, so circuits above a few MHz may behave differently from the simulation.
 - **Rails can be split.** On many full size boards the rails are cut in the middle. Join the halves with a jumper.
 - **Never mains voltage.** MackDin leaves those parts off the board.

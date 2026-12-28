@@ -9,7 +9,7 @@ import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
 import { isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
 import { eng, parseSpice } from "../model/units";
-import { getDef, isUserType } from "../parts/library";
+import { getDef } from "../parts/library";
 import { cursorWindow } from "../results/cursors";
 import { splitSwept } from "./sweep";
 
@@ -30,8 +30,8 @@ export interface PartStats {
   iMost?: { i: number; t: number };
   /** average current, without its sign (A): what a diode is rated for */
   iAvg?: number;
-  /** a component of the user's: the current at each pin (A) */
-  pins?: { rms: number; peak: number }[];
+  /** the current at each pin, in pin order, for parts whose pins were all measured (A); `avg` without its sign */
+  pins?: { rms: number; peak: number; avg: number }[];
   /** highest and lowest voltage from the first pin to the second */
   vMax?: number;
   vMin?: number;
@@ -179,7 +179,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
         if (!q) return r;
         return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}), ...(r.highFor !== undefined ? { highFor: Math.max(r.highFor, q.highFor ?? 0) } : {}) };
       });
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0), avg: Math.max(q.avg, prev.pins?.[k]?.avg ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
@@ -329,15 +329,17 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       s.iPeak = iPk;
       s.iAvg = Math.abs(iInt / dur);
     }
-    if (isUserType(p.type) && pinVecs?.every(Boolean))
+    if (pinVecs?.length === def.pins.length && pinVecs.every(Boolean))
       s.pins = pinVecs.map((arr) => {
         let sq = 0;
+        let sum = 0;
         let peak = Math.abs(arr![i0]);
         for (let k = i0 + 1; k <= i1; k++) {
           sq += ((arr![k] ** 2 + arr![k - 1] ** 2) / 2) * (x[k] - x[k - 1]);
+          sum += ((arr![k] + arr![k - 1]) / 2) * (x[k] - x[k - 1]);
           peak = Math.max(peak, Math.abs(arr![k]));
         }
-        return { rms: Math.sqrt(sq / dur), peak };
+        return { rms: Math.sqrt(sq / dur), peak, avg: Math.abs(sum / dur) };
       });
     if (pins.length >= 2 && Number.isFinite(vMax)) {
       s.vMax = vMax;

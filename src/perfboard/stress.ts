@@ -1,4 +1,5 @@
-import { physicalNetlist } from "../model/kicad";
+import { axialWatts, bridgeOver, isSmdFootprint, PCB_FP, physicalNetlist, R_MAX, resistorFor } from "../model/kicad";
+import { resistorRating } from "../model/power";
 import type { BoardLink, Circuit, Perfboard, Pt } from "../model/types";
 import { getDef } from "../parts/library";
 import type { Stress } from "../sim/useStress";
@@ -40,9 +41,20 @@ function padAmps(c: Circuit, p: Placed, n: string, stress: Stress): number | und
 }
 
 /**
- * The most each trace and jumper may carry. Take one away and its net falls into pieces: no more can
- * flow through it than what the pads outside the largest piece carry together. A pad whose current
- * isn't known counts as any amount, so there is an answer only if all of those are in one piece.
+ * The most that can flow at any point of a wire between these pieces of a net. A point has some of
+ * them on one side and the rest on the other, and what flows is no more than either side carries.
+ */
+function mostBetween(sums: number[]): number {
+  // too many to try every split: all but the largest is never too low
+  if (sums.length > 10) return [...sums].sort((x, y) => y - x).slice(1).reduce((s, x) => s + x, 0);
+  const split = (k: number, a: number, b: number): number => (k === sums.length ? Math.min(a, b) : Math.max(split(k + 1, a + sums[k], b), split(k + 1, a, b + sums[k])));
+  return split(1, sums[0], 0);
+}
+
+/**
+ * The most each trace and jumper may carry. Take one away and its net falls into pieces, and what
+ * flows through it flows between those. A pad whose current isn't known counts as any amount, so
+ * there is an answer only if all of those are in one piece.
  */
 export function linkAmps(c: Circuit, b: Perfboard, check: BoardCheck, stress: Stress): Map<string, number> {
   /** holes the board itself joins are one */
@@ -75,9 +87,9 @@ export function linkAmps(c: Circuit, b: Perfboard, check: BoardCheck, stress: St
       const own = new Set((l.kind === "trace" ? holesAlong(l.points) : l.points).map((p) => find(node(p))));
       const pieces = new Map<string, number>();
       for (const p of pads) if (own.has(find(p.holes[0]))) pieces.set(find(p.holes[0]), (pieces.get(find(p.holes[0])) ?? 0) + p.amps);
-      const sums = [...pieces.values()].sort((x, y) => y - x);
+      const sums = [...pieces.values()];
       // it bridges nothing, but shares the current of a loop: at most half of everything on the net
-      const amps = sums.length > 1 ? sums.slice(1).reduce((s, x) => s + x, 0) : total / 2;
+      const amps = sums.length > 1 ? mostBetween(sums) : total / 2;
       if (Number.isFinite(amps)) out.set(l.id, amps);
     }
   }
@@ -104,11 +116,24 @@ export function boardHeat(c: Circuit, nl: BoardNetlist, b: Perfboard, check: Boa
   const sized = physicalNetlist(c, { mount: "tht", handSoldered: true, stress: stress.parts });
   for (const q of sized.parts) {
     const p = byKey.get(q.paths[0]);
-    if (!p || q.spec.fp === p.part.fp) continue;
+    if (!p) continue;
     const s = stress.parts.get(q.paths[0].slice(1));
-    if (q.type === "resistor" && s?.pAvg)
-      out.push({ text: `${q.ref} turns ${eng(s.pAvg, "W")} into heat: too much for the small ¼ W size drawn here to stay cool. Use a ${q.spec.power} one, and choose its footprint under PCB in its properties to draw it at its real size.`, at: [p.pads[0]] });
-    else if (q.type === "inductor" && s?.iRms) out.push({ text: `${q.ref} carries ${eng(s.iRms, "A")}: it needs a bigger coil than the one drawn. Choose its footprint under PCB in its properties.`, at: [p.pads[0]] });
+    const inst = c.parts.find((i) => i.id === q.paths[0].slice(1));
+    // a surface-mount footprint isn't used here, so its power rating decides
+    const own = inst?.params[PCB_FP]?.trim() && !isSmdFootprint(inst.params[PCB_FP]);
+    const say = (text: string) => out.push({ text: `${q.ref} ${text}`, at: [p.pads[0]] });
+    if (q.type === "resistor" && s?.pAvg) {
+      const drawn = axialWatts(p.part.fp);
+      const { need, rating } = resistorFor(s.pAvg);
+      const hot = `turns ${eng(s.pAvg, "W")} into heat`;
+      if (need > R_MAX) {
+        if (need > resistorRating(inst?.params ?? {}).max) say(`${hot}: more than any resistor drawn here can shed. Use one rated ${Math.ceil(need)} W or more, on a heatsink and off the board.`);
+      } else if (drawn !== undefined && need > drawn)
+        say(`${hot}: too much for the ${drawn === 0.25 ? "¼" : drawn === 0.5 ? "½" : drawn} W size drawn here to stay cool. Use a ${rating} one, and ${own ? "choose its footprint under PCB in its properties" : "set that as its power rating"} to draw it at its real size.`);
+    } else if (q.type === "bridge") {
+      const over = bridgeOver(p.part.fp, s?.iOut);
+      if (over) say(`${over}.`);
+    } else if (q.type === "inductor" && s?.iRms && q.spec.fp !== p.part.fp) say(`carries ${eng(s.iRms, "A")}: it needs a bigger coil than the one drawn. Choose its footprint under PCB in its properties.`);
   }
   // heatsinks
   out.push(...sized.warnings.filter((w) => /heatsink/i.test(w) && !nl.warnings.includes(w) && ![...told].some((k) => w.startsWith(`${byKey.get(k)!.part.ref} `))).map((text) => ({ text, at: [] })));

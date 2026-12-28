@@ -97,9 +97,16 @@ export const DIODE_IAV: Record<string, number> = { D1N4148: 0.15, D1N4001: 1, D1
 /** Diodes are rated for their average current: a rectifier's RMS is far higher, and fine. */
 export const ratedByAverage = (p: PartInstance) => p.type === "diode" || p.type === "schottky";
 
+/** A resistor's power rating (W): ¼ W unless it is given one, also when what is typed isn't a number above zero (`bad`). */
+export function resistorRating(params: Record<string, string>): { max: number; bad: boolean } {
+  const typed = params.prated?.trim();
+  const max = parseSpice(typed || "250m");
+  return max > 0 ? { max, bad: false } : { max: 0.25, bad: true };
+}
+
 /** The part's limit, when it has one: max power (resistor, lamp, Zener) or max current (LED, diode, inductor). */
 export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltage"; max: number } | null {
-  if (p.type === "resistor") return { kind: "power", max: parseSpice(p.params.prated ?? "250m") || 0.25 };
+  if (p.type === "resistor") return { kind: "power", max: resistorRating(p.params).max };
   // a lamp tolerates a little over-voltage; 20% over its wattage shortens its life a lot
   if (p.type === "lamp") return { kind: "power", max: 1.2 * (parseSpice(p.params.P ?? "5") || 5) };
   if (p.type === "zener") return { kind: "power", max: parseSpice(p.params.prated ?? "500m") || 0.5 };

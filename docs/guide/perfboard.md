@@ -43,30 +43,36 @@ Jumpers are coloured by what they connect: **black** for ground, **red** for the
 
 After a simulation, the panel warns about what gets too hot on the board:
 
-- a resistor that needs a bigger size than the one drawn
+- a resistor that needs a bigger size than the one drawn. Type the new **Power rating** in its properties to draw it at that size
+- a bridge rectifier whose average output current is too high for the one drawn. Choose a bigger footprint under **PCB** in its properties
 - a part over its limit, or one that needs a heatsink
 - a trace that may carry more than 1 A, or a jumper that may carry more than 3 A
 
-The currents in wires are the most they may carry, and the limits are rules of thumb. When a wire has a chip or a transistor at both ends, its current may not be known, and the panel says so. For the best answer, run a **Transient** analysis that covers the hardest moment.
+The currents in wires are the most they may carry, and the limits are rules of thumb. When the current of several parts at a wire isn't known, as with logic gates, the panel says so. For the best answer, run a **Transient** analysis that covers the hardest moment.
 
 ## When you change the schematic
 
 The layout stays. New parts wait under **Not on the board yet**: click one to place it. Parts you delete leave the board. Wiring that is now wrong is listed as a problem, and stays until you remove it.
+
+Layouts with a small DB104 bridge rectifier saved before 28 December 2026 used a wrong pinout, and now show short circuits at the bridge. Choose **Arrange again**, then **Route the rest**. **If you built one from such a layout, don't power it** until you have checked the bridge against its datasheet.
 
 ## Build it
 
 - **Print 1:1** prints both sides at real size, and the checklist. In the print window, choose **100 %** or **Actual size**, then measure the 50 mm line on the paper.
 - **Mirror the solder side in print** is on at first, so that page matches the board turned over, as when you solder. Turn it off to print every hole where it is on the component side. This browser remembers your choice.
 - **PNG** and **SVG** save a picture of the side you're looking at.
-- **BOM** saves the list of parts to buy.
+- **BOM** saves the list of parts to buy. After a simulation, its power and voltage ratings leave room for what the simulation found.
 - **Wire to cut** lists the length and colour of every jumper, with the ends to strip counted in, and how much wire you need in all.
-- **Build checklist** gives every step in order: jumpers, parts from low to high, then the solder side. It names the hole for each lead and says which way round parts go. Ticks are kept in this browser only.
+- **Build checklist** gives every step in order: jumpers, parts from low to high, then the solder side. It names the hole for each lead and says which way round parts go. For a chip it names three corners: pin 1, the other end of its row, and the pin opposite pin 1. Ticks are kept in this browser only.
 
 ## What each part becomes
 
 | In MackDin | On the board |
 | --- | --- |
-| Resistors, capacitors, diodes, transistors, common ICs | The part itself |
+| Resistors | The size for their **Power rating**, up to 5 W. Bigger ones are drawn as 5 W: pick a real part and keep it off the board |
+| Capacitors, diodes, transistors, common ICs | The part itself |
+| Bridge rectifiers | A DB104 (1 A), unless you choose the bigger KBL04 (4 A) footprint |
+| Relays, transformers, buzzers, RGB LEDs, 7-segment displays | Only a row of pins, as they come in many shapes. Find each pin on yours by its name |
 | Supplies, batteries, switches, lamps, motors | A connector for wires |
 | Parts only made for surface mounting | A breakout board, as a row of pins |
 | [Your own components](components.md) | The parts inside them |

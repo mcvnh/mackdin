@@ -36,7 +36,7 @@ describe("the build checklist", () => {
   });
   it("says which way round a part goes", () => {
     expect(how("D1")).toMatch(/^cathode \(short lead, flat side\) in [A-Z]+\d+, anode in [A-Z]+\d+$/);
-    expect(how("U1")).toMatch(/^pin 1 \(by the notch\) in [A-Z]+\d+; use a socket$/);
+    expect(how("U1")).toMatch(/^pin 1 \(by the notch\) in [A-Z]+\d+, pin 4 in [A-Z]+\d+, pin 8 in [A-Z]+\d+; use a socket$/);
     expect(how("R1")).toMatch(/either way round$/);
     // 10 µF may well be electrolytic, 10 nF isn't
     expect(how("C1")).toContain("if yours is electrolytic");

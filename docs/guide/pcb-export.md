@@ -31,7 +31,9 @@ A part's own footprint is used instead of the default.
 
 | In MackDin | On the board |
 | --- | --- |
-| Resistors, capacitors, diodes, transistors, common ICs | Their usual footprint |
+| Resistors | The size for their **Power rating**, or for twice the simulated power if that is more. Above 5 W the biggest footprint stands in, with a warning |
+| Capacitors, diodes, transistors, common ICs | Their usual footprint |
+| Bridge rectifiers | A DB104 (1 A), or a KBL04 (4 A) when the simulated output current needs it. Both count 20 % less, as with a reservoir capacitor |
 | Supplies, batteries, switches, lamps, motors | A connector for wires |
 | Transformers | A connector. Pick the real footprint in KiCad |
 | [Your own components](components.md) | The parts inside them |

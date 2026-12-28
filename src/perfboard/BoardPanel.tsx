@@ -11,7 +11,7 @@ import { readOnly, useBoardCheck } from "./BoardView";
 import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resize, rotateParts, routeAll, setColor, setSpan } from "./edit";
 import { BOARD_SIZES, BREAD_SIZES, holeName, isBread, PITCH, WIRE_COLORS } from "./layout";
 import { boardSvg, buildSteps, DISCLAIMER, PrintPages, wireLines } from "./output";
-import { boardBom, type Placed } from "./parts";
+import { boardBom, buildNotes, type Placed } from "./parts";
 import { boardHeat } from "./stress";
 import { useStress } from "../sim/useStress";
 import { useBoard } from "./state";
@@ -223,8 +223,7 @@ export default function BoardPanel() {
     bread && "On some boards the rails' holes are half a step off, or + and − are swapped. The strips work the same: go by the lines on yours.",
     !bread && drill.length && `Thicker pins than the holes: drill those to about 1.3 mm or more: ${drill.join(", ")}.`,
     unknown.length && `No shape is known for the footprint, so it is drawn as a pin header: ${unknown.join(", ")}.`,
-    // what to do in KiCad doesn't matter here
-    ...nl.warnings.filter((w) => !/KiCad|breakout|^Mains|surface-mount/.test(w)),
+    ...buildNotes(nl),
     nl.omitted.length && `Meters and probes are left out: ${nl.omitted.join(", ")}.`,
     !bread && (board.cols * PITCH > 190 || board.rows * PITCH > 270) && "This board is bigger than an A4 page, so it won't print at its real size on one.",
   ].filter((n): n is string => !!n);
@@ -411,7 +410,7 @@ export default function BoardPanel() {
               <button className="btn" title={bread ? "The board as you see it" : "The side you are looking at"} onClick={() => void picture("svg")}>
                 <Icon name="download" size={14} /> SVG
               </button>
-              <button className="btn" title="What to buy, as a table" onClick={() => download(`${fileBase(circuit, bread)}-bom.csv`, boardBom(circuit), "text/csv")}>
+              <button className="btn" title="What to buy, as a table" onClick={() => download(`${fileBase(circuit, bread)}-bom.csv`, boardBom(circuit, stress.parts), "text/csv")}>
                 <Icon name="download" size={14} /> BOM
               </button>
             </div>

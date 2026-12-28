@@ -111,8 +111,19 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
       return (
         <>
           <rect x={x1} y={y1} width={w} height={h} rx={0.1} fill={pick(shape.adapter ? "#2f6b57" : "#2b2f36")} {...line} />
-          <path d={`M${cx - 0.3} ${y1}A0.3 0.3 0 0 0 ${cx + 0.3} ${y1}`} fill={faint ? "none" : "#6b7280"} {...line} />
-          <circle cx={x1 + 0.3} cy={y1 + 0.35} r={0.12} fill={faint ? INK : "#e5e7eb"} />
+          {part.type === "bridge" ? (
+            // no notch on these: their case is marked with the pins' signs
+            shape.pads.map((q) => (
+              <Label key={q.n} p={{ x: q.x + (q.x > cx ? -0.55 : 0.55), y: q.y }} size={0.5} fill={faint ? INK : "#fff"}>
+                {part.pins.get(q.n)?.name[0] ?? ""}
+              </Label>
+            ))
+          ) : (
+            <>
+              <path d={`M${cx - 0.3} ${y1}A0.3 0.3 0 0 0 ${cx + 0.3} ${y1}`} fill={faint ? "none" : "#6b7280"} {...line} />
+              <circle cx={x1 + 0.3} cy={y1 + 0.35} r={0.12} fill={faint ? INK : "#e5e7eb"} />
+            </>
+          )}
         </>
       );
     case "to92":
