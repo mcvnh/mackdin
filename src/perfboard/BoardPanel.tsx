@@ -10,7 +10,7 @@ import { useDraft } from "../ui/useDraft";
 import { readOnly, useBoardCheck } from "./BoardView";
 import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resize, rotateParts, routeAll, setColor, setSpan } from "./edit";
 import { BOARD_SIZES, BREAD_SIZES, holeName, isBread, PITCH, WIRE_COLORS } from "./layout";
-import { boardSvg, buildSteps, PrintPages, wireLines } from "./output";
+import { boardSvg, buildSteps, DISCLAIMER, PrintPages, wireLines } from "./output";
 import { boardBom, type Placed } from "./parts";
 import { boardHeat } from "./stress";
 import { useStress } from "../sim/useStress";
@@ -418,6 +418,11 @@ export default function BoardPanel() {
           </section>
         </>
       )}
+      <section className="board-sec board-disclaimer" role="note" aria-label="Disclaimer">
+        <p>
+          <b>{DISCLAIMER.short}</b> {DISCLAIMER.full}
+        </p>
+      </section>
       {printing && createPortal(<PrintPages circuit={circuit} board={board} check={check} mirror={mirror} />, document.body)}
     </div>
   );

@@ -125,6 +125,18 @@ export function wireLines(board: Perfboard, check: BoardCheck): { cuts: { color:
   };
 }
 
+/** What everyone who builds from a layout should know. Shown in the panel and on every printed page. */
+export const DISCLAIMER = {
+  short: "A layout is a drawing aid, not a guarantee. You build at your own risk.",
+  full: "Before you connect power, check every connection, each part's pinout, polarity and ratings against its datasheet, and test for short circuits with a meter. Simulated currents and temperatures are estimates. Never use this for mains voltage or where a fault could hurt someone. MackDin is provided as is, without warranty of any kind.",
+};
+
+const Disclaimer = () => (
+  <p className="print-disclaimer">
+    <b>{DISCLAIMER.short}</b> {DISCLAIMER.full}
+  </p>
+);
+
 // ---------- print ----------
 
 const RULER = 50;
@@ -145,6 +157,7 @@ export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit
         </svg>
         <span>This line must measure {RULER} mm. If it doesn't, print at 100 % (actual size), not “fit to page”.</span>
       </div>
+      <Disclaimer />
     </section>
   );
   const wire = wireLines(board, check);
@@ -181,6 +194,7 @@ export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit
             </ul>
           </div>
         ))}
+        <Disclaimer />
       </section>
     </div>
   );
