@@ -60,6 +60,8 @@ With both cursors placed, only the part between them is measured. A new run remo
 
 The power and ratings of parts are always judged once settled: over whole periods in the second half of the run, or over the last whole period when only one or two fit. Run at least three periods, so that start-up is left out.
 
+One rating is judged over the whole run, start-up included: an inductor's **Saturation current**. Even a short surge past it takes the core's inductance away. Enter it from the datasheet, and a warning names the peak. The simulation itself keeps the inductance constant, so past that point the real current is higher than the plot shows.
+
 ## See where the power goes
 
 After a **Transient** run, choose **Power** above the plot. After a **DC op** run, the same table is beside the voltages and currents.

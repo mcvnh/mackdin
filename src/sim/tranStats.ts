@@ -7,7 +7,7 @@ import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
-import { isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
+import { isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
 import { eng, parseSpice } from "../model/units";
 import { getDef, isUserType } from "../parts/library";
 import { cursorWindow } from "../results/cursors";
@@ -26,6 +26,8 @@ export interface PartStats {
   iRms?: number;
   /** highest |current| (A) */
   iPeak?: number;
+  /** an inductor with a saturation current: the highest |current| of the whole run, start-up included, and when (A, s) */
+  iMost?: { i: number; t: number };
   /** average current, without its sign (A): what a diode is rated for */
   iAvg?: number;
   /** a component of the user's: the current at each pin (A) */
@@ -177,7 +179,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
         if (!q) return r;
         return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}), ...(r.highFor !== undefined ? { highFor: Math.max(r.highFor, q.highFor ?? 0) } : {}) };
       });
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
@@ -315,6 +317,13 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       const loss = switchLoss(x, (k) => vd(k) - vs(k), (k) => pinVecs[0]![k], (k) => (vg(k) - vs(k)) * pinVecs[1]![k], i0, i1);
       if (loss) s.loss = loss;
     }
+    // a core saturates in the first surge as well as later: the settled part of the run isn't enough
+    if (iArr && saturationOf(p)) {
+      const [from, to] = cursors ? [i0, i1] : [0, x.length - 1];
+      let most = from;
+      for (let k = from; k <= to; k++) if (Math.abs(iArr[k]) > Math.abs(iArr[most])) most = k;
+      s.iMost = { i: Math.abs(iArr[most]), t: x[most] };
+    }
     if (iArr) {
       s.iRms = Math.sqrt(iSq / dur);
       s.iPeak = iPk;
@@ -355,8 +364,9 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     if (!st) continue;
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
-    const o = mergeOverloads(ratingOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iPeak) : null, st.stress ? stressOverload(p, st.stress) : null);
-    if (o) out.set(p.id, { ...o, message: `${o.message} (${s.basis === "running" ? "Running" : "Transient run"}, ${windowText(s)}.)` });
+    const o = mergeOverloads(ratingOf(p) || saturationOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iMost?.i ?? st.iPeak) : null, st.stress ? stressOverload(p, st.stress) : null);
+    const surge = st.iMost && (st.iMost.t < s.t0 || st.iMost.t > s.t1) && st.iMost.i > (saturationOf(p) ?? Infinity) ? ` The peak is at ${eng(st.iMost.t, "s", 3)}.` : "";
+    if (o) out.set(p.id, { ...o, message: `${o.message}${surge} (${s.basis === "running" ? "Running" : "Transient run"}, ${windowText(s)}.)` });
   }
   return out;
 }

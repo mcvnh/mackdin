@@ -65,6 +65,7 @@ Ideal inductor with optional series resistance.
 | Inductance | `L` | `1m` | H |  |
 | Series resistance | `rser` |  | Ω |  |
 | Current rating | `irated` |  | A | RMS current it is rated for. Leave empty to skip the check. |
+| Saturation current | `isat` |  | A | Peak current its core can take before it loses inductance. Leave empty to skip the check. |
 
 ### Potentiometer
 
