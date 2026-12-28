@@ -90,6 +90,19 @@ test("take a part off the board and put it back", async ({ page }) => {
   await expect(panel(page).locator(".board-problem")).toHaveCount(0);
 });
 
+test("arrow keys move a part the way they point, on both sides", async ({ page }) => {
+  await openBoard(page);
+  const part = page.locator("svg.board-svg [data-part]").filter({ hasText: "U1" });
+  const at = (await part.boundingBox())!;
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  for (const side of ["Component side", "Solder side"]) {
+    await page.getByRole("radio", { name: side }).click();
+    const before = (await part.boundingBox())!.x;
+    await page.keyboard.press("ArrowLeft");
+    await expect.poll(async () => (await part.boundingBox())!.x).toBeLessThan(before - 5);
+  }
+});
+
 test("a layout edit doesn't run the simulation again", async ({ page }) => {
   await openBoard(page);
   const time = () => page.locator(".bottom").innerText();

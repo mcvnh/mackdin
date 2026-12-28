@@ -159,7 +159,7 @@ export default function BoardView() {
       else if (edits && k === "t") useBoard.setState({ tool: st.tool === "trace" ? "select" : "trace" });
       else if (edits && k === "j") useBoard.setState({ tool: st.tool === "jumper" ? "select" : "jumper" });
       else if (edits && (k === "Delete" || k === "Backspace")) removeSelection();
-      else if (edits && arrows[k] && st.parts.length) nudge(arrows[k][0] * (st.side === "solder" ? -1 : 1), arrows[k][1]);
+      else if (edits && arrows[k] && st.parts.length) nudge(...arrows[k]);
       else return;
       e.preventDefault();
     };
