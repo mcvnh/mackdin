@@ -1089,6 +1089,26 @@ test("the plot is saved as a picture, and two signals show their phase shift", a
   expect(png.readUInt32BE(16)).toBeGreaterThan(1200);
 });
 
+test("a logic circuit's truth table, with the shortest formula, sets the inputs from a row", async ({ page }) => {
+  // Q = A·B̅ + A̅·B; every pin has its net's label on it
+  const pins: [string, number, number][] = [["a", 30, 0], ["b", 30, 100], ["a", 170, -10], ["b", 170, 10], ["q", 230, 0], ["q", 370, 0], ["q", 370, 100]];
+  const p = [["logicin", "A", 0, 0, 0, 0, { state: "1", vdd: "5" }], ["logicin", "B", 0, 100, 0, 0, { state: "0", vdd: "5" }], ["xor", "U1", 200, 0, 0, 0, { vdd: "5" }], ["logicprobe", "Q", 400, 0, 0, 0, { vdd: "5" }], ["resistor", "R1", 400, 100, 0, 0, { R: "10k" }], ["ground", "GND1", 430, 100, 0, 0, {}], ...pins.map(([net, x, y], k) => ["label", `NET${k}`, x, y, 0, 0, { net }])];
+  await page.goto("about:blank");
+  await page.goto(`/app#c=${lz.compressToEncodedURIComponent(JSON.stringify({ t: "Exclusive or", p, w: [], a: { kind: "op" } }))}`);
+  await page.getByRole("button", { name: "Duplicate to edit" }).first().click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const view = page.getByLabel("Truth table", { exact: true });
+  await view.getByRole("button", { name: "Make truth table" }).click();
+  const rows = view.locator("tbody tr");
+  await expect(rows).toHaveText(["000", "011", "101", "110"]);
+  await expect(view).toContainText("Q = A·B\u0305 + A\u0305·B");
+  await expect(rows.nth(2)).toHaveClass(/on/);
+  await rows.nth(3).click();
+  await expect(rows.nth(3)).toHaveClass(/on/);
+  // the table stays: only its inputs moved
+  await expect(rows).toHaveCount(4);
+});
+
 test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
   await openExample(page, "slew-rate");
   // the comparison's LM741 swapped for a 5 V part, on the same supply

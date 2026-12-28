@@ -4682,3 +4682,37 @@ textarea.note-input {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+.truth {
+  margin-bottom: 14px;
+}
+.truth-table {
+  min-width: 0;
+}
+.truth-table th,
+.truth-table td {
+  text-align: center;
+  padding: 3px 12px;
+}
+.truth-table td {
+  font-family: var(--mono);
+}
+.truth-table .first {
+  border-left: 1px solid var(--border);
+}
+.truth-table .high {
+  font-weight: 700;
+}
+.truth-table .odd {
+  color: var(--danger);
+}
+.truth-table tbody tr {
+  cursor: pointer;
+}
+.truth-table tbody tr:hover,
+.truth-table tbody tr.on {
+  background: var(--panel-2);
+}
+.truth-sums {
+  margin: 10px 0;
+  line-height: 1.8;
+}

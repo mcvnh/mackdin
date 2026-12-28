@@ -127,6 +127,17 @@ The light on a photodiode, phototransistor or optocoupler adds the shot noise of
 
 **Example.** A 1 kΩ resistor makes about 4 nV/√Hz. In an inverting amplifier with a gain of 10 it gives 41 nV/√Hz at the output, while the 10 kΩ feedback resistor gives only 13.
 
+## Make a truth table
+
+For a circuit of logic gates, put a **Logic input** on each input and a **Logic probe** on each output. Run a *DC op* analysis and choose **Make truth table** above the results.
+
+- The app tries every combination of up to 6 inputs and reads each probe: 1, 0, or **?** when the level is in between.
+- Under the table is the shortest formula for each output, as a sum of products. `·` is AND, `+` is OR and a bar is NOT.
+- Choose a row to set the inputs on the board to it.
+- **Export CSV** saves the table.
+
+Flip-flops, latches, counters and the 555 remember their state, so a circuit with one of them has no truth table. Use a transient run instead.
+
 ## Play a run on the schematic
 
 After a transient run, choose **▶ Play on schematic**. Voltages, current, lamps and motors on the board follow the run, and a line on the plot marks the moment.

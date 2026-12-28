@@ -30,6 +30,7 @@ import { useTranOverloads } from "../sim/useTranStats";
 import { cursorWindow, windowSlice } from "./cursors";
 import { settledWindow } from "../sim/tranStats";
 import { PowerView } from "./PowerView";
+import { TruthView } from "./TruthView";
 
 /** Phase folded into ±180°. */
 const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
@@ -347,6 +348,7 @@ function OpTable({ r }: { r: SimResult }) {
   const csv = () => download("operating-point.csv", ["name,value,unit", ...r.vectors.map((v) => `${name(v.name)},${v.re[0]},${unitOf(v)}`)].join("\n"), "text/csv");
   return (
     <div className="op-wrap">
+      <TruthView />
       <div className="op-toolbar">
         <h4>DC operating point</h4>
         <button className="btn small" onClick={csv}>
