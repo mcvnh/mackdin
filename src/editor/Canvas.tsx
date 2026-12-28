@@ -39,7 +39,10 @@ type Gesture =
   | { kind: "press"; base: Circuit };
 
 
-/** `pageScroll`: a plain wheel scrolls the page instead of panning (a canvas inside a longer page, like the landing page's demo). */
+/** An embedded circuit inside another page: scrolling over it is meant for that page. */
+const inPage = () => !!useStore.getState().embed && window.self !== window.top;
+
+/** `pageScroll`: a plain wheel scrolls the page instead of panning (a canvas inside a longer page, like the landing page's demo). Embeds do the same (inPage). */
 export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const circuit = useStore((s) => s.circuit);
   const view = useStore((s) => s.view);
@@ -176,7 +179,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   useEffect(() => {
     const el = svgRef.current!;
     const onWheel = (e: WheelEvent) => {
-      if (pageScroll && !e.ctrlKey && !e.metaKey) return;
+      if ((pageScroll || inPage()) && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const { view: v, set } = useStore.getState();
       if (e.ctrlKey || e.metaKey) {

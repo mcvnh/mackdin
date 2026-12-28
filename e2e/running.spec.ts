@@ -1,5 +1,5 @@
 import lz from "lz-string";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** Open an example and let it run in time. */
 async function run(page: Page, id: string) {
@@ -74,10 +74,35 @@ test.describe("on a phone, with reduced motion", () => {
   });
 });
 
+const circuit = { t: "RC", p: [["vsin", "V1", 0, 100, 0, 0, { amp: "5", freq: "1k" }], ["resistor", "R1", 60, 0, 0, 0, { R: "1k" }], ["capacitor", "C1", 120, 100, 1, 0, { C: "100n" }], ["ground", "GND1", 0, 180, 0, 0, {}]], w: [[0, 70, 0, 0, 30, 0], [90, 0, 120, 0, 120, 70], [120, 130, 120, 160, 0, 160], [0, 130, 0, 180]], a: { kind: "tran", tran: { step: "10u", stop: "5m", start: "0" } } };
+const EMBED = `/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}`;
+
 test("an embedded circuit can run too", async ({ page }) => {
-  const circuit = { t: "RC", p: [["vsin", "V1", 0, 100, 0, 0, { amp: "5", freq: "1k" }], ["resistor", "R1", 60, 0, 0, 0, { R: "1k" }], ["capacitor", "C1", 120, 100, 1, 0, { C: "100n" }], ["ground", "GND1", 0, 180, 0, 0, {}]], w: [[0, 70, 0, 0, 30, 0], [90, 0, 120, 0, 120, 70], [120, 130, 120, 160, 0, 160], [0, 130, 0, 180]], a: { kind: "tran", tran: { step: "10u", stop: "5m", start: "0" } } };
-  await page.goto(`/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}`);
+  await page.goto(EMBED);
   await page.getByRole("button", { name: "Run live" }).click();
   await expect(clock(page)).toContainText("t =");
   await expect(page.getByTestId("scope").locator("canvas")).toBeVisible();
+});
+
+test("scrolling over an embedded circuit scrolls the page it is in, running or not", async ({ page, baseURL }) => {
+  await page.goto("/help/");
+  await page.setContent(`<body style="margin:0;height:4000px"><iframe src="${baseURL}${EMBED}" style="display:block;margin-top:200px;width:720px;height:480px;border:0"></iframe></body>`);
+  const embed = page.frameLocator("iframe");
+  const part = embed.locator('g.part[data-part="resistor"]');
+  const inFrame = async () => (await part.boundingBox())!.y - (await page.locator("iframe").boundingBox())!.y;
+  const top = () => page.evaluate(() => scrollY);
+  const scrollOver = async (over: Locator) => {
+    await page.evaluate(() => scrollTo(0, 0));
+    const [was, b] = [await inFrame(), (await over.boundingBox())!];
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.wheel(0, 150);
+    await expect.poll(top).toBeGreaterThan(100);
+    expect(Math.abs((await inFrame()) - was)).toBeLessThan(2);
+  };
+  await expect(embed.locator(".bottom")).toContainText("Done");
+  await scrollOver(embed.getByTestId("canvas"));
+  await embed.getByRole("button", { name: "Run live" }).click();
+  await expect(embed.getByTestId("scope")).toBeVisible();
+  await scrollOver(embed.getByTestId("canvas"));
+  await scrollOver(embed.getByTestId("scope"));
 });

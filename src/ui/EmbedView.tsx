@@ -31,7 +31,7 @@ export function EmbedView({ id }: { id: string }) {
   const bottomOpen = useStore((s) => s.bottomOpen);
   const bottomH = useStore((s) => s.bottomH);
   return (
-    <div className={`embed${id === LINK_EMBED ? " in-post" : ""}${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
+    <div className={`embed${window.self !== window.top ? " in-page" : ""}${id === LINK_EMBED ? " in-post" : ""}${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
       <header className="embed-bar">
         <a className="embed-brand" href={openUrl(id)} target="_blank" rel="noreferrer" title="Open in MackDin">
           <svg viewBox="0 0 32 32" width="20" height="20" aria-hidden>
