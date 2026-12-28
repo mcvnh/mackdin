@@ -1,6 +1,6 @@
 # How to run your own SPICE netlist
 
-A *netlist* is a text description of a circuit. MackDin writes one from your drawing each time you run. You never need to look at it, but if you know SPICE you can edit it, for example to run a noise analysis, which the Simulation panel doesn't offer.
+A *netlist* is a text description of a circuit. MackDin writes one from your drawing each time you run. You never need to look at it, but if you know SPICE you can edit it, for example to run a distortion analysis, which the Simulation panel doesn't offer.
 
 ## See the generated netlist
 

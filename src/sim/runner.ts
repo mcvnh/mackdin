@@ -13,7 +13,9 @@ import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
 import { isExpr, namedNets, withExprs } from "../results/exprTraces";
 import { isLoopGain, withLoopGains } from "./loopGain";
-import { mainOptions } from "./mainOptions";
+import { mainOptions as optionsFor } from "./mainOptions";
+import { pinNetName } from "../model/netNames";
+import { NOISE_LABELS, noiseVector, withNoise } from "./noise";
 import { isSetupError, setupState, wiringHint } from "./simState";
 import { runningOn } from "./liveMode";
 import { followStore, setPaused, useRunning } from "./running";
@@ -48,8 +50,8 @@ async function simulateWithRetry(text: string): Promise<SimResult> {
   return { ...r2, warnings: [...(r2.stoppedAt !== undefined ? r2.warnings.slice(0, 1) : []), ...(r2.stoppedAt !== undefined ? r2.warnings.slice(1) : r2.warnings)], ms: r.ms + r2.ms, retried: note };
 }
 
-/** The main analysis of a netlist: its run, and the loop gains its loop probes ask for. */
-const simulateMain = async (nl: NetlistResult) => withLoopGains(await simulateWithRetry(nl.text), nl, simulate);
+/** The main analysis of a netlist: its run, the loop gains its loop probes ask for, and each part's noise. */
+const simulateMain = async (nl: NetlistResult, c: Circuit) => withNoise(await withLoopGains(await simulateWithRetry(nl.text), nl, simulate), nl, c);
 
 /**
  * Everything a run's results depend on, as text: the netlist (moving or renaming nothing electrical
@@ -57,13 +59,16 @@ const simulateMain = async (nl: NetlistResult) => withLoopGains(await simulateWi
  */
 export function runSignature(circuit: Circuit, mode: string, custom: string): string {
   if (mode === "custom") return `custom\n${custom}`;
-  const nl = generateNetlist(circuit, mainOptions(circuit));
+  const nl = generateNetlist(circuit, options(circuit));
   const sweep = sweepTarget(circuit)?.dims.map((d) => `${d.part.name}.${d.param.key}=${d.values.join(" ")}`);
   // the first line is the circuit's title
   return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...(sweep ?? [])].join("\n");
 }
 
-export { mainOptions };
+export { optionsFor as mainOptions, pinNetName };
+
+/** The main run's options: a noise analysis is asked for in the panel, not in the circuit. */
+const options = (c: Circuit) => optionsFor(c, useStore.getState().noise);
 
 let seq = 0;
 let liveSeq = 0;
@@ -71,8 +76,9 @@ let lastMainMs = 0;
 
 /** Pretty names for result vectors: probe labels, I(R1), etc. */
 export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getState().circuit): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = { ...NOISE_LABELS };
   if (!nl) return out;
+  if (nl.noise) for (const p of circuit.parts) out[noiseVector(p.name)] = `Noise of ${p.name}`;
   for (const net of nl.nets.netPoints.keys()) if (net !== "0") out[`v(${net.toLowerCase()})`] = `V(${pinNetName(net, nl, circuit) ?? net})`;
   for (const [id, vec] of nl.currents) {
     const p = circuit.parts.find((x) => x.id === id);
@@ -93,36 +99,6 @@ export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getSta
       if (sn) out[`v(${powerNode(sn)})`] = `P(${p.name})`;
     }
   return out;
-}
-
-/** Parts whose pins name a net best: the active part a designer reasons about, then passives, sources last. */
-const NAME_RANK: Record<string, number> = { Semiconductors: 0, ICs: 0, Amplifiers: 0, Logic: 1, Passive: 2, Sources: 4 };
-/**
- * Pins that name what a net *is*: an output, a collector or drain, a regulator's OUT. An op-amp
- * follower's output net touches both "out" and "−", and is its output, not its input.
- */
-const OUTPUT_PIN = /^(out|q|q̄|c|d|vout|y)$/i;
-
-/**
- * An automatic net name (N001) means nothing to the reader: name it after a pin it touches,
- * "Q1.C", preferring a transistor's or IC's pin over a resistor's. Named nets keep their name.
- */
-export function pinNetName(net: string, nl: NetlistResult, circuit: Circuit): string | null {
-  if (!/^n\d+$/i.test(net)) return null;
-  let best = null as { rank: number; name: string } | null;
-  for (const p of circuit.parts) {
-    const nets = nl.nets.pinNets.get(p.id);
-    if (!nets) continue;
-    const def = getDef(p.type);
-    if (def.category === "Probes & wiring" || p.type === "ground" || p.type === "label") continue;
-    for (let k = 0; k < nets.length; k++) {
-      if (nets[k] !== net || !def.pins[k]) continue;
-      // on a multi-pin part, an output pin names the net better than an input on the same net
-      const rank = (NAME_RANK[def.category] ?? 3) - (def.pins.length > 2 && OUTPUT_PIN.test(def.pins[k].name) ? 0.5 : 0);
-      if (!best || rank < best.rank) best = { rank, name: `${p.name}.${def.pins.length > 2 || !/^\d+$/.test(def.pins[k].name) ? def.pins[k].name : k + 1}` };
-    }
-  }
-  return best?.name ?? null;
 }
 
 /** A sweep's runs of one signal in one hue, light (first value) to dark (last). */
@@ -274,7 +250,8 @@ export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Ci
     // if probes were added or removed since, follow them
     else if (fresh.has(base) || (probeVecs.size && probeVecs.has(base) && !visibleNow)) next[v.name] = { ...next[v.name], visible: true };
   }
-  if (r.kind === "noise") for (const v of r.vectors) next[v.name] = { ...next[v.name], visible: v.name.startsWith("onoise") };
+  // the output's noise to begin with; each part's share is in the table below the plot
+  if (r.kind === "noise") for (const v of r.vectors) if (!traces[v.name] && !isExpr(v.name)) next[v.name] = { ...next[v.name], visible: splitSwept(v.name).base === "onoise_spectrum" };
   useStore.setState({ traces: next });
 }
 
@@ -287,7 +264,7 @@ export function togglePlotVector(vec: string) {
   const r = useStore.getState().result;
   const has = !!r && r.kind !== "op" && r.vectors.some((v) => v.name === vec);
   // `vec` is a name in the circuit as it is now, which the traces may not have caught up with
-  if (!has && traced && !runningOn(useStore.getState())) followNets(generateNetlist(useStore.getState().circuit), useStore.getState().circuit);
+  if (!has && traced && !runningOn(useStore.getState())) followNets(generateNetlist(useStore.getState().circuit, options(useStore.getState().circuit)), useStore.getState().circuit);
   const st = useStore.getState();
   const cur = st.traces[vec];
   const running = runningOn(st);
@@ -349,7 +326,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
       return;
     }
   } else {
-    nl = generateNetlist(st.circuit, mainOptions(st.circuit));
+    nl = generateNetlist(st.circuit, options(st.circuit));
     if (nl.errors.length) {
       asked = false;
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
@@ -370,7 +347,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   useStore.setState({ status: st.engineReady ? "running" : "loading", simError: null, simHint: null });
   try {
     const t0 = performance.now();
-    const r = sweep ? await runSweep(st.circuit, sweep) : nl ? await simulateMain(nl) : await simulateWithRetry(text);
+    const r = sweep ? await runSweep(st.circuit, sweep) : nl ? await simulateMain(nl, st.circuit) : await simulateWithRetry(text);
     lastMainMs = performance.now() - t0;
     if (my !== seq) return;
     const byUser = asked;
@@ -409,10 +386,10 @@ async function runSweep(c: Circuit, s: NonNullable<ReturnType<typeof sweepTarget
   for (const combo of sweepCombos(s.dims)) {
     // one run per combination of the variables' values: "V1=198V, R2=10Ω"
     const cv = s.dims.reduce((cc, d, k) => withValue(cc, d.part.id, d.param.key, combo[k]), c);
-    const nl = generateNetlist(cv, mainOptions(cv));
+    const nl = generateNetlist(cv, options(cv));
     const label = s.dims.map((d, k) => sweepLabel(d.part, d.param, combo[k])).join(", ");
     if (nl.errors.length) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: nl.errors.map((e) => `${label}: ${e}`), warnings: [], ms: 0 };
-    const r = await simulateMain(nl);
+    const r = await simulateMain(nl, cv);
     if (!r.ok) return { ...r, errors: r.errors.map((e) => `${label}: ${e}`) };
     runs.push({ label, r });
   }
@@ -469,7 +446,7 @@ async function runLive() {
   // a slow analysis isn't re-run, but an error about a value the user has since fixed must still go
   const now = useStore.getState();
   if (now.status !== "error" || !now.resultNetlist?.errors.length) return;
-  const main = generateNetlist(now.circuit, mainOptions(now.circuit));
+  const main = generateNetlist(now.circuit, options(now.circuit));
   useStore.setState({ ...(main.errors.length ? setupState(main.errors) : { status: "idle" as const, simError: null, simHint: null }), resultNetlist: main });
 }
 
@@ -508,7 +485,7 @@ export function initSimulation() {
     const mode = running !== runningOn(prev);
     if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
     if (running) return;
-    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow) {
+    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });
     }

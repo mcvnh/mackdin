@@ -46,7 +46,7 @@ const GUIDES: { href: string; title: string; text: string }[] = [
   { href: "/help/getting-started", title: "Getting started", text: "Blow a fuse in two minutes, then build, measure and save a filter in ten." },
   { href: "/help/interface", title: "The editor window", text: "Every panel, button and icon, with numbered pictures." },
   { href: "/help/workflows", title: "Common workflows", text: "An LED resistor, supply ripple, part tolerances, a PCB." },
-  { href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the four analyses, and which one answers your question." },
+  { href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the analyses, and which one answers your question." },
   { href: "/help/troubleshooting", title: "Troubleshooting", text: "What each message means and how to fix it." },
   { href: "/help/faq", title: "Questions and answers", text: "Accounts, limits, browsers, and where your circuits are kept." },
 ];

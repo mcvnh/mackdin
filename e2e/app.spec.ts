@@ -1015,6 +1015,23 @@ test("an expression stays on the plot when the circuit changes, until it is remo
   await expect(row).toHaveCount(0);
 });
 
+test("a noise run names the loudest part, and AC is unchanged after it", async ({ page }) => {
+  await openExample(page, "opamp-inverting");
+  await page.getByRole("tab", { name: "Noise", exact: true }).click();
+  await expect(page.getByLabel("Noise output")).toHaveValue("out");
+  await expect(page.getByLabel("Noise input source")).toHaveValue("V1");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  // 1 kΩ and a gain of 10: 10·√(4kTR) = 40.7 nV/√Hz
+  const first = page.getByRole("table", { name: "Noise by part" }).locator("tbody tr").first();
+  await expect(first).toContainText("Rin");
+  await expect(first).toContainText("40.7 nV/√Hz");
+  await expect(page.getByText(/^U1: modelled without noise/)).toBeVisible();
+  await page.getByRole("tab", { name: "AC", exact: true }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.locator(".u-title").filter({ hasText: "Phase" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Noise by part" })).toHaveCount(0);
+});
+
 test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
   await openExample(page, "slew-rate");
   // the comparison's LM741 swapped for a 5 V part, on the same supply

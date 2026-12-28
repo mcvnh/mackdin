@@ -85,6 +85,21 @@ An AC run shows two plots: magnitude and phase.
 - **dB** or **Linear** sets the magnitude scale.
 - **Unwrapped** or **±180°** sets how phase is drawn.
 
+## Read a noise run
+
+The plot shows noise density: volts for each square root of a hertz of bandwidth. **Output noise** is ticked to begin with. Tick a part to compare its share.
+
+Beside the plot:
+
+- **RMS** is the total over the band. Place both cursors to total only the band between them.
+- **Peak to peak** is 6.6 times the RMS. Noise stays inside it 99.9 % of the time, so it is about what a scope shows.
+- **Referred to** the input source is the output noise divided by the gain: compare it with your signal.
+- **Share** is each part's part of the noise power. Noise adds as squares, so a part that makes half as many volts matters only a quarter as much. Improve the top part first.
+
+Densities are read at 1 kHz, or at cursor A if you place it.
+
+**Example.** A 1 kΩ resistor makes about 4 nV/√Hz. In an inverting amplifier with a gain of 10 it gives 41 nV/√Hz at the output, while the 10 kΩ feedback resistor gives only 13.
+
 ## Play a run on the schematic
 
 After a transient run, choose **▶ Play on schematic**. Voltages, current, lamps and motors on the board follow the run, and a line on the plot marks the moment.

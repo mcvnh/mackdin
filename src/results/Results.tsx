@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
+import { NoiseView } from "./NoiseView";
 import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
 import { download, interp, magDb, phaseDeg, toCSV, unitOf, xInfo } from "./data";
@@ -574,7 +575,7 @@ function Charts({ r }: { r: SimResult }) {
     });
     // the left axis carries everything but currents; label it with their unit when they share one
     const left = [...new Set(visible.filter((v) => v.type !== "current").map(unitOf))];
-    const units: [string, string] = [r.kind === "noise" ? "V/√Hz" : left.length === 1 ? left[0] : left.length ? "" : "V", "A"];
+    const units: [string, string] = [left.length === 1 ? left[0] : left.length ? "" : "V", "A"];
     const first = spectra?.values().next().value;
     if (spectra && first && span) {
       // show up to the 40th harmonic of the AC sources (zoom out by double-clicking for the rest)
@@ -596,9 +597,9 @@ function Charts({ r }: { r: SimResult }) {
         />
       );
     } else if (mode === "stack") {
-      plots = visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
+      plots = visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
     } else {
-      plots = <Plot x={x} series={visible.map(toSeries)} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
+      plots = <Plot x={x} series={visible.map(toSeries)} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
     }
   }
 
@@ -612,6 +613,7 @@ function Charts({ r }: { r: SimResult }) {
 
   // the power table takes the place of the plot and of what is measured on it
   const tableOnly = mode === "power" && !!nl;
+  const noiseTable = r.kind === "noise" && !!nl?.noise && x.length > 1;
   const swept = visible.some((v) => splitSwept(v.name).run);
 
   return (
@@ -710,7 +712,10 @@ function Charts({ r }: { r: SimResult }) {
             <PowerView r={r} />
           </div>
         ) : (
-        <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
+          <div className={noiseTable ? "beside" : "alone"}>
+            <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
+            {noiseTable && <NoiseView r={r} />}
+          </div>
         )}
         {!tableOnly && <div className={`chart-below${swept ? " swept" : ""}`}>
           {mode !== "spectrum" && swept && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}

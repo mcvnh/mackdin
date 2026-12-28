@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore, type FlowMode } from "../store/store";
+import { extractNets } from "../model/nets";
+import { noiseOutputs, noiseSetup, noiseSources } from "../model/noise";
 import { runningOn, type LiveMode } from "../sim/liveMode";
 import { runMain, lastRunWasSlow } from "../sim/runner";
 import { DEFAULT_TEMP, SWEEPABLE } from "../model/netlist";
@@ -10,10 +12,11 @@ import type { PartInstance } from "../model/types";
 import { getDef } from "../parts/library";
 import { useDraft } from "./useDraft";
 
-const KINDS: { kind: AnalysisKind; label: string; hint: string }[] = [
+const KINDS: { kind: AnalysisKind; noise?: boolean; label: string; hint: string }[] = [
   { kind: "op", label: "DC op", hint: "Node voltages and branch currents at DC" },
   { kind: "dc", label: "DC sweep", hint: "Sweep a source and plot the response" },
   { kind: "ac", label: "AC", hint: "Small-signal frequency response (Bode)" },
+  { kind: "ac", noise: true, label: "Noise", hint: "Noise at an output over frequency, and which parts make it" },
   { kind: "tran", label: "Transient", hint: "Waveforms over time" },
 ];
 
@@ -97,11 +100,13 @@ export function AnalysisPanel() {
   const custom = useStore((s) => s.netlistMode === "custom");
   const lesson = useStore((s) => s.lesson);
   const running = useStore(runningOn);
+  const noise = useStore((s) => s.noise);
   const upd = (fn: (d: AnalysisConfig) => void) =>
     commit((d) => {
       fn(d.analysis);
     });
   const sources = parts.filter((p) => SWEEPABLE.has(p.type));
+  const isOn = (k: (typeof KINDS)[number]) => a.kind === k.kind && (k.kind !== "ac" || noise.on === !!k.noise);
 
   return (
     <section className="analysis" aria-label="Simulation">
@@ -118,18 +123,20 @@ export function AnalysisPanel() {
       <div className="seg kinds" role="tablist" aria-label="Analysis type">
         {KINDS.map((k) => (
           <button
-            key={k.kind}
+            key={k.label}
             role="tab"
-            aria-selected={a.kind === k.kind}
-            className={a.kind === k.kind ? "on" : ""}
+            aria-selected={isOn(k)}
+            className={isOn(k) ? "on" : ""}
             title={k.hint}
-            onClick={() =>
-              upd((d) => {
-                d.kind = k.kind;
-                // a DC sweep still on its 0–5 V default follows the source being swept
-                if (k.kind === "dc") fitDcRange(d, parts);
-              })
-            }
+            onClick={() => {
+              if (noise.on !== !!k.noise) set({ noise: { ...noise, on: !!k.noise } });
+              if (a.kind !== k.kind || k.kind === "dc")
+                upd((d) => {
+                  d.kind = k.kind;
+                  // a DC sweep still on its 0–5 V default follows the source being swept
+                  if (k.kind === "dc") fitDcRange(d, parts);
+                });
+            }}
           >
             {k.label}
           </button>
@@ -145,6 +152,7 @@ export function AnalysisPanel() {
         )}
         {a.kind === "ac" && (
           <>
+            {noise.on && <NoiseFields />}
             <label className="afield">
               <span>Sweep</span>
               <select className="input" value={a.ac.sweep} onChange={(e) => upd((d) => void (d.ac.sweep = e.target.value as "dec"))}>
@@ -156,7 +164,7 @@ export function AnalysisPanel() {
             <Field label={a.ac.sweep === "lin" ? "Points" : `Points / ${a.ac.sweep === "dec" ? "decade" : "octave"}`} value={a.ac.points} onCommit={(v) => upd((d) => void (d.ac.points = v))} />
             <Field label="Start" unit="Hz" value={a.ac.fstart} onCommit={(v) => upd((d) => void (d.ac.fstart = v))} />
             <Field label="Stop" unit="Hz" value={a.ac.fstop} onCommit={(v) => upd((d) => void (d.ac.fstop = v))} />
-            <p className="muted small span2">Sources with an AC magnitude drive the sweep (sine sources have AC 1 by default).</p>
+            {!noise.on && <p className="muted small span2">Sources with an AC magnitude drive the sweep (sine sources have AC 1 by default).</p>}
           </>
         )}
         {a.kind === "dc" && (
@@ -202,6 +210,42 @@ export function AnalysisPanel() {
       </button>
       {live && !running && lastRunWasSlow() && <p className="note">This analysis is slow, so live mode only updates the schematic values. Press Run to refresh plots.</p>}
     </section>
+  );
+}
+
+/** The output to look at and the input its noise is referred to. */
+function NoiseFields() {
+  const circuit = useStore((s) => s.circuit);
+  const noise = useStore((s) => s.noise);
+  const set = useStore((s) => s.set);
+  const nets = useMemo(() => extractNets(circuit), [circuit]);
+  const setup = useMemo(() => noiseSetup(circuit, nets, noise), [circuit, nets, noise]);
+  const outs = noiseOutputs(circuit, nets);
+  const sources = noiseSources(circuit);
+  if (typeof setup === "string") return <p className="note span2">{setup}</p>;
+  return (
+    <>
+      <label className="afield">
+        <span>Output</span>
+        <select className="input" aria-label="Noise output" value={setup.out} onChange={(e) => set({ noise: { ...noise, out: e.target.value } })}>
+          {outs.map((o) => (
+            <option key={o.net} value={o.name}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="afield">
+        <span>Input source</span>
+        <select className="input" aria-label="Noise input source" value={setup.source} onChange={(e) => set({ noise: { ...noise, source: e.target.value } })}>
+          {sources.map((s) => (
+            <option key={s.id} value={s.name}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
   );
 }
 

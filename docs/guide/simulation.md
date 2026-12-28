@@ -75,6 +75,7 @@ The bottom panel shows the [results](results.md).
 | **DC op** | What is every voltage and current at rest? | Is this transistor biased correctly? |
 | **DC sweep** | What happens as I raise a source? | At what input voltage does this gate switch? |
 | **AC** | How does it treat each frequency? | Where does this filter cut off? |
+| **Noise** | How quiet is it? | Can this amplifier see a 10 µV signal? |
 | **Transient** | What happens over time? | How big is the ripple on this supply? |
 
 ### DC op
@@ -101,6 +102,21 @@ MackDin suggests a range that suits the source.
 At least one source needs an **AC magnitude**. Sine sources have it set to 1, so the output reads directly as gain.
 
 AC analysis assumes small signals. It won't show clipping or an op-amp that is too slow for a large swing. If an op-amp's output is stuck at a supply rail, the response means nothing: with **Live** on, a warning names the op-amp.
+
+### Noise
+
+Noise shows how much an output wanders with no signal on it, and which parts are to blame. It uses the AC analysis's frequency range.
+
+1. Choose **Noise**.
+2. Under **Output**, pick the net to look at. A voltage probe there gives it a name.
+3. Under **Input source**, pick the source that stands for your sensor or signal.
+4. Choose **Run simulation**. [Reading a noise run](results.md#read-a-noise-run) explains the numbers.
+
+Resistors, diodes and transistors add the noise physics gives them. Op-amp ICs add their datasheet's voltage noise, its rise at low frequencies, and the noise current of their inputs. The rise is approximate, and the LM741 has none, because its datasheet gives no figure.
+
+Ideal op-amps, comparators, regulators and the 555 add no noise here, though real ones do. The results name them.
+
+The choice of Noise, its output and its input belong to the open session: a saved or shared circuit opens on AC instead.
 
 ### Transient
 

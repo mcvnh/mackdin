@@ -125,6 +125,8 @@ interface State {
   playing: boolean;
   /** plot cursors A and B (x values): their span is the window measurements and part stats use */
   plotCursors: { a?: number; b?: number };
+  /** with `on`, the AC analysis works out noise instead: at which net, referred to which source ('' chooses) */
+  noise: { on: boolean; out: string; source: string };
   /** expressions added to the plot, worked out again for every run (src/results/exprTraces.ts) */
   exprs: string[];
   /** why an expression has no value in the present result */
@@ -278,6 +280,7 @@ export const useStore = create<Store>()((set, get) => ({
   playT: null,
   playing: false,
   plotCursors: {},
+  noise: { on: false, out: "", source: "" },
   exprs: [],
   exprErrors: {},
   netlistMode: "schematic",
@@ -362,6 +365,7 @@ export const useStore = create<Store>()((set, get) => ({
       playT: null,
       playing: false,
       plotCursors: {},
+      noise: { on: false, out: "", source: "" },
       exprs: [],
       exprErrors: {},
       netlistMode: "schematic",

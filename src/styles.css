@@ -4225,7 +4225,7 @@ textarea.note-input {
 .chart-below.swept > * {
   max-height: none;
 }
-.chart-main:has(> .chart-below.swept) > .plots {
+.chart-main:has(> .chart-below.swept) > :is(.alone, .beside) > .plots {
   min-height: 50%;
 }
 /* a sweep's worst case per signal, with the run it came from */
@@ -4541,4 +4541,40 @@ textarea.note-input {
 }
 .power-table tr.on td {
   background: var(--accent-soft);
+}
+
+/* noise: totals and each part's share, beside the plot (under it where there is no room) */
+.chart-main > .alone {
+  display: contents;
+}
+.chart-main > .beside {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.beside > .plots {
+  min-width: 0;
+}
+.noise-view {
+  flex: 0 1 380px;
+  min-width: 280px;
+  overflow: auto;
+  padding: 6px 12px;
+  border-left: 1px solid var(--border);
+}
+.noise-view p {
+  margin: 4px 0;
+}
+@media (max-width: 900px) {
+  .chart-main > .beside {
+    display: block;
+    overflow-y: auto;
+  }
+  .beside > .plots {
+    height: 200px;
+  }
+  .noise-view {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
 }

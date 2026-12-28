@@ -1,4 +1,5 @@
 import type { NetlistOptions } from "../model/netlist";
+import type { NoiseWanted } from "../model/noise";
 import type { Circuit, PartInstance } from "../model/types";
 import { getDef, isUserType } from "../parts/library";
 
@@ -15,7 +16,7 @@ const needsPinCurrents = (p: PartInstance) => {
  * Options for the main run. A transient or operating point run measures the pins of the parts whose
  * power needs it: to check it against the package, and for the power table.
  */
-export function mainOptions(c: Circuit): NetlistOptions {
+export function mainOptions(c: Circuit, noise?: NoiseWanted & { on: boolean }): NetlistOptions {
   const kind = c.analysis.kind;
-  return kind === "tran" || kind === "op" ? { analysis: "main", saveCurrents: true, pinCurrents: needsPinCurrents } : { analysis: "main", saveCurrents: true };
+  return kind === "tran" || kind === "op" ? { analysis: "main", saveCurrents: true, pinCurrents: needsPinCurrents } : { analysis: "main", saveCurrents: true, ...(noise?.on && kind === "ac" ? { noise: { out: noise.out, source: noise.source } } : {}) };
 }

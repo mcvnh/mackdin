@@ -2790,25 +2790,35 @@ interface OpampModel {
   supply: [min: number, max: number];
   /** how far the inputs may go below V− and above V+ (negative: they must stay inside the rail), as guaranteed */
   cm: [below: number, above: number];
+  /**
+   * voltage noise in the flat part (nV/√Hz), the corner below which it rises as 1/f (Hz), and the
+   * current noise of each input (pA/√Hz)
+   */
+  noise: [volts: number, corner: number, amps: number];
 }
 
 /*
  * Supply and input ranges: the makers' datasheets, read 2026-12-28. The LM741's and TL072's least
  * supplies are the lower of the figures TI gives for the family (the uA741's ±5 V, the TL072's 4.5 V):
  * both are often run below the ±10 V and ±5 V of the older sheets.
+ *
+ * Noise: the same datasheets. None gives a corner: it is worked out from a second density or from the
+ * noise graph, so it is approximate. The LM358's, LM324's and LM741's current noise isn't given
+ * either: it is the shot noise of their bias current, √(2qI). The LM741's sheet has no noise figures:
+ * 20 nV is TI's for the uA741, and with no corner known it is flat here.
  */
 export const OPAMPS: Record<string, OpampModel> = {
-  LM358: { label: "LM358 (single supply, 1 MHz)", a: 100e3, gbw: 1e6, sr: 0.3e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.5e-3, rout: 50, supply: [3, 32], cm: [0, -1.5] },
-  LM741: { label: "LM741 (classic, 1 MHz)", a: 200e3, gbw: 1e6, sr: 0.5e6, voh: 1, vol: 1, vos: 1e-3, ib: 80e-9, iq: 1.7e-3, rout: 75, supply: [10, 44], cm: [-3, -3] },
-  TL072: { label: "TL072 (JFET, 3 MHz, fast)", a: 200e3, gbw: 3e6, sr: 13e6, voh: 1.5, vol: 1.5, vos: 3e-3, ib: 65e-12, iq: 1.4e-3, rout: 50, supply: [4.5, 36], cm: [-4, -4] },
-  MCP6002: { label: "MCP6002 (rail-to-rail, low power)", a: 100e3, gbw: 1e6, sr: 0.6e6, voh: 0.025, vol: 0.025, vos: 2e-3, ib: 1e-12, iq: 0.1e-3, rout: 100, supply: [1.8, 7], cm: [0.3, 0.3] },
-  LM324: { label: "LM324 (quad LM358, single supply)", a: 100e3, gbw: 1.2e6, sr: 0.5e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.7e-3, rout: 50, supply: [3, 32], cm: [0, -1.5] },
-  NE5532: { label: "NE5532 (low-noise audio, 10 MHz)", a: 100e3, gbw: 10e6, sr: 9e6, voh: 1.5, vol: 1.5, vos: 0.5e-3, ib: 200e-9, iq: 4e-3, rout: 30, supply: [10, 36], cm: [-3, -3] },
-  OPA2134: { label: "OPA2134 (hi-fi audio, FET input)", a: 1e6, gbw: 8e6, sr: 20e6, voh: 1, vol: 1, vos: 0.5e-3, ib: 5e-12, iq: 4e-3, rout: 30, supply: [5, 36], cm: [-2.5, -3.5] },
-  LMV358: { label: "LMV358 (cheap rail-to-rail out, 5 V)", a: 100e3, gbw: 1e6, sr: 1e6, voh: 0.01, vol: 0.01, vos: 1.7e-3, ib: 15e-9, iq: 0.1e-3, rout: 100, supply: [2.7, 5.5], cm: [0, -1] },
-  OPA333: { label: "OPA333 (zero-drift precision, µV offset)", a: 1e6, gbw: 350e3, sr: 0.16e6, voh: 0.03, vol: 0.03, vos: 2e-6, ib: 70e-12, iq: 17e-6, rout: 200, supply: [1.8, 7], cm: [0.1, 0.1] },
-  AD8605: { label: "AD8605 (precision CMOS rail-to-rail)", a: 1e6, gbw: 10e6, sr: 5e6, voh: 0.02, vol: 0.02, vos: 20e-6, ib: 1e-12, iq: 1e-3, rout: 50, supply: [2.7, 6], cm: [0, 0] },
-  OPA356: { label: "OPA356 (high-speed, 200 MHz)", a: 30e3, gbw: 200e6, sr: 300e6, voh: 0.1, vol: 0.1, vos: 2e-3, ib: 3e-12, iq: 8.3e-3, rout: 20, supply: [2.5, 7.5], cm: [0.1, -1.5] },
+  LM358: { label: "LM358 (single supply, 1 MHz)", a: 100e3, gbw: 1e6, sr: 0.3e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.5e-3, rout: 50, supply: [3, 32], cm: [0, -1.5], noise: [39, 15, 0.12] },
+  LM741: { label: "LM741 (classic, 1 MHz)", a: 200e3, gbw: 1e6, sr: 0.5e6, voh: 1, vol: 1, vos: 1e-3, ib: 80e-9, iq: 1.7e-3, rout: 75, supply: [10, 44], cm: [-3, -3], noise: [20, 0, 0.16] },
+  TL072: { label: "TL072 (JFET, 3 MHz, fast)", a: 200e3, gbw: 3e6, sr: 13e6, voh: 1.5, vol: 1.5, vos: 3e-3, ib: 65e-12, iq: 1.4e-3, rout: 50, supply: [4.5, 36], cm: [-4, -4], noise: [17.3, 80, 0.01] },
+  MCP6002: { label: "MCP6002 (rail-to-rail, low power)", a: 100e3, gbw: 1e6, sr: 0.6e6, voh: 0.025, vol: 0.025, vos: 2e-3, ib: 1e-12, iq: 0.1e-3, rout: 100, supply: [1.8, 7], cm: [0.3, 0.3], noise: [24.4, 320, 0.0006] },
+  LM324: { label: "LM324 (quad LM358, single supply)", a: 100e3, gbw: 1.2e6, sr: 0.5e6, voh: 1.5, vol: 0.02, vos: 2e-3, ib: 45e-9, pnp: true, iq: 0.7e-3, rout: 50, supply: [3, 32], cm: [0, -1.5], noise: [35, 22, 0.12] },
+  NE5532: { label: "NE5532 (low-noise audio, 10 MHz)", a: 100e3, gbw: 10e6, sr: 9e6, voh: 1.5, vol: 1.5, vos: 0.5e-3, ib: 200e-9, iq: 4e-3, rout: 30, supply: [10, 36], cm: [-3, -3], noise: [4.9, 47, 0.7] },
+  OPA2134: { label: "OPA2134 (hi-fi audio, FET input)", a: 1e6, gbw: 8e6, sr: 20e6, voh: 1, vol: 1, vos: 0.5e-3, ib: 5e-12, iq: 4e-3, rout: 30, supply: [5, 36], cm: [-2.5, -3.5], noise: [7.7, 90, 0.003] },
+  LMV358: { label: "LMV358 (cheap rail-to-rail out, 5 V)", a: 100e3, gbw: 1e6, sr: 1e6, voh: 0.01, vol: 0.01, vos: 1.7e-3, ib: 15e-9, iq: 0.1e-3, rout: 100, supply: [2.7, 5.5], cm: [0, -1], noise: [34.7, 260, 0.21] },
+  OPA333: { label: "OPA333 (zero-drift precision, µV offset)", a: 1e6, gbw: 350e3, sr: 0.16e6, voh: 0.03, vol: 0.03, vos: 2e-6, ib: 70e-12, iq: 17e-6, rout: 200, supply: [1.8, 7], cm: [0.1, 0.1], noise: [55, 0, 0.1] },
+  AD8605: { label: "AD8605 (precision CMOS rail-to-rail)", a: 1e6, gbw: 10e6, sr: 5e6, voh: 0.02, vol: 0.02, vos: 20e-6, ib: 1e-12, iq: 1e-3, rout: 50, supply: [2.7, 6], cm: [0, 0], noise: [6.3, 600, 0.01] },
+  OPA356: { label: "OPA356 (high-speed, 200 MHz)", a: 30e3, gbw: 200e6, sr: 300e6, voh: 0.1, vol: 0.1, vos: 2e-3, ib: 3e-12, iq: 8.3e-3, rout: 20, supply: [2.5, 7.5], cm: [0.1, -1.5], noise: [4.5, 350000, 0.05] },
 };
 
 function opampSubckt(name: string, m: OpampModel): string {
@@ -2831,6 +2841,54 @@ Bsrc vp out I=${softRamp("V(t)-V(out)", 1e-3)}/${m.rout}
 Bsnk out vn I=${softRamp("V(out)-V(t)", 1e-3)}/${m.rout}
 Iq vp vn ${m.iq}
 .ends OC_OP_${name}`;
+}
+
+const K_BOLTZMANN = 1.380649e-23;
+/** What a resistor's thermal noise is worked out at: 27 °C. ngspice scales it with the run's temperature. */
+const FOUR_KT = 4 * K_BOLTZMANN * 300.15;
+
+/**
+ * The same model with the op-amp's own noise, for a noise analysis. (Other runs do without it: noise
+ * sources do nothing there but add nodes.) A resistor's thermal noise is the voltage noise, put in
+ * series with the + input; a current through that resistor gives it 1/f noise, and Vref takes the
+ * offset that current makes away again. Two more resistors drive the inputs' current noise. The
+ * resistors that only make the model work are quiet.
+ */
+function noisyOpamp(name: string, m: OpampModel): string {
+  const [en, corner, inp] = [m.noise[0] * 1e-9, m.noise[1], m.noise[2] * 1e-12];
+  const r = en ** 2 / FOUR_KT;
+  const bias = 1e-6;
+  const kf = (en ** 2 * corner) / (r * bias) ** 2;
+  const g = inp / Math.sqrt(FOUR_KT * 1e6);
+  return opampSubckt(name, m)
+    .replace(" inp inn out vp vn", " ext inn out vp vn")
+    .replace(/^(R(?:in|x) .*)$/gm, "$1 noisy=0")
+    .replace(
+      /^\.ends/m,
+      `Ren ne 0 RN ${r}
+Ien 0 ne ${bias}
+Vref nr 0 ${r * bias}
+En ext inp nr ne 1
+.model RN R(kf=${kf} af=2)
+Rnp np 0 1Meg
+Gnp 0 ext np 0 ${g}
+Rnn nn 0 1Meg
+Gnn 0 inn nn 0 ${g}
+.ends`,
+    );
+}
+
+/**
+ * A deck for a noise analysis: its op-amp ICs, those inside components too, get their noise, and the
+ * resistors that only make a behavioural part work (a gate's output, a comparator's, the ideal
+ * op-amp's insides) lose theirs, which means nothing.
+ */
+export function withNoiseModels(deck: string): string {
+  const behaving = new Set([...deck.matchAll(/^(B\w*?)(?:_\w+)? /gm)].map((m) => m[1]));
+  return deck
+    .replace(/^\.subckt OC_OP_(\w+) [\s\S]*?^\.ends OC_OP_\1$/gm, (block, name: string) => (OPAMPS[name] ? noisyOpamp(name, OPAMPS[name]) : block))
+    .replace(/^\.subckt (OC_OPAMP|OC_NE555(?:_DC)?) [\s\S]*?^\.ends/gm, (block) => block.replace(/^(R\S* .*)$/gm, "$1 noisy=0"))
+    .replace(/^R(B\w*?)_\w+ .*$/gm, (line, owner: string) => (behaving.has(owner) ? `${line} noisy=0` : line));
 }
 
 const OPAMP5_PINS = [

@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { eng } from "../model/units";
-import { interp, tickLabels } from "./data";
+import { interp, logLabels, tickLabels } from "./data";
 import { useStore } from "../store/store";
 
 export interface PlotSeries {
@@ -31,6 +31,8 @@ interface Props {
   title?: string;
   /** playback position on the x axis: a solid line */
   marker?: number | null;
+  /** a logarithmic left axis, for a density that covers decades */
+  yLog?: boolean;
 }
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
@@ -38,7 +40,10 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 /** Axis width for its labels (about 6.3 px a character), so a longer one isn't cut off. */
 const labelRoom = (_u: uPlot, labels: string[] | null) => Math.max(62, Math.ceil(Math.max(0, ...(labels ?? []).map((l) => l?.length ?? 0)) * 6.3) + 16);
 
-export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title, marker = null }: Props) {
+/** A logarithmic axis has no place for zero: leave a gap there. */
+const onAxis = (ys: number[], log: boolean) => (log ? ys.map((y) => (y > 0 ? y : null)) : ys);
+
+export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title, marker = null, yLog = false }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
   const cur = useRef(cursors);
@@ -51,7 +56,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
   mark.current = marker;
 
   const theme = useStore((s) => s.theme);
-  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme]);
+  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme, yLog]);
 
   useEffect(() => {
     const host = el.current!;
@@ -66,7 +71,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
       title,
       legend: { show: true, live: true },
       cursor: { sync: { key: sync }, drag: { x: true, y: false, setScale: true }, points: { size: 6 } },
-      scales: { x: { time: false, distr: xLog ? 3 : 1 }, V: { auto: true }, A: { auto: true } },
+      scales: { x: { time: false, distr: xLog ? 3 : 1 }, V: { auto: true, ...(yLog ? { distr: 3 as const } : {}) }, A: { auto: true } },
       axes: [
         {
           ...axisBase,
@@ -78,7 +83,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
         {
           ...axisBase,
           scale: onlyRight ? "A" : "V",
-          values: (_u, vals) => tickLabels(vals, onlyRight ? (yUnits[1] ?? "") : yUnits[0]),
+          values: (_u, vals) => (yLog ? logLabels(vals, yUnits[0]) : tickLabels(vals, onlyRight ? (yUnits[1] ?? "") : yUnits[0])),
           size: labelRoom,
         },
         ...(twoAxes
@@ -167,7 +172,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
         ],
       },
     };
-    const data: uPlot.AlignedData = [x, ...series.map((s) => s.values)];
+    const data: uPlot.AlignedData = [x, ...series.map((s) => onAxis(s.values, yLog))];
     const u = new uPlot(opts, data, host);
     plot.current = u;
 
@@ -230,7 +235,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
     const prev = lastData.current;
     if (arr.length === prev.length && arr.every((a, i) => a === prev[i])) return;
     lastData.current = arr;
-    plot.current?.setData(arr as uPlot.AlignedData, true);
+    plot.current?.setData([x, ...series.map((s) => onAxis(s.values, yLog))] as uPlot.AlignedData, true);
   });
 
   useEffect(() => {

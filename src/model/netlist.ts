@@ -1,6 +1,7 @@
-import { getDef, powerNode } from "../parts/library";
+import { getDef, powerNode, withNoiseModels } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
+import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } from "./noise";
 import { flybackWarnings } from "./flyback";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
@@ -22,6 +23,8 @@ export interface NetlistResult {
   loops: { name: string; element: string; node: string; current: string; vector: string }[];
   /** part id -> extra live currents (PartDef.channels) */
   channelVectors: Map<string, string[]>;
+  /** a noise run: the net it looks at, by the name it is shown by, and the source it is referred to */
+  noise?: NoiseSetup;
 }
 
 export interface NetlistOptions {
@@ -34,6 +37,8 @@ export interface NetlistOptions {
    * multi-pin parts whose power it needs)
    */
   pinCurrents?: boolean | ((p: PartInstance) => boolean);
+  /** work out the noise over the AC analysis's frequencies, in place of the response */
+  noise?: NoiseWanted;
 }
 
 const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
@@ -102,6 +107,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const channelVectors = new Map<string, string[]>();
   const loops: NetlistResult["loops"] = [];
   let senseCount = 0;
+  const noisy = opts.analysis === "main" && c.analysis.kind === "ac" && !!opts.noise;
 
   const elements = c.parts.filter((p) => getDef(p.type).spice);
   if (!elements.length) errors.push("The circuit is empty: add some components.");
@@ -175,7 +181,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       // ngspice can't write some device currents in every analysis (and then aborts), so only save safe ones
       const kind = opts.analysis === "op" ? "op" : c.analysis.kind;
       if (cur.save && (kind === "op" || kind === "tran" || (kind === "dc" && inst.type !== "capacitor"))) saves.push(cur.save);
-      if (inst.type === "loop_probe" && opts.analysis === "main" && c.analysis.kind === "ac" && !pinNets.includes("0")) {
+      if (inst.type === "loop_probe" && opts.analysis === "main" && c.analysis.kind === "ac" && !noisy && !pinNets.includes("0")) {
         const vector = `loop(${inst.name.toLowerCase()})`;
         loops.push({ name: inst.name, element: primary, node: `v(${emitNets[0].toLowerCase()})`, current: cur.vector, vector });
         probes.push({ label: `Loop gain (${inst.name})`, vector });
@@ -242,11 +248,23 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     else if (opts.analysis === "main") errors.push("DC sweep needs a voltage or current source to sweep.");
   }
 
+  let noise: NoiseSetup | undefined;
+  if (noisy && elements.length) {
+    const found = noiseSetup(c, nets, opts.noise!);
+    if (typeof found === "string") errors.push(found);
+    else {
+      noise = found;
+      const name = spiceNames.get(found.sourceId)!;
+      const k = lines.findIndex((l) => l.split(" ")[0] === name);
+      if (k >= 0) lines[k] = drivenBy(lines[k]);
+    }
+  }
+
   // extra directives may come from someone else's file or link: nothing that runs outside the circuit
   const blocked = c.analysis.extra.split("\n").find((l) => UNSAFE.test(l));
   if (blocked) errors.push(`Extra SPICE directives can't use ${blocked.trim().split(/\s+/)[0]} (no .control blocks or file includes).`);
 
-  const text = [
+  const deck = [
     `* ${c.title || "MackDin"}`,
     ...[...includes].map((f) => `.include ${f}`),
     ...lines,
@@ -257,12 +275,13 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ...(temp ? [`.temp ${sv(temp)}`] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
     ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
-    ...(opts.analysis === "main" ? [analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
+    ...(opts.analysis === "main" ? [noise ? noiseLine(c.analysis, noise.net, spiceNames.get(noise.sourceId)!) : analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && extra ? [extra] : []),
     // definitions are needed by every run (live, sweeps), not only the main analysis
     ...(opts.analysis !== "main" ? definitions(c.analysis.extra) : []),
     ".end",
   ].join("\n");
+  const text = noise ? withNoiseModels(deck) : deck;
 
   // ngspice hangs on a name with no value. (A component's inside, "none", is checked where it's used:
   // its names are its settings.)
@@ -270,7 +289,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     for (const u of undefinedNames(text)) errors.push(undefinedMessage(u.name, u.inside ? `${u.at} (inside ${u.inside})` : (used.get(u.at.toUpperCase()) ?? u.at)));
 
   // without one, every signal is zero at every frequency: a flat line that looks like a result
-  if (opts.analysis === "main" && c.analysis.kind === "ac" && elements.length && !loops.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {
+  if (opts.analysis === "main" && c.analysis.kind === "ac" && !noisy && elements.length && !loops.length && !/^[VI]\S*\s.*\sAC\s+(?!0*\.?0*(\s|$))/im.test(text)) {
     const sources = elements.filter((p) => getDef(p.type).params.some((q) => q.key === "ac")).map((p) => p.name);
     errors.push(
       sources.length
@@ -279,5 +298,5 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     );
   }
 
-  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors, loops };
+  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors, loops, ...(noise ? { noise } : {}) };
 }

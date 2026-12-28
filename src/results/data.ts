@@ -13,7 +13,7 @@ const isMotorSpeed = (name: string) => /^v\(r[^()]*_w\)$/i.test(name);
 const isPower = (name: string) => /^v\(v[^()]*_pw\)$/i.test(name);
 
 export const unitOf = (v: Vector) =>
-  v.type === "current" ? "A" : v.type === "power" ? "W" : v.type === "resistance" ? "Ω" : v.type === "conductance" ? "S" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
+  v.type === "current" ? "A" : v.type === "current-density" ? "A/√Hz" : v.type === "power" ? "W" : v.type === "resistance" ? "Ω" : v.type === "conductance" ? "S" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
 
 /** Floor for magnitudes in dB: a net with no AC on it (a supply rail) would otherwise be −∞ dB and wreck the axis. */
 export const DB_FLOOR = -200;
@@ -116,5 +116,16 @@ export function tickLabels(ticks: (number | null)[], unit: string): string[] {
     // a tick that should be zero can come out as 1e-17
     if (Math.abs(v) < step * 1e-6) return eng(0, unit);
     return eng(v, unit, Math.min(9, Math.max(3, exp(v) - exp(step) + own)));
+  });
+}
+
+/** Labels for a logarithmic axis's ticks: the decades, and 2 and 5 too when it covers few of them. */
+export function logLabels(ticks: (number | null)[], unit: string): string[] {
+  const vals = ticks.filter((v): v is number => v != null && v > 0);
+  const few = vals.length > 0 && Math.max(...vals) / Math.min(...vals) < 300;
+  return ticks.map((v) => {
+    if (v == null || !(v > 0)) return "";
+    const lead = Math.round(Number(v.toExponential(3).split("e")[0]) * 100) / 100;
+    return lead === 1 || (few && (lead === 2 || lead === 5)) ? eng(v, unit, 3) : "";
   });
 }

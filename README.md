@@ -4,7 +4,7 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 
 - **Draw** a schematic: drag parts in, then drag from pin to pin to wire them.
 - **Watch it live**: voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you edit.
-- **Analyse** it with DC operating point, DC sweep, AC (Bode) and transient runs, or anything ngspice supports from the netlist editor.
+- **Analyse** it with DC operating point, DC sweep, AC (Bode), noise and transient runs, or anything ngspice supports from the netlist editor.
 - **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, share a circuit as a short link, or embed it in a web page.
 
 ![MackDin playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)

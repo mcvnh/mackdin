@@ -28,7 +28,8 @@ export function NetlistEditor() {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const readOnly = useRef(new Compartment());
-  const generated = useMemo(() => generateNetlist(circuit), [circuit]);
+  const noise = useStore((s) => s.noise);
+  const generated = useMemo(() => generateNetlist(circuit, { analysis: "main", saveCurrents: true, ...(noise.on ? { noise } : {}) }), [circuit, noise]);
   const nodesRef = useRef<string[]>([]);
   nodesRef.current = [...generated.nets.netPoints.keys()];
 
