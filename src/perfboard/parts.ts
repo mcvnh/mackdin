@@ -1,0 +1,125 @@
+import { bomCsv, physicalNetlist, type BomRow } from "../model/kicad";
+import type { BoardPlace, Circuit, Perfboard, Pt } from "../model/types";
+import { onBoard, shapeOf, type Shape } from "./shapes";
+
+/** A part to solder onto the board. */
+export interface BoardPart {
+  /** what its place is kept under */
+  key: string;
+  /** every key it answers to: an op-amp package stands for several parts of the schematic */
+  keys: string[];
+  ref: string;
+  value: string;
+  type: string;
+  fp: string;
+  /** pad number -> net and pin name, for the pads the circuit uses */
+  pins: Map<string, { net: string; name: string }>;
+}
+
+export interface BoardNetlist {
+  parts: BoardPart[];
+  /** nets joining two pads or more, with how many */
+  nets: Map<string, number>;
+  /** nets that carry mains voltage: a perfboard's holes are too close together for them */
+  mains: Set<string>;
+  warnings: string[];
+  omitted: string[];
+  table: BomRow[];
+}
+
+const MAINS_TYPES = new Set(["mains", "appliance", "breaker", "rcd"]);
+
+/** The pins of a part that its insides connect; the groups are insulated from each other. */
+function sides(type: string, names: string[]): number[][] {
+  const all = names.map((_, i) => i);
+  const split = (first: (n: string) => boolean) => [all.filter((i) => first(names[i])), all.filter((i) => !first(names[i]))];
+  if (type === "transformer") return split((n) => n.startsWith("P"));
+  if (type === "optocoupler") return split((n) => n === "A" || n === "K");
+  if (type === "relay" || type === "relay_spst") return split((n) => /^coil|^[AL][12]$/i.test(n));
+  return [all];
+}
+
+/**
+ * Mains voltage reaches every net a mains part is on, and goes on through fuses, switches, rectifiers
+ * and whatever else isn't insulated. It isn't followed through ground, which simulated circuits
+ * share between both sides of a transformer.
+ */
+function mainsNets(parts: BoardPart[]): Set<string> {
+  const hot = new Set<string>();
+  for (const p of parts) if (MAINS_TYPES.has(p.type)) for (const { net } of p.pins.values()) hot.add(net);
+  if (!hot.size) return hot;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const p of parts) {
+      const pins = [...p.pins.values()];
+      for (const side of sides(p.type, pins.map((q) => q.name))) {
+        const nets = side.map((i) => pins[i].net);
+        if (!nets.some((n) => n !== "GND" && hot.has(n))) continue;
+        for (const n of nets)
+          if (!hot.has(n)) {
+            hot.add(n);
+            grew = true;
+          }
+      }
+    }
+  }
+  return hot;
+}
+
+function build(c: Circuit): BoardNetlist {
+  // sizes don't follow the simulation here: a layout must not change because a voltage did
+  const phys = physicalNetlist(c, { mount: "tht", handSoldered: true });
+  const count = new Map<string, number>();
+  const parts = phys.parts.map((p): BoardPart => {
+    const pins = new Map<string, { net: string; name: string }>();
+    for (const pin of p.pins) {
+      const net = phys.netOf(pin);
+      if (net === undefined) continue;
+      pins.set(pin.pad, { net, name: pin.name });
+      count.set(net, (count.get(net) ?? 0) + 1);
+    }
+    return { key: p.paths[0], keys: p.paths, ref: p.ref, value: p.bomValue ?? p.value, type: p.type, fp: p.spec.fp, pins };
+  });
+  return { parts, nets: new Map([...count].filter(([, n]) => n > 1)), mains: mainsNets(parts), warnings: phys.warnings, omitted: phys.omitted, table: phys.table };
+}
+
+let last: { parts: unknown; wires: unknown; components: unknown; out: BoardNetlist } | null = null;
+
+/** The parts of a circuit to put on the board, and what connects them. Kept until the schematic changes. */
+export function boardNetlist(c: Circuit): BoardNetlist {
+  if (last && last.parts === c.parts && last.wires === c.wires && last.components === c.components) return last.out;
+  const out = build(c);
+  last = { parts: c.parts, wires: c.wires, components: c.components, out };
+  return out;
+}
+
+export const boardBom = (c: Circuit) => bomCsv(boardNetlist(c).table);
+
+/** A part at its place. */
+export interface Placed {
+  part: BoardPart;
+  /** the key its place is stored under */
+  key: string;
+  place: BoardPlace;
+  shape: Shape;
+  /** its pads in their holes; a pad the circuit doesn't use has no net */
+  pads: (Pt & { n: string; net?: string; name?: string })[];
+}
+
+export const shapeFor = (part: BoardPart, span?: number) => shapeOf(part.fp, [...part.pins.keys()], span);
+
+export function putAt(part: BoardPart, place: BoardPlace, key = part.key): Placed {
+  const shape = shapeFor(part, place.span);
+  return { part, key, place, shape, pads: shape.pads.map((q) => ({ ...onBoard(q, place), n: q.n, net: part.pins.get(q.n)?.net, name: part.pins.get(q.n)?.name })) };
+}
+
+export function placedParts(nl: BoardNetlist, b: Perfboard): { placed: Placed[]; waiting: BoardPart[] } {
+  const placed: Placed[] = [];
+  const waiting: BoardPart[] = [];
+  for (const part of nl.parts) {
+    const key = part.keys.find((k) => Object.hasOwn(b.places, k));
+    if (key === undefined) waiting.push(part);
+    else placed.push(putAt(part, b.places[key], key));
+  }
+  return { placed, waiting };
+}

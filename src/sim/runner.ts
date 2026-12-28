@@ -79,6 +79,10 @@ let seq = 0;
 let liveSeq = 0;
 let lastMainMs = 0;
 
+/** Did only something change that no simulation depends on (the perfboard layout)? Edits keep what they don't touch. */
+export const sameElectrics = (a: Circuit, b: Circuit) =>
+  a === b || (a.perfboard !== b.perfboard && a.title === b.title && a.parts === b.parts && a.wires === b.wires && a.analysis === b.analysis && a.components === b.components);
+
 /** Pretty names for result vectors: probe labels, I(R1), etc. */
 export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getState().circuit): Record<string, string> {
   const out: Record<string, string> = { ...NOISE_LABELS };
@@ -592,7 +596,8 @@ export function initSimulation() {
       }
     }
     // playback shows the run's values on the circuit it ran on: an edit ends it
-    if (s.circuit !== prev.circuit && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
+    const edited = !sameElectrics(s.circuit, prev.circuit);
+    if (edited && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
     // turned off: the spread goes at once, also when live doesn't run a slow analysis again
     if (!s.tol.on && prev.tol.on) {
       tolSeq++;
@@ -600,9 +605,9 @@ export function initSimulation() {
     }
     const running = runningOn(s);
     const mode = running !== runningOn(prev);
-    if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
+    if (mode || (running && (edited || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: edited });
     if (running) return;
-    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise || s.tol !== prev.tol) {
+    if (mode || edited || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise || s.tol !== prev.tol) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });
     }

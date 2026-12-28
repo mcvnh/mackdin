@@ -7,6 +7,7 @@ import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 import { TEMP_ID } from "../sim/sweep";
 import { CIRCUIT_ID } from "./circuitId";
+import { packBoard, parseBoard, unpackBoard, type PackedBoard } from "../perfboard/layout";
 
 const AUTOSAVE_KEY = "mackdin:autosave";
 export const FORMAT = "mackdin/1";
@@ -151,6 +152,9 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
   }
   const components = collectComponents(c);
   if (components) c.components = components;
+  // the inside of a component is laid out as part of the board it is used on
+  const board = depth ? undefined : parseBoard(raw.perfboard, c.parts);
+  if (board) c.perfboard = board;
   if (typeof raw.makes === "string" && /^[\w-]{1,64}$/.test(raw.makes)) c.makes = raw.makes;
   return c;
 }
@@ -241,6 +245,7 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
       : {}),
     ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
     ...(c.makes ? { m: c.makes } : {}),
+    ...(c.perfboard ? { b: packBoard(c) } : {}),
   };
   const url = new URL(base);
   url.hash = `c=${lz.compressToEncodedURIComponent(JSON.stringify(compact))}`;
@@ -262,10 +267,12 @@ export function fromShareHash(hash: string): Circuit | null {
       g?: [number[], number[], string?][];
       k?: Circuit["components"];
       m?: string;
+      b?: PackedBoard;
     };
     return parseCircuit({
       components: d.k,
       makes: d.m,
+      perfboard: unpackBoard(d.b),
       title: d.t,
       notes: d.n,
       parts: d.p.map(([type, name, x, y, rot, mirror, params], i) => ({ id: `p${i}`, type, name, x, y, rot, mirror: !!mirror, params })),

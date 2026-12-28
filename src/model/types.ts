@@ -72,6 +72,39 @@ export interface Circuit {
   components?: Record<string, ComponentDef>;
   /** When this circuit is the inside of a component in the user's library: that component's id. */
   makes?: string;
+  /** how the circuit is laid out on a perfboard; absent until someone opens the board view */
+  perfboard?: Perfboard;
+}
+
+/** Where a part sits on a perfboard: the hole its first pad is in, and its quarter turns clockwise. */
+export interface BoardPlace {
+  x: number;
+  y: number;
+  rot: Rot;
+  /** holes from lead to lead, for a two-lead part whose leads were bent to another spacing */
+  span?: number;
+}
+
+/**
+ * A connection the user (or the router) made on a perfboard. A trace is solder or bare wire on the
+ * underside: it runs from hole to hole and joins every hole it passes. A jumper is an insulated wire on
+ * the component side: it joins its two ends only.
+ */
+export interface BoardLink {
+  id: string;
+  kind: "trace" | "jumper";
+  points: Pt[];
+  /** made by "Route the rest", which may take it away again */
+  auto?: true;
+}
+
+/** A layout on a board with one copper pad per hole. All positions are holes, 2.54 mm apart, from the top left. */
+export interface Perfboard {
+  cols: number;
+  rows: number;
+  /** by the path of part ids: "/p1", or "/x1/p3" for a part inside a component */
+  places: Record<string, BoardPlace>;
+  links: BoardLink[];
 }
 
 export type PortSide = "left" | "right" | "top" | "bottom";

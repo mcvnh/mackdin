@@ -278,7 +278,7 @@ function resolveSpec(inst: PartInstance, rule: Spec, mount: Mount): Spec {
   return mount === "smd" && smd ? smd : rule;
 }
 
-interface Spec {
+export interface Spec {
   /** the surface-mount footprint, where it depends on more than the type */
   smdFp?: string;
   /** the power a resistor must be rated for (twice what it dissipates) */
@@ -547,13 +547,16 @@ const GND = "#GND";
 /** a net of one circuit level: ground is shared by every level, other names are local to theirs */
 const netKey = (scope: string, net: string) => (net === "0" ? GND : `${scope}|${net}`);
 
-interface Comp {
+/** A part as it is bought and soldered: a package with numbered pads, each on a net. */
+export interface PhysicalPart {
   ref: string;
   value: string;
   spec: Spec;
   mpn?: string;
   type: string;
   id: string;
+  /** the ids of the parts it stands for ("/p1", or "/x1/p3" inside a component), its own first */
+  paths: string[];
   pins: { pad: string; name: string; key: string }[];
   /** the value as a buyer reads it ("10 kΩ", "2200 µF"), when it differs from the KiCad value */
   bomValue?: string;
@@ -616,10 +619,30 @@ export function bomValueOf(inst: PartInstance): string | undefined {
   }
 }
 
-export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; stress?: Map<string, PartStress> } = {}): KicadResult {
+/** What a circuit is once built: its real parts, and which of their pads connect. */
+export interface PhysicalNetlist {
+  parts: PhysicalPart[];
+  /** the name of the net a pin is on ("GND" for ground), or undefined for a pin without one */
+  netOf(pin: { key: string }): string | undefined;
+  warnings: string[];
+  omitted: string[];
+  table: BomRow[];
+}
+
+export interface PhysicalOptions {
+  mount?: Mount;
+  stress?: Map<string, PartStress>;
+  /** for a board soldered by hand: a surface-mount footprint chosen in the Inspector doesn't count */
+  handSoldered?: boolean;
+}
+
+/** A footprint soldered to the surface of a printed board, with no leads to go through holes. */
+export const isSmdFootprint = (fp: string) => /_SMD:|^Package_SO:|_Bourns-SRN|SOT-23|SOT-223/.test(fp);
+
+export function physicalNetlist(c: Circuit, opts: PhysicalOptions = {}): PhysicalNetlist {
   const mount = opts.mount ?? "tht";
   const dsu = new DSU();
-  const comps: Comp[] = [];
+  const comps: PhysicalPart[] = [];
   const warn = new Map<string, string[]>();
   const omitted: string[] = [];
   const addWarn = (msg: string, ref: string) => warn.set(msg, [...(warn.get(msg) ?? []), ref]);
@@ -631,10 +654,11 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
     return ref;
   };
 
-  const walk = (circuit: Circuit, scope: string, refPrefix: string, params: Record<string, string>, depth: number) => {
+  const walk = (circuit: Circuit, scope: string, refPrefix: string, params: Record<string, string>, depth: number, path: string) => {
     const nets = extractNets(circuit);
     for (const inst0 of circuit.parts) {
       const inst = { ...inst0, params: Object.fromEntries(Object.entries(inst0.params).map(([k, v]) => [k, subst(v, params)])) };
+      if (opts.handSoldered && isSmdFootprint(inst.params[PCB_FP] ?? "")) delete inst.params[PCB_FP];
       const pinNets = nets.pinNets.get(inst.id) ?? [];
       const keys = pinNets.map((n) => netKey(scope, n));
       const label = `${refPrefix}${inst.name || inst.id}`;
@@ -653,12 +677,12 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
             if (n && keys[i]) dsu.union(netKey(inner, n), keys[i]);
           });
           const values = Object.fromEntries(comp.params.map((pd) => [pd.key, inst.params[pd.key] ?? pd.default]));
-          walk(comp.circuit, inner, `${cleanRef(label)}_`, values, depth + 1);
+          walk(comp.circuit, inner, `${cleanRef(label)}_`, values, depth + 1, `${path}/${inst0.id}`);
           continue;
         }
         const ref = uniqueRef(cleanRef(label));
         const spec = header(def.pins.length, comp.name, W_PICK);
-        comps.push({ ref, value: comp.name, spec, type: inst.type, id: `${scope}/${inst.id}`, pins: def.pins.map((pin, i) => ({ pad: String(i + 1), name: pin.name, key: keys[i] })) });
+        comps.push({ ref, value: comp.name, spec, type: inst.type, id: `${scope}/${inst.id}`, paths: [`${path}/${inst.id}`], pins: def.pins.map((pin, i) => ({ pad: String(i + 1), name: pin.name, key: keys[i] })) });
         addWarn(W_PICK, ref);
         continue;
       }
@@ -691,6 +715,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
         mpn: inst.params[PCB_MPN]?.trim() || undefined,
         type: inst.type,
         id: `${scope}/${inst.id}`,
+        paths: [`${path}/${inst.id}`],
         pins: def.pins.map((pin, i) => ({ pad: pads[i], name: pin.name, key: keys[i] })),
       });
       if (rule.warn) addWarn(rule.warn, ref);
@@ -705,17 +730,17 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
         );
     }
   };
-  walk(c, "", "", {}, 0);
+  walk(c, "", "", {}, 0, "");
 
   // dual and quad op-amps: parts of the same model and footprint share one package as units A, B, …
-  const byPackage = new Map<string, Comp[]>();
+  const byPackage = new Map<string, PhysicalPart[]>();
   for (const comp of comps)
     if ((comp.spec.units?.length ?? 0) > 1) {
       const k = `${comp.value}|${comp.spec.fp}`;
       byPackage.set(k, [...(byPackage.get(k) ?? []), comp]);
     }
   // units can share a package only if they run from the same supply nets
-  const supplies = (cp: Comp) => [3, 4].map((k) => (cp.pins[k]?.key ? dsu.find(cp.pins[k].key) : "?")).join("|");
+  const supplies = (cp: PhysicalPart) => [3, 4].map((k) => (cp.pins[k]?.key ? dsu.find(cp.pins[k].key) : "?")).join("|");
   for (const left of byPackage.values()) {
     while (left.length > 1) {
       const a = left.shift()!;
@@ -728,6 +753,7 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
         // the unit's own −, +, out pads; the supply pads are already on the same nets as unit A's
         a.pins.push(...pads.map((pad, i) => ({ ...b.pins[i], pad })));
         units.push(b.ref);
+        a.paths.push(...b.paths);
         comps.splice(comps.indexOf(b), 1);
       }
       if (units.length > 1) a.units = units;
@@ -757,12 +783,34 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
     names.set(r, nm);
   }
 
+  for (const comp of comps)
+    if (comp.units) {
+      const and = (xs: string[]) => `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+      const kind = comp.spec.units!.length === 4 ? "quad" : "dual";
+      warn.set(`${and(comp.units)} share one ${kind} ${comp.value} as units ${and(comp.units.map((_, i) => "ABCD"[i]))}, placed as ${comp.ref}`, [comp.ref]);
+    }
+  const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
+  if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
+  const table: BomRow[] = comps.map((comp) => ({
+    ref: comp.ref,
+    value: comp.bomValue ?? comp.value,
+    footprint: comp.spec.fp,
+    mpn: comp.mpn ?? "",
+    tolerance: comp.spec.tolerance ?? "",
+    voltage: comp.spec.voltage ?? "",
+    power: comp.spec.power ?? "",
+  }));
+  return { parts: comps, netOf: (pin) => (pin.key ? names.get(dsu.find(pin.key)) : undefined), warnings, omitted, table };
+}
+
+export function kicadNetlist(c: Circuit, opts: PhysicalOptions & { date?: Date } = {}): KicadResult {
+  const { parts: comps, netOf, warnings, omitted, table } = physicalNetlist(c, opts);
   // nets with their nodes, only those that touch a placed part
   const nodes = new Map<string, { ref: string; pad: string; name: string }[]>();
   for (const comp of comps)
     for (const pin of comp.pins) {
-      if (!pin.key) continue;
-      const nm = names.get(dsu.find(pin.key))!;
+      const nm = netOf(pin);
+      if (nm === undefined) continue;
       nodes.set(nm, [...(nodes.get(nm) ?? []), { ref: comp.ref, pad: pin.pad, name: pin.name }]);
     }
   const netNames = [...nodes.keys()].sort((a, b) => (a === "GND" ? -1 : b === "GND" ? 1 : a.localeCompare(b, undefined, { numeric: true })));
@@ -798,23 +846,6 @@ export function kicadNetlist(c: Circuit, opts: { date?: Date; mount?: Mount; str
   L.push(`  )`);
   L.push(`)`);
 
-  for (const comp of comps)
-    if (comp.units) {
-      const and = (xs: string[]) => `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
-      const kind = comp.spec.units!.length === 4 ? "quad" : "dual";
-      warn.set(`${and(comp.units)} share one ${kind} ${comp.value} as units ${and(comp.units.map((_, i) => "ABCD"[i]))}, placed as ${comp.ref}`, [comp.ref]);
-    }
-  const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
-  if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
-  const table: BomRow[] = comps.map((comp) => ({
-    ref: comp.ref,
-    value: comp.bomValue ?? comp.value,
-    footprint: comp.spec.fp,
-    mpn: comp.mpn ?? "",
-    tolerance: comp.spec.tolerance ?? "",
-    voltage: comp.spec.voltage ?? "",
-    power: comp.spec.power ?? "",
-  }));
   return { text: L.join("\n") + "\n", parts: comps.length, nets: netNames.length, warnings, omitted, table };
 }
 

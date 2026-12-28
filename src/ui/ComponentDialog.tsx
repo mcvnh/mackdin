@@ -79,7 +79,7 @@ export function MakeComponentModal() {
 
   const draft = (): ComponentDef => {
     const keep = existing && !asNew;
-    const { makes: _m, ...inside } = circuit;
+    const { makes: _m, perfboard: _b, ...inside } = circuit;
     // pins found in the circuit (one may have been added or renamed since the dialog opened)
     const live = new Map(found.map((p) => [p.partId, p.name]));
     const ports = toPorts(pins.filter((p) => live.has(p.key)).map((p) => ({ ...p, name: live.get(p.key)! })));
