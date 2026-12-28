@@ -61,7 +61,7 @@ it("an impedance is in ohms, lowest at the resonance", async () => {
 
 it("a noise run and the netlist shown to the user are left alone", () => {
   const c = rlc();
-  expect(generateNetlist(c, mainOptions(c, { on: true, out: "b", source: "V1" })).text).not.toMatch(/vocp/i);
+  expect(generateNetlist(c, mainOptions({ ...c, analysis: { ...c.analysis, noise: { on: true, out: "b", source: "V1" } } })).text).not.toMatch(/vocp/i);
   expect(generateNetlist(c).text).not.toMatch(/vocp/i);
 });
 

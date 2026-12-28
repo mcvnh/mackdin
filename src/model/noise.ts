@@ -9,11 +9,15 @@ import { spiceValue as sv } from "./units";
 export interface NoiseWanted {
   out: string;
   source: string;
+  /** a second net to measure from, in place of ground */
+  ref?: string;
 }
 
 export interface NoiseSetup {
   net: string;
-  /** the output's name, as it is shown and saved */
+  /** the net it is measured from, when that isn't ground */
+  refNet?: string;
+  /** the output's name, as it is shown: "OUTP − OUTN" between two nets */
   out: string;
   source: string;
   sourceId: string;
@@ -70,10 +74,16 @@ export function noiseSetup(c: Circuit, nets: NetResult, want: NoiseWanted): Nois
   const outs = noiseOutputs(c, nets);
   const out = outs.find((o) => same(o.name, want.out)) ?? outs[0];
   if (!out) return "A noise analysis needs a wire to look at: put a voltage probe on the output.";
-  return { net: out.net, out: out.name, source: src.name, sourceId: src.id, current: getDef(src.type).prefix === "I" };
+  const setup = { net: out.net, out: out.name, source: src.name, sourceId: src.id, current: getDef(src.type).prefix === "I" };
+  if (!want.ref?.trim()) return setup;
+  // never fall back to ground: that is another number, under a setting that says otherwise
+  const ref = outs.find((o) => same(o.name, want.ref!));
+  if (!ref) return `The noise is measured from "${want.ref.trim()}", which is no longer on the board: choose what to measure from in the Simulation panel.`;
+  if (ref.net === out.net) return `The noise output and what it is measured from are both ${out.name}: choose two different nets.`;
+  return { ...setup, refNet: ref.net, out: `${out.name} − ${ref.name}` };
 }
 
 /** A source's line with an AC magnitude, which ngspice asks of the input (its size doesn't matter). */
 export const drivenBy = (line: string) => (/\sAC\s+(?!0*\.?0*(\s|$))\S/i.test(line) ? line : line.replace(/\sAC\s+\S+/i, "").replace(/^(\S+ \S+ \S+)/, "$1 AC 1"));
 
-export const noiseLine = (a: AnalysisConfig, net: string, source: string) => `.noise v(${net}) ${source} ${a.ac.sweep} ${sv(a.ac.points)} ${sv(a.ac.fstart, "Hz")} ${sv(a.ac.fstop, "Hz")} 1`;
+export const noiseLine = (a: AnalysisConfig, { net, refNet }: Pick<NoiseSetup, "net" | "refNet">, source: string) => `.noise v(${net}${refNet ? `,${refNet}` : ""}) ${source} ${a.ac.sweep} ${sv(a.ac.points)} ${sv(a.ac.fstart, "Hz")} ${sv(a.ac.fstop, "Hz")} 1`;

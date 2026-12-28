@@ -63,7 +63,7 @@ The band behind each curve holds every run. **Where the spread comes from** rank
 - Place both cursors to measure only between them. Cursor A alone adds the value at that point.
 - The same settings give the same runs, so you can compare a change.
 - Potentiometers, AC sources, values inside your own components, and values written as `{R}`, don't vary.
-- These settings belong to the open session. They aren't saved with the circuit.
+- These settings are saved with the circuit. The results aren't: run it again after opening it.
 
 ## Sweep the temperature
 

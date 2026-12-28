@@ -6,6 +6,7 @@ import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import { useStore } from "../store/store";
+import { noiseOf } from "../model/types";
 import { generateNetlist } from "../model/netlist";
 import { spiceCompletions, spiceLanguage } from "./spice";
 import { runMain } from "../sim/runner";
@@ -28,7 +29,7 @@ export function NetlistEditor() {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const readOnly = useRef(new Compartment());
-  const noise = useStore((s) => s.noise);
+  const noise = noiseOf(circuit);
   const generated = useMemo(() => generateNetlist(circuit, { analysis: "main", saveCurrents: true, ...(noise.on ? { noise } : {}) }), [circuit, noise]);
   const nodesRef = useRef<string[]>([]);
   nodesRef.current = [...generated.nets.netPoints.keys()];

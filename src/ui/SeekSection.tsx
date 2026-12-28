@@ -1,3 +1,4 @@
+import { noiseOf } from "../model/types";
 import { useMemo, useState } from "react";
 import { parseSpice } from "../model/units";
 import { getDef } from "../parts/library";
@@ -16,7 +17,7 @@ export function SeekSection() {
   const nl = useStore((s) => s.resultNetlist);
   const traces = useStore((s) => s.traces);
   const cursors = useStore((s) => s.plotCursors);
-  const noise = useStore((s) => s.noise.on);
+  const noise = useStore((s) => noiseOf(s.circuit).on);
   const ask = useStore((s) => s.seek);
   const last = useStore((s) => s.seekResult);
   const [open, setOpen] = useState(false);

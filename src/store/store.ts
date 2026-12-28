@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { HeldRun } from "../results/held";
 import type { MeasuredFile } from "../ui/MeasuredModal";
 import type { Sought } from "../sim/seek";
-import { DEFAULT_TOLERANCE, type ToleranceResult, type ToleranceSettings } from "../sim/tolerance";
+import type { ToleranceResult } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
@@ -129,10 +129,7 @@ interface State {
   playing: boolean;
   /** plot cursors A and B (x values): their span is the window measurements and part stats use */
   plotCursors: { a?: number; b?: number };
-  /** with `on`, the AC analysis works out noise instead: at which net, referred to which source ('' chooses) */
-  noise: { on: boolean; out: string; source: string };
   /** tolerance runs: how far parts may be off, and how many runs */
-  tol: ToleranceSettings;
   tolResult: ToleranceResult | null;
   /** what is measured on them: a signal, one of its numbers, and the limits it has to stay in */
   tolPick: { signal: string; measure: string; min: string; max: string };
@@ -317,8 +314,6 @@ export const useStore = create<Store>()((set, get) => ({
   playT: null,
   playing: false,
   plotCursors: {},
-  noise: { on: false, out: "", source: "" },
-  tol: DEFAULT_TOLERANCE,
   tolResult: null,
   tolPick: NO_PICK,
   held: null,
@@ -408,8 +403,6 @@ export const useStore = create<Store>()((set, get) => ({
       playT: null,
       playing: false,
       plotCursors: {},
-      noise: { on: false, out: "", source: "" },
-      tol: DEFAULT_TOLERANCE,
       tolResult: null,
       tolPick: NO_PICK,
       held: null,
@@ -724,7 +717,13 @@ export const useStore = create<Store>()((set, get) => ({
   rename(partId, name) {
     get().commit((d) => {
       const p = d.parts.find((x) => x.id === partId);
-      if (p) p.name = name.replace(/\s+/g, "");
+      if (!p) return;
+      const [old, now] = [p.name.toLowerCase(), name.replace(/\s+/g, "")];
+      p.name = now;
+      // settings that go by its name follow it, or they would quietly pick another source or probe
+      const { dc, noise } = d.analysis;
+      if (dc.source.toLowerCase() === old) dc.source = now;
+      for (const k of ["out", "source", "ref"] as const) if (noise?.[k]?.toLowerCase() === old) noise[k] = now;
     });
   },
   operate(fn) {

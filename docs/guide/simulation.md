@@ -109,14 +109,15 @@ Noise shows how much an output wanders with no signal on it, and which parts are
 
 1. Choose **Noise**.
 2. Under **Output**, pick the net to look at. A voltage probe there gives it a name.
-3. Under **Input source**, pick the source that stands for your sensor or signal.
-4. Choose **Run simulation**. [Reading a noise run](results.md#read-a-noise-run) explains the numbers.
+3. Leave **Measured from** on *Ground*. For a differential output, pick the other output here: noise that both share then cancels, as it does in the circuit.
+4. Under **Input source**, pick the source that stands for your sensor or signal.
+5. Choose **Run simulation**. [Reading a noise run](results.md#read-a-noise-run) explains the numbers.
 
 Resistors, diodes and transistors add the noise physics gives them. Op-amp ICs add their datasheet's voltage noise, its rise at low frequencies, and the noise current of their inputs. The rise is approximate, and the LM741 has none, because its datasheet gives no figure.
 
 Ideal op-amps, comparators, regulators and the 555 add no noise here, though real ones do. The results name them.
 
-The choice of Noise, its output and its input belong to the open session: a saved or shared circuit opens on AC instead.
+These choices are saved with the circuit.
 
 ### Transient
 

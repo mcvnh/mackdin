@@ -16,7 +16,8 @@ import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
 import { isExpr, namedNets, withExprs } from "../results/exprTraces";
 import { isLoopGain, withLoopGains } from "./loopGain";
-import { mainOptions as optionsFor } from "./mainOptions";
+import { mainOptions as options } from "./mainOptions";
+import { toleranceOf } from "../model/types";
 import { pinNetName } from "../model/netNames";
 import { NOISE_LABELS, noiseVector, withNoise } from "./noise";
 import { isSetupError, setupState, wiringHint } from "./simState";
@@ -65,15 +66,12 @@ export function runSignature(circuit: Circuit, mode: string, custom: string): st
   const nl = generateNetlist(circuit, options(circuit));
   const sweep = sweepTarget(circuit)?.dims.map((d) => `${d.part.name}.${d.param.key}=${d.values.join(" ")}`);
   // the first line is the circuit's title
-  const { tol } = useStore.getState();
+  const tol = toleranceOf(circuit);
   const off = tol.on ? [JSON.stringify(tol)] : (sweep ?? []);
   return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...off].join("\n");
 }
 
-export { optionsFor as mainOptions, pinNetName };
-
-/** The main run's options: a noise analysis is asked for in the panel, not in the circuit. */
-const options = (c: Circuit) => optionsFor(c, useStore.getState().noise);
+export { options as mainOptions, pinNetName };
 
 let seq = 0;
 let liveSeq = 0;
@@ -320,7 +318,8 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   const my = ++seq;
   let text: string;
   let nl: NetlistResult | null = null;
-  const varied = st.netlistMode !== "custom" && st.tol.on ? toleranceParts(st.circuit, st.tol) : [];
+  const tol = toleranceOf(st.circuit);
+  const varied = st.netlistMode !== "custom" && tol.on ? toleranceParts(st.circuit, tol) : [];
   // tolerance runs take the place of a sweep: both at once would be hundreds of curves
   const sweep = st.netlistMode === "custom" || varied.length ? null : sweepTarget(st.circuit);
   if (st.netlistMode === "custom") {
@@ -381,7 +380,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     });
     if (r.ok && byUser && useStore.getState().bottomTab === "netlist" && st.netlistMode === "schematic") useStore.setState({ bottomTab: "plot" });
     if (!r.ok || !varied.length) useStore.setState({ tolResult: null });
-    else await runTolerance(my, st.circuit, varied, st.tol);
+    else await runTolerance(my, st.circuit, varied, tol);
   } catch (e) {
     if (my !== seq) return;
     // it never got its turn: an earlier run was stuck
@@ -409,7 +408,7 @@ async function runTolerance(my: number, c: Circuit, parts: ReturnType<typeof tol
   let failed = 0;
   let shown = 0;
   // the settings changed while the first run was going
-  if (useStore.getState().tol !== tol) return;
+  if (toleranceOf(useStore.getState().circuit) !== tol) return;
   for (let k = 0; k < total; k++) {
     const dev = draw(parts.length, tol.spread, rnd);
     const cv = offValue(c, parts, dev);
@@ -594,7 +593,7 @@ export function initSimulation() {
     // playback shows the run's values on the circuit it ran on: an edit ends it
     if (s.circuit !== prev.circuit && s.playT !== null && !s.gestureBase) useStore.setState({ playT: null, playing: false });
     // turned off: the spread goes at once, also when live doesn't run a slow analysis again
-    if (!s.tol.on && prev.tol.on) {
+    if (!toleranceOf(s.circuit).on && toleranceOf(prev.circuit).on) {
       tolSeq++;
       useStore.setState({ tolResult: null });
     }
@@ -602,7 +601,7 @@ export function initSimulation() {
     const mode = running !== runningOn(prev);
     if (mode || (running && (s.circuit !== prev.circuit || s.cid !== prev.cid))) followStore({ mode, opened: s.cid !== prev.cid, circuit: s.circuit !== prev.circuit });
     if (running) return;
-    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow || s.noise !== prev.noise || s.tol !== prev.tol) {
+    if (mode || s.circuit !== prev.circuit || s.live !== prev.live || s.netlistMode !== prev.netlistMode || s.flow !== prev.flow) {
       if (s.live && s.engineReady) scheduleLive();
       if (!s.live && prev.live) useStore.setState({ liveOp: null });
     }

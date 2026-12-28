@@ -3,7 +3,7 @@
  * within its tolerance, all at once, over and over. Unlike a sweep's corners this says how often a
  * design works, and which part to tighten.
  */
-import type { Circuit } from "../model/types";
+import type { Circuit, ToleranceSettings } from "../model/types";
 import { parseSpice } from "../model/units";
 import type { SimResult, Vector } from "./engine";
 import { batteryVR } from "../parts/library";
@@ -11,19 +11,7 @@ import type { NumberOf } from "../results/numbers";
 import type { CursorPair } from "../results/cursors";
 import { spiceNum } from "./sweep";
 
-export interface ToleranceSettings {
-  on: boolean;
-  /** ± per cent, as typed; empty or 0 holds that kind of part at its value */
-  R: string;
-  C: string;
-  L: string;
-  V: string;
-  runs: string;
-  /** every value in the range as likely, or a bell curve with the tolerance at 3 σ, cut off there */
-  spread: "uniform" | "normal";
-}
-
-export const DEFAULT_TOLERANCE: ToleranceSettings = { on: false, R: "5", C: "10", L: "20", V: "0", runs: "100", spread: "uniform" };
+export { DEFAULT_TOLERANCE, type ToleranceSettings } from "../model/types";
 export const MAX_TOL_RUNS = 1000;
 /** Most numbers kept for a set of runs (8 bytes each): longer waveforms are thinned to fit. */
 const BUDGET = 1e7;

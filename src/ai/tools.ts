@@ -130,7 +130,7 @@ export const TOOLS: ToolDef[] = [
     name: "run_noise",
     description:
       "Work out the circuit's noise over the frequencies of the ac analysis (set that first): output noise in V RMS over the band, its density, the same noise referred to the input, and which parts make most of it. Use it for low-noise and sensor designs.",
-    input_schema: obj({ output: str("Name of the probe or net to look at (default: the likeliest output)"), source: str("Name of the input source the noise is referred to (default: the ac source)") }),
+    input_schema: obj({ output: str("Name of the probe or net to look at (default: the likeliest output)"), source: str("Name of the input source the noise is referred to (default: the ac source)"), reference: str("Name of a second probe or net, for the noise of the voltage between the two, as at a differential output (default: ground)") }),
   },
   {
     name: "tidy_layout",
@@ -827,6 +827,8 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       const kind = a.kind as AnalysisKind;
       const an = structuredClone(c.analysis);
       an.kind = kind;
+      // "ac" asks for the response
+      if (an.noise) an.noise.on = false;
       const s = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : undefined);
       if (kind === "tran") an.tran = { step: s("step") ?? an.tran.step, stop: s("stop") ?? an.tran.stop, start: s("start") ?? an.tran.start };
       if (kind === "ac") an.ac = { sweep: (s("sweep") as "dec" | "oct" | "lin") ?? an.ac.sweep, points: s("points") ?? an.ac.points, fstart: s("fstart") ?? an.ac.fstart, fstop: s("fstop") ?? an.ac.fstop };
@@ -856,9 +858,9 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
 
     case "run_noise": {
       if (c.analysis.kind !== "ac") fail("Noise is worked out over the frequencies of an ac analysis: choose one with set_analysis (kind ac) first.");
-      const nl = generateNetlist(c, { analysis: "main", saveCurrents: true, noise: { out: String(a.output ?? ""), source: String(a.source ?? "") } });
+      const nl = generateNetlist(c, { analysis: "main", saveCurrents: true, noise: { out: String(a.output ?? ""), source: String(a.source ?? ""), ref: String(a.reference ?? "") } });
       if (nl.errors.length) fail(`The noise can't be worked out yet: ${nl.errors.join(" ")}`);
-      for (const [want, got] of [[String(a.output ?? ""), nl.noise?.out], [String(a.source ?? ""), nl.noise?.source]]) if (want && want.toLowerCase() !== got?.toLowerCase()) fail(`There is no "${want}" to use here. Did you mean ${got}?`);
+      for (const [want, got] of [[String(a.output ?? ""), nl.noise?.out.split(" − ")[0]], [String(a.source ?? ""), nl.noise?.source]]) if (want && want.toLowerCase() !== got?.toLowerCase()) fail(`There is no "${want}" to use here. Did you mean ${got}?`);
       const r = withNoise(await env.simulate(nl.text), nl, c);
       if (!r.ok) return `The simulation failed:\n${r.errors.slice(0, 8).join("\n")}`;
       const s = noiseSummary(r, c);

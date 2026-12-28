@@ -296,7 +296,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ...(temp ? [`.temp ${sv(temp)}`] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
     ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
-    ...(opts.analysis === "main" ? [noise ? noiseLine(c.analysis, noise.net, spiceNames.get(noise.sourceId)!) : analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
+    ...(opts.analysis === "main" ? [noise ? noiseLine(c.analysis, noise, spiceNames.get(noise.sourceId)!) : analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && extra ? [extra] : []),
     // definitions are needed by every run (live, sweeps), not only the main analysis
     ...(opts.analysis !== "main" ? definitions(c.analysis.extra) : []),

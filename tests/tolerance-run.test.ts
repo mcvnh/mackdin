@@ -1,5 +1,6 @@
 /** The runner's tolerance loop: stopping it, and turning it off, without touching the main run. */
 import { beforeAll, expect, it, vi } from "vitest";
+import { toleranceOf, type ToleranceSettings } from "../src/model/types";
 import { runNetlist, type SimResult } from "../src/sim/engine";
 
 // each simulation waits for a turn, so a test can act in the middle of the runs
@@ -31,14 +32,15 @@ beforeAll(async () => {
   store.getState().set({ live: false });
   store.getState().loadCircuit({ ...b.c, analysis: { ...b.c.analysis, kind: "op" } });
 });
+const setTol = (p: Partial<ToleranceSettings>) => store.getState().commit((d) => void (d.analysis.tol = { ...tol(), ...p }));
 const until = async (ok: () => boolean) => {
   for (let k = 0; k < 2000 && !ok(); k++) await new Promise((r) => setTimeout(r, 1));
   expect(ok()).toBe(true);
 };
-const { tol, tolResult } = { tol: () => store.getState().tol, tolResult: () => store.getState().tolResult };
+const { tol, tolResult } = { tol: () => toleranceOf(store.getState().circuit), tolResult: () => store.getState().tolResult };
 
 it("runs the parts off their values, after the run at them", async () => {
-  store.getState().set({ tol: { ...tol(), on: true, runs: "20" } });
+  setTol({ on: true, runs: "20" });
   await runner.runMain();
   expect(store.getState().result!.vectors.find((v) => v.name === "v(out)")!.re[0]).toBeCloseTo(5, 6);
   expect(tolResult()).toMatchObject({ total: 20, failed: 0, done: true });
@@ -47,7 +49,8 @@ it("runs the parts off their values, after the run at them", async () => {
 });
 
 it("Stop keeps the runs so far, and the main result", async () => {
-  store.getState().set({ tol: { ...tol(), runs: "1000" }, tolResult: null });
+  setTol({ runs: "1000" });
+  store.getState().set({ tolResult: null });
   const run = runner.runMain();
   await until(() => !!tolResult());
   runner.stopTolerance();
@@ -60,11 +63,12 @@ it("Stop keeps the runs so far, and the main result", async () => {
 });
 
 it("turned off, the spread goes at once, and a run on its way doesn't bring it back", async () => {
-  store.getState().set({ tol: { ...tol(), runs: "1000" }, tolResult: null });
+  setTol({ runs: "1000" });
+  store.getState().set({ tolResult: null });
   const run = runner.runMain();
   await until(() => !!tolResult());
   gate.open = false;
-  store.getState().set({ tol: { ...tol(), on: false } });
+  setTol({ on: false });
   expect(tolResult()).toBeNull();
   gate.open = true;
   await run;
@@ -73,7 +77,8 @@ it("turned off, the spread goes at once, and a run on its way doesn't bring it b
 });
 
 it("an edit that can't run ends the runs, instead of leaving them on their way", async () => {
-  store.getState().set({ tol: { ...tol(), on: true, runs: "1000" }, tolResult: null });
+  setTol({ on: true, runs: "1000" });
+  store.getState().set({ tolResult: null });
   const run = runner.runMain();
   await until(() => !!tolResult());
   const c = store.getState().circuit;
