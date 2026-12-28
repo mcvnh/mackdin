@@ -19,8 +19,8 @@ export function wireColors(links: BoardLink[], nl: Pick<BoardNetlist, "nets" | "
   return out;
 }
 
-/** Insulation to take off each end, in mm: enough to reach the solder side. */
-export const STRIP = 5;
+/** Insulation to take off each end, in mm: enough to reach the solder side, or a breadboard's contacts. */
+export const stripFor = (b: Pick<Perfboard, "kind">) => (b.kind === "bread" ? 8 : 5);
 
 export interface CutList {
   /** jumpers of one colour and length, longest first */
@@ -42,7 +42,7 @@ export function cutList(b: Perfboard, colors: Map<string, WireColor>): CutList {
       bare += len;
       continue;
     }
-    const mm = Math.ceil(len + 2 * STRIP);
+    const mm = Math.ceil(len + 2 * stripFor(b));
     const color = colors.get(l.id) ?? "white";
     const key = `${color} ${mm}`;
     const c = cuts.get(key) ?? { color, mm, count: 0 };

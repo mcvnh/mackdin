@@ -25,11 +25,79 @@ const colorOf = (v: unknown): { color?: WireColor } => (typeof v === "string" &&
 
 export const emptyBoard = (cols = 24, rows = 18): Perfboard => ({ cols, rows, places: {}, links: [] });
 
-/** A hole as people read it off a board: columns are letters (A, B, … Z, AA), rows are numbers from 1. */
-export function holeName(p: Pt): string {
+/**
+ * Breadboards, by their columns. Seen from above, from the top: a + and a − rail, five rows, the gap
+ * that chips sit across (three holes wide), five rows, and two rails again. The five holes of a column
+ * on one side of the gap are one strip; a rail is one strip along the board, in groups of five holes.
+ */
+export const BREAD_SIZES = [
+  { label: "Half size, 400 points", cols: 30 },
+  { label: "Full size, 830 points", cols: 63 },
+];
+export const BREAD_ROWS = 18;
+const RAILS: Record<number, "+" | "−"> = { 0: "+", 1: "−", 16: "+", 17: "−" };
+const LETTERS: Record<number, string> = { 3: "j", 4: "i", 5: "h", 6: "g", 7: "f", 10: "e", 11: "d", 12: "c", 13: "b", 14: "a" };
+
+export const emptyBread = (cols = BREAD_SIZES[0].cols): Perfboard => ({ kind: "bread", cols, rows: BREAD_ROWS, places: {}, links: [] });
+export const isBread = (b: Pick<Perfboard, "kind">) => b.kind === "bread";
+
+type Size = Pick<Perfboard, "kind" | "cols" | "rows">;
+
+/** What a hole is joined to inside the board; null where there is no hole. On a perfboard each is alone. */
+export function stripOf(b: Size, p: Pt): string | null {
+  if (p.x < 0 || p.y < 0 || p.x >= b.cols || p.y >= b.rows) return null;
+  if (!isBread(b)) return `${p.x},${p.y}`;
+  if (RAILS[p.y]) {
+    const from = b.cols > 60 ? 2 : 0;
+    return p.x >= from && p.x < b.cols - from && (p.x - from) % 6 !== 5 ? `r${p.y}` : null;
+  }
+  return LETTERS[p.y] ? `${p.y < 9 ? "t" : "b"}${p.x}` : null;
+}
+
+/** Which rail a strip is, if it is one. */
+export const railSign = (strip: string): "+" | "−" | undefined => (strip[0] === "r" ? RAILS[Number(strip.slice(1))] : undefined);
+
+const strips = new Map<number, Map<string, Pt[]>>();
+/** Every hole of a breadboard's strip. */
+export function stripHoles(b: Size, strip: string): Pt[] {
+  let all = strips.get(b.cols);
+  if (!all) {
+    all = new Map();
+    for (let y = 0; y < BREAD_ROWS; y++)
+      for (let x = 0; x < b.cols; x++) {
+        const s = stripOf(b, { x, y });
+        if (s) all.set(s, [...(all.get(s) ?? []), { x, y }]);
+      }
+    strips.set(b.cols, all);
+  }
+  return all.get(strip) ?? [];
+}
+
+/**
+ * A hole as people read it off a board. Perfboard: columns are letters (A, B, … Z, AA), rows are numbers
+ * from 1. Breadboard: as printed on it, a row's letter and a column's number (e12), or a rail (top +12).
+ */
+export function holeName(p: Pt, b?: Pick<Perfboard, "kind">): string {
+  if (b && isBread(b)) return RAILS[p.y] ? `${p.y < 9 ? "top" : "bottom"} ${RAILS[p.y]}${p.x + 1}` : `${LETTERS[p.y] ?? "?"}${p.x + 1}`;
   let c = "";
   for (let n = p.x + 1; n > 0; n = Math.floor((n - 1) / 26)) c = String.fromCharCode(65 + ((n - 1) % 26)) + c;
   return `${c}${p.y + 1}`;
+}
+
+/** The hole a name stands for, on this board; null if it has none by that name. */
+export function parseHole(name: string, b: Size): Pt | null {
+  const s = name.trim();
+  let p: Pt | null = null;
+  if (isBread(b)) {
+    const rail = /^(top|bottom)\s*([+−-])\s*(\d{1,2})$/i.exec(s);
+    const m = /^([a-j])(\d{1,2})$/i.exec(s);
+    if (rail) p = { x: Number(rail[3]) - 1, y: (rail[1].toLowerCase() === "top" ? 0 : 16) + (rail[2] === "+" ? 0 : 1) };
+    else if (m) p = { x: Number(m[2]) - 1, y: Number(Object.keys(LETTERS).find((y) => LETTERS[Number(y)] === m[1].toLowerCase())) };
+  } else {
+    const m = /^([a-z]{1,2})(\d{1,3})$/i.exec(s);
+    if (m) p = { x: [...m[1].toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1, y: Number(m[2]) - 1 };
+  }
+  return p && stripOf(b, p) ? p : null;
 }
 
 /** The id of the top-level part a place belongs to, if the circuit has it. */
@@ -38,12 +106,12 @@ const ownerOf = (key: string, ids: string[]) => ids.find((id) => key === `/${id}
 const int = (v: unknown, lo: number, hi: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 
 /** Validate a layout from a file or link (untrusted). Anything malformed is dropped, as are places of parts that are gone. */
-export function parseBoard(raw: unknown, parts: { id: string }[]): Perfboard | undefined {
+export function parseBoard(raw: unknown, parts: { id: string }[], kind?: "bread"): Perfboard | undefined {
   const r = raw as Partial<Perfboard> | null | undefined;
   if (!r || typeof r !== "object") return undefined;
   const cols = int(r.cols, MIN_SIZE, MAX_SIZE);
-  const rows = int(r.rows, MIN_SIZE, MAX_SIZE);
-  if (cols === null || rows === null) return undefined;
+  const rows = kind ? BREAD_ROWS : int(r.rows, MIN_SIZE, MAX_SIZE);
+  if (cols === null || rows === null || (kind && !BREAD_SIZES.some((s) => s.cols === cols))) return undefined;
   const ids = parts.map((p) => p.id);
   const places: Record<string, BoardPlace> = {};
   for (const [key, v] of Object.entries(r.places && typeof r.places === "object" ? r.places : {}).slice(0, 5000)) {
@@ -57,6 +125,7 @@ export function parseBoard(raw: unknown, parts: { id: string }[]): Perfboard | u
   const links: BoardLink[] = [];
   const seen = new Set<string>();
   for (const l of (Array.isArray(r.links) ? r.links : []).slice(0, MAX_LINKS)) {
+    if (kind && l?.kind === "trace") continue;
     if ((l?.kind !== "trace" && l?.kind !== "jumper") || !Array.isArray(l.points) || l.points.length > MAX_POINTS) continue;
     const points = l.points.map((p) => ({ x: int(p?.x, 0, MAX_SIZE - 1), y: int(p?.y, 0, MAX_SIZE - 1) }));
     if (points.some((p) => p.x === null || p.y === null)) continue;
@@ -67,7 +136,7 @@ export function parseBoard(raw: unknown, parts: { id: string }[]): Perfboard | u
     seen.add(id);
     links.push({ id, kind: l.kind, points: pts, ...(l.auto === true ? { auto: true as const } : {}), ...(l.kind === "jumper" ? colorOf(l.color) : {}) });
   }
-  return { cols, rows, places, links };
+  return { ...(kind ? { kind } : {}), cols, rows, places, links };
 }
 
 export const same = (a: Pt, b: Pt) => a.x === b.x && a.y === b.y;
@@ -88,8 +157,7 @@ export function holesAlong(points: Pt[]): Pt[] {
 /** The compact form in a share link, where parts are known by their place in the list. */
 export type PackedBoard = [number, number, [string, number, number, number, number?][], [0 | 1, number[], (0 | 1)?, WireColor?][]];
 
-export function packBoard(c: Circuit): PackedBoard | undefined {
-  const b = c.perfboard;
+export function packBoard(c: Circuit, b = c.perfboard): PackedBoard | undefined {
   if (!b) return undefined;
   const ids = c.parts.map((p) => p.id);
   return [

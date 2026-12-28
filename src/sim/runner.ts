@@ -78,11 +78,11 @@ let liveSeq = 0;
 let lastMainMs = 0;
 
 /**
- * Did only the perfboard layout change, which no simulation depends on? Everything else counts, also
+ * Did only a perfboard or breadboard layout change, which no simulation depends on? Everything else counts, also
  * fields added later. Edits keep the parts of a circuit that they don't touch.
  */
 export const sameElectrics = (a: Circuit, b: Circuit) =>
-  a === b || (a.perfboard !== b.perfboard && ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Circuit)[]).every((k) => k === "perfboard" || a[k] === b[k]));
+  a === b || ((a.perfboard !== b.perfboard || a.breadboard !== b.breadboard) && ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Circuit)[]).every((k) => k === "perfboard" || k === "breadboard" || a[k] === b[k]));
 
 /** Pretty names for result vectors: probe labels, I(R1), etc. */
 export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getState().circuit): Record<string, string> {

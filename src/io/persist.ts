@@ -162,6 +162,8 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
   // the inside of a component is laid out as part of the board it is used on
   const board = depth ? undefined : parseBoard(raw.perfboard, c.parts);
   if (board) c.perfboard = board;
+  const bread = depth ? undefined : parseBoard(raw.breadboard, c.parts, "bread");
+  if (bread) c.breadboard = bread;
   if (typeof raw.makes === "string" && /^[\w-]{1,64}$/.test(raw.makes)) c.makes = raw.makes;
   return c;
 }
@@ -253,6 +255,7 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
     ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
     ...(c.makes ? { m: c.makes } : {}),
     ...(c.perfboard ? { b: packBoard(c) } : {}),
+    ...(c.breadboard ? { bb: packBoard(c, c.breadboard) } : {}),
   };
   const url = new URL(base);
   url.hash = `c=${lz.compressToEncodedURIComponent(JSON.stringify(compact))}`;
@@ -275,11 +278,13 @@ export function fromShareHash(hash: string): Circuit | null {
       k?: Circuit["components"];
       m?: string;
       b?: PackedBoard;
+      bb?: PackedBoard;
     };
     return parseCircuit({
       components: d.k,
       makes: d.m,
       perfboard: unpackBoard(d.b),
+      breadboard: unpackBoard(d.bb),
       title: d.t,
       notes: d.n,
       parts: d.p.map(([type, name, x, y, rot, mirror, params], i) => ({ id: `p${i}`, type, name, x, y, rot, mirror: !!mirror, params })),

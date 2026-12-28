@@ -141,7 +141,7 @@ export function Header() {
             <Icon name="pcb" />
             <span className="tlabel">PCB</span>
           </button>
-          <button className={`tbtn labeled${board ? " on" : ""}`} data-tip={board ? "Back to the schematic (B)" : "Perfboard layout (B)"} aria-pressed={board} onClick={() => showBoard(!board)}>
+          <button className={`tbtn labeled${board ? " on" : ""}`} data-tip={board ? "Back to the schematic (B)" : "Perfboard and breadboard (B)"} aria-pressed={board} onClick={() => showBoard(!board)}>
             <Icon name="perfboard" />
             <span className="tlabel">Perfboard</span>
           </button>

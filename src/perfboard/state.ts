@@ -3,13 +3,17 @@ import { useStore } from "../store/store";
 import type { View } from "../store/store";
 
 /**
- * What the perfboard view shows. Kept apart from the board code, which is only loaded when the view is
- * opened; the layout itself is part of the circuit (circuit.perfboard), so undo and saving cover it.
+ * What the perfboard and breadboard view shows. Kept apart from the board code, which is only loaded when the view is
+ * opened; the layouts themselves are part of the circuit
+ * (circuit.perfboard and circuit.breadboard), so undo and saving cover it.
  */
+/** solder it, or plug it in */
+export type BoardKind = "perf" | "bread";
 export type BoardTool = "select" | "trace" | "jumper";
 
 interface BoardState {
   open: boolean;
+  kind: BoardKind;
   /** the side whose wiring is in front. Both are seen from above, so a hole stays where it is */
   side: "parts" | "solder";
   tool: BoardTool;
@@ -24,10 +28,14 @@ interface BoardState {
   fit: () => void;
 }
 
-export const useBoard = create<BoardState>(() => ({ open: false, side: "parts", tool: "select", parts: [], links: [], net: null, view: { x: 40, y: 40, k: 24 }, fit: () => {} }));
+export const useBoard = create<BoardState>(() => ({ open: false, kind: "perf", side: "parts", tool: "select", parts: [], links: [], net: null, view: { x: 40, y: 40, k: 24 }, fit: () => {} }));
 
-export const showBoard = (open: boolean) => {
-  useBoard.setState({ open, tool: "select", parts: [], links: [], net: null });
+/** Open the board, or go back to the schematic. The kind stays as it was, or is the one the circuit has a layout for. */
+export const showBoard = (open: boolean, kind?: BoardKind) => {
+  const { perfboard, breadboard } = useStore.getState().circuit;
+  const only: BoardKind | undefined = perfboard && !breadboard ? "perf" : breadboard && !perfboard ? "bread" : undefined;
+  const was = useBoard.getState();
+  useBoard.setState({ open, kind: kind ?? (open && !was.open && only ? only : was.kind), side: "parts", tool: "select", parts: [], links: [], net: null });
   if (open) useStore.setState({ tool: { kind: "select" }, selParts: [], selWires: [], drawer: null });
 };
 

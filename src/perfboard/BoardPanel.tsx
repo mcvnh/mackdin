@@ -1,22 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { savePicture } from "../io/image";
-import type { Circuit, WireColor } from "../model/types";
+import type { Circuit, Perfboard, WireColor } from "../model/types";
 import { download } from "../results/data";
 import { useStore } from "../store/store";
 import { askConfirm } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { useDraft } from "../ui/useDraft";
-import { useBoardCheck } from "./BoardView";
+import { readOnly, useBoardCheck } from "./BoardView";
 import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resize, rotateParts, routeAll, setColor, setSpan } from "./edit";
-import { BOARD_SIZES, holeName, PITCH, WIRE_COLORS } from "./layout";
+import { BOARD_SIZES, BREAD_SIZES, holeName, isBread, PITCH, WIRE_COLORS } from "./layout";
 import { boardSvg, buildSteps, PrintPages, wireLines } from "./output";
 import { boardBom, type Placed } from "./parts";
 import { boardHeat } from "./stress";
 import { useStress } from "../sim/useStress";
 import { useBoard } from "./state";
 
-const fileBase = (c: Circuit) => `${c.title.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "circuit"}-perfboard`;
+const fileBase = (c: Circuit, bread: boolean) => `${c.title.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "circuit"}-${bread ? "breadboard" : "perfboard"}`;
 
 function SizeField({ label, value, onCommit }: { label: string; value: number; onCommit(n: number): void }) {
   const { v, setV, commit } = useDraft(String(value), (s) => onCommit(cleanSize(Number(s) || value)));
@@ -28,7 +28,7 @@ function SizeField({ label, value, onCommit }: { label: string; value: number; o
   );
 }
 
-function Selected({ p, viewing }: { p: Placed; viewing: boolean }) {
+function Selected({ p, board, viewing }: { p: Placed; board: Perfboard; viewing: boolean }) {
   const net = useBoard((s) => s.net);
   const { span } = p.shape;
   const at = p.place.span ?? span?.usual ?? 0;
@@ -42,7 +42,7 @@ function Selected({ p, viewing }: { p: Placed; viewing: boolean }) {
           {p.pads.map((q, i) => (
             <tr key={i} className={q.net && q.net === net ? "on" : ""}>
               <td>{q.name ?? `pin ${q.n}`}</td>
-              <td className="num">{holeName(q)}</td>
+              <td className="num">{holeName(q, board)}</td>
               <td>
                 {q.net ? (
                   <button className="link" title="Point out this net" onClick={() => useBoard.setState({ net: q.net === net ? null : q.net! })}>
@@ -167,7 +167,7 @@ function Checklist({ groups }: { groups: ReturnType<typeof buildSteps> }) {
 
 export default function BoardPanel() {
   const { circuit, board, nl, check } = useBoardCheck();
-  const viewing = useStore((s) => !!s.viewing);
+  const viewing = useStore(readOnly);
   const { parts, links, net } = useBoard();
   const [printing, setPrinting] = useState(false);
   const [mirror, setMirror] = useState(readMirror);
@@ -187,6 +187,7 @@ export default function BoardPanel() {
   const stress = useStress();
   const heat = useMemo(() => boardHeat(circuit, nl, board, check, stress), [circuit, nl, board, check, stress]);
   const wire = useMemo(() => wireLines(board, check), [board, check]);
+  const bread = isBread(board);
   const size = BOARD_SIZES.findIndex((s) => s.cols === board.cols && s.rows === board.rows);
   // said first: it is why those parts are not on the board, and "Place them all" leaves them off
   const mains = check.problems.find((p) => p.kind === "mains");
@@ -206,7 +207,7 @@ export default function BoardPanel() {
     const { side } = useBoard.getState();
     const img = boardSvg(board, check, side);
     try {
-      await savePicture({ ...img, name: `${fileBase(circuit)}-${side === "parts" ? "top" : "bottom"}` }, format);
+      await savePicture({ ...img, name: `${fileBase(circuit, bread)}${bread ? "" : side === "parts" ? "-top" : "-bottom"}` }, format);
     } catch (e) {
       useStore.getState().showToast(`Image export failed: ${(e as Error).message}`);
     }
@@ -217,12 +218,15 @@ export default function BoardPanel() {
   const unknown = check.placed.filter((p) => p.shape.unknown).map((p) => p.part.ref);
   const notes = [
     adapters.length && `Only made for surface mounting, so drawn on a breakout board. Check the pin order printed on yours: ${adapters.join(", ")}.`,
-    drill.length && `Thicker pins than the holes: drill those to about 1.3 mm or more: ${drill.join(", ")}.`,
+    bread && drill.length && `Pins too thick for a breadboard's holes. Solder thin wires to them: ${drill.join(", ")}.`,
+    bread && board.cols > 60 && "On many full size boards the rails are cut in the middle, where their lines have a gap. Join the halves with a jumper.",
+    bread && "On some boards the rails' holes are half a step off, or + and − are swapped. The strips work the same: go by the lines on yours.",
+    !bread && drill.length && `Thicker pins than the holes: drill those to about 1.3 mm or more: ${drill.join(", ")}.`,
     unknown.length && `No shape is known for the footprint, so it is drawn as a pin header: ${unknown.join(", ")}.`,
     // what to do in KiCad doesn't matter here
     ...nl.warnings.filter((w) => !/KiCad|breakout|^Mains|surface-mount/.test(w)),
     nl.omitted.length && `Meters and probes are left out: ${nl.omitted.join(", ")}.`,
-    (board.cols * PITCH > 190 || board.rows * PITCH > 270) && "This board is bigger than an A4 page, so it won't print at its real size on one.",
+    !bread && (board.cols * PITCH > 190 || board.rows * PITCH > 270) && "This board is bigger than an A4 page, so it won't print at its real size on one.",
   ].filter((n): n is string => !!n);
 
   return (
@@ -249,7 +253,7 @@ export default function BoardPanel() {
           )}
         </section>
       )}
-      {one && <Selected p={one} viewing={viewing} />}
+      {one && <Selected p={one} board={board} viewing={viewing} />}
       {!one && !viewing && parts.length + links.length > 0 && (
         <section className="board-sec" aria-label="Selection">
           <h2 className="panel-title">
@@ -292,7 +296,7 @@ export default function BoardPanel() {
         ) : (
           !check.waiting.length && check.placed.length > 0 && !check.problems.length && <p className="small">Everything is connected as in the schematic.</p>
         )}
-        {!check.placed.length && !check.waiting.length && <p className="small muted">This circuit has no parts to solder yet. Draw it in the schematic first.</p>}
+        {!check.placed.length && !check.waiting.length && <p className="small muted">This circuit has no parts for a board yet. Draw it in the schematic first.</p>}
         {!viewing && check.placed.length > 0 && (
           <div className="btn-row">
             <button className="btn primary" disabled={!check.missing.length} onClick={routeAll}>
@@ -321,6 +325,15 @@ export default function BoardPanel() {
       )}
       <section className="board-sec" aria-label="Board">
         <h2 className="panel-title">Board</h2>
+        {bread ? (
+          <select className="input" aria-label="Board size" disabled={viewing} value={board.cols} onChange={(e) => resize(Number(e.target.value), board.rows)}>
+            {BREAD_SIZES.map((s) => (
+              <option key={s.cols} value={s.cols}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        ) : (
         <fieldset className="side-fields" disabled={viewing}>
           <select className="input" aria-label="Board size" value={size} onChange={(e) => Number(e.target.value) >= 0 && resize(BOARD_SIZES[Number(e.target.value)].cols, BOARD_SIZES[Number(e.target.value)].rows)}>
             <option value={-1}>Other size</option>
@@ -335,12 +348,13 @@ export default function BoardPanel() {
             <SizeField label="Holes down" value={board.rows} onCommit={(n) => resize(board.cols, n)} />
           </div>
         </fieldset>
-        <p className="small muted">Hole counts differ a little between makers: count yours.</p>
+        )}
+        {!bread && <p className="small muted">Hole counts differ a little between makers: count yours.</p>}
         {!viewing && check.placed.length + check.waiting.length > 0 && (
           <button
             className="btn"
             onClick={async () => {
-              if (!circuit.perfboard || (await askConfirm({ title: "Arrange the parts again?", message: "This replaces the layout and all its wiring with a new automatic one. You can undo it.", ok: "Arrange again" }))) arrangeAgain();
+              if (!(bread ? circuit.breadboard : circuit.perfboard) || (await askConfirm({ title: "Arrange the parts again?", message: "This replaces the layout and all its wiring with a new automatic one. You can undo it.", ok: "Arrange again" }))) arrangeAgain();
             }}
           >
             Arrange again
@@ -383,21 +397,21 @@ export default function BoardPanel() {
           <Checklist groups={groups} />
           <section className="board-sec" aria-label="Take it with you">
             <h2 className="panel-title">Print and download</h2>
-            <label className="board-mirror" title="On: it matches the board turned over, as when you solder. Off: every hole is where it is on the component side">
+            {!bread && <label className="board-mirror" title="On: it matches the board turned over, as when you solder. Off: every hole is where it is on the component side">
               <input type="checkbox" checked={mirror} onChange={(e) => chooseMirror(e.target.checked)} />
               Mirror the solder side in print
-            </label>
+            </label>}
             <div className="btn-row">
-              <button className="btn" title="Both sides at real size, and the checklist" onClick={() => setPrinting(true)}>
+              <button className="btn" title={`${bread ? "The board" : "Both sides"} at real size, and the checklist`} onClick={() => setPrinting(true)}>
                 Print 1:1
               </button>
-              <button className="btn" title="The side you are looking at" onClick={() => void picture("png")}>
+              <button className="btn" title={bread ? "The board as you see it" : "The side you are looking at"} onClick={() => void picture("png")}>
                 <Icon name="download" size={14} /> PNG
               </button>
-              <button className="btn" title="The side you are looking at" onClick={() => void picture("svg")}>
+              <button className="btn" title={bread ? "The board as you see it" : "The side you are looking at"} onClick={() => void picture("svg")}>
                 <Icon name="download" size={14} /> SVG
               </button>
-              <button className="btn" title="What to buy, as a table" onClick={() => download(`${fileBase(circuit)}-bom.csv`, boardBom(circuit), "text/csv")}>
+              <button className="btn" title="What to buy, as a table" onClick={() => download(`${fileBase(circuit, bread)}-bom.csv`, boardBom(circuit), "text/csv")}>
                 <Icon name="download" size={14} /> BOM
               </button>
             </div>

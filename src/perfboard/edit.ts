@@ -2,7 +2,8 @@ import type { Draft } from "immer";
 import { simplify, uid, type BoardLink, type BoardPlace, type Circuit, type Perfboard, type Pt, type Rot, type WireColor } from "../model/types";
 import { useStore } from "../store/store";
 import { at, checkBoard } from "./check";
-import { holesAlong, MAX_SIZE, MIN_SIZE, same } from "./layout";
+import { breadPlace, breadRoute, breadSpots } from "./bread";
+import { holesAlong, isBread, MAX_SIZE, MIN_SIZE, railSign, same, stripOf } from "./layout";
 import { boardNetlist, placedParts, putAt, shapeFor, type BoardPart, type Placed } from "./parts";
 import { autoPlace, boardOf, freeSpot } from "./place";
 import { routeRest } from "./route";
@@ -13,7 +14,7 @@ import { useBoard } from "./state";
 
 const now = () => {
   const { circuit } = useStore.getState();
-  const board = boardOf(circuit);
+  const board = boardOf(circuit, useBoard.getState().kind);
   return { circuit, board, nl: boardNetlist(circuit) };
 };
 
@@ -21,14 +22,20 @@ const now = () => {
 function change(fn: (b: Draft<Perfboard>) => void, how: "commit" | "mutate" = "commit") {
   const { board } = now();
   useStore.getState()[how]((d) => {
-    if (!d.perfboard) d.perfboard = structuredClone(board);
-    fn(d.perfboard);
+    const at = useBoard.getState().kind === "bread" ? "breadboard" : "perfboard";
+    fn((d[at] ??= structuredClone(board)));
   });
 }
 
 /** Automatic wiring that ends at, or runs into, a part that moved is stale: it goes, and can be routed again. */
 function dropStale(b: Draft<Perfboard>, holes: Pt[]) {
   const hit = new Set(holes.map(at));
+  if (isBread(b)) {
+    // on a breadboard a wire is in another hole of the same strip. The rails join too much to count
+    const strips = new Set(holes.map((h) => stripOf(b, h)).filter((s) => s && !railSign(s)));
+    b.links = b.links.filter((l) => !l.auto || !l.points.some((p) => hit.has(at(p)) || strips.has(stripOf(b, p))));
+    return;
+  }
   b.links = b.links.filter((l) => !l.auto || !(l.kind === "trace" ? holesAlong(l.points) : l.points).some((p) => hit.has(at(p))));
 }
 
@@ -99,8 +106,8 @@ export function removeSelection() {
 export function placeWaiting(parts: BoardPart[]) {
   const { board, nl } = now();
   const placed = placedParts(nl, board).placed;
-  const done: Placed[] = [];
-  for (const part of parts) {
+  const done: Placed[] = isBread(board) ? breadSpots(nl, board, parts) : [];
+  for (const part of isBread(board) ? [] : parts) {
     const all = [...placed, ...done];
     const nets = new Set([...part.pins.values()].map((p) => p.net));
     const near = all.flatMap((p) => p.pads.filter((q) => q.net !== undefined && q.net !== "GND" && nets.has(q.net)));
@@ -147,18 +154,19 @@ export const resize = (cols: number, rows: number) =>
 export function routeAll() {
   const { board, nl, circuit } = now();
   const st = useStore.getState();
-  const r = routeRest(nl, board);
+  const bread = isBread(board);
+  const r = bread ? breadRoute(nl, board) : routeRest(nl, board);
   const s = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
   if (r.traces + r.jumpers) change((b) => void (b.links = r.links));
   if (st.viewing || (r.traces + r.jumpers && useStore.getState().circuit === circuit)) return;
   const made = [r.traces && s(r.traces, "trace"), r.jumpers && s(r.jumpers, "jumper")].filter(Boolean).join(" and ");
   st.showToast(
     r.left
-      ? `${made ? `Added ${made}. ` : ""}No room for ${s(r.left, "more connection")}: move parts apart or use a bigger board.`
+      ? `${made ? `Added ${made}. ` : ""}No room for ${s(r.left, "more connection")}: ${bread ? "every hole of a strip is taken. Move a part to another strip." : "move parts apart or use a bigger board."}`
       : made
         ? `Added ${made}.`
         : checkBoard(nl, board).missing.length
-          ? "What is left is at mains voltage, which doesn't belong on a perfboard."
+          ? "What is left is at mains voltage, which doesn't belong on this board."
           : "Every connection is already made.",
   );
 }
@@ -168,7 +176,7 @@ export const clearAuto = () => change((b) => void (b.links = b.links.filter((l) 
 /** Start over from the automatic arrangement. */
 export function arrangeAgain() {
   const { nl, circuit } = now();
-  const next = autoPlace(nl, circuit as Circuit);
+  const next = useBoard.getState().kind === "bread" ? breadPlace(nl) : autoPlace(nl, circuit as Circuit);
   change((b) => void Object.assign(b, next));
   useBoard.setState({ parts: [], links: [] });
 }

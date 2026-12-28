@@ -1,4 +1,6 @@
 import type { BoardPlace, Circuit, Perfboard, Pt, Rot } from "../model/types";
+import { breadPlace } from "./bread";
+import type { BoardKind } from "./state";
 import { BOARD_SIZES, emptyBoard, MAX_SIZE } from "./layout";
 import { boardNetlist, shapeFor, type BoardNetlist, type BoardPart } from "./parts";
 import { routeRest } from "./route";
@@ -221,15 +223,19 @@ export function autoPlace(nl: BoardNetlist, c: Circuit): Perfboard {
   return emptyBoard(MAX_SIZE, MAX_SIZE);
 }
 
-let last: { nl: BoardNetlist; board: Perfboard } | null = null;
+const last: Partial<Record<BoardKind, { nl: BoardNetlist; board: Perfboard }>> = {};
 
 /**
  * The board of a circuit: its saved layout, or the first arrangement as long as nobody changed it.
  * That one is worked out again rather than saved, so just looking at the board doesn't change the circuit.
  */
-export function boardOf(c: Circuit): Perfboard {
-  if (c.perfboard) return c.perfboard;
+export function boardOf(c: Circuit, kind: BoardKind = "perf"): Perfboard {
+  const saved = kind === "bread" ? c.breadboard : c.perfboard;
+  if (saved) return saved;
   const nl = boardNetlist(c);
-  if (last?.nl !== nl) last = { nl, board: autoPlace(nl, c) };
-  return last.board;
+  const known = last[kind];
+  if (known?.nl === nl) return known.board;
+  const board = kind === "bread" ? breadPlace(nl) : autoPlace(nl, c);
+  last[kind] = { nl, board };
+  return board;
 }

@@ -5,7 +5,7 @@ import { confirmOpen } from "../ui/ConfirmDialog";
 import { at, checkBoard, type BoardCheck } from "./check";
 import { BoardDrawing, MARGIN } from "./Drawing";
 import { addLink, dragParts, nudge, removeSelection, rotateParts } from "./edit";
-import { holeName, same } from "./layout";
+import { holeName, isBread, same, stripOf } from "./layout";
 import { boardNetlist, type Placed } from "./parts";
 import { boardOf } from "./place";
 import { rectOnBoard } from "./shapes";
@@ -14,12 +14,16 @@ import { showBoard, useBoard, type BoardTool } from "./state";
 /** The board of the open circuit, checked against its schematic. */
 export function useBoardCheck() {
   const circuit = useStore((s) => s.circuit);
+  const kind = useBoard((s) => s.kind);
   return useMemo(() => {
-    const board = boardOf(circuit);
+    const board = boardOf(circuit, kind);
     const nl = boardNetlist(circuit);
     return { circuit, board, nl, check: checkBoard(nl, board) };
-  }, [circuit]);
+  }, [circuit, kind]);
 }
+
+/** Someone else's circuit, or one embedded in a page: to look at only. */
+export const readOnly = (s: { viewing: unknown; embed: unknown }) => !!s.viewing || !!s.embed;
 
 const TOOLS: { id: BoardTool; label: string; tip: string }[] = [
   { id: "select", label: "Select", tip: "Select and move parts (Esc)" },
@@ -66,7 +70,7 @@ function hitPart(check: BoardCheck, w: Pt): Placed | null {
 export default function BoardView() {
   const { board, check, nl } = useBoardCheck();
   const { side, tool, parts, links, net, view } = useBoard();
-  const viewing = useStore((s) => !!s.viewing);
+  const viewing = useStore(readOnly);
   const svg = useRef<SVGSVGElement>(null);
   /** the user has pressed on the board since it was last fitted by itself */
   const touched = useRef(false);
@@ -75,6 +79,7 @@ export default function BoardView() {
   const space = useRef(false);
   const [draft, setDraft] = useState<Pt[]>([]);
   const [hover, setHover] = useState<Pt | null>(null);
+  const bread = isBread(board);
   const solder = side === "solder";
   const last = board.cols - 1;
 
@@ -89,7 +94,7 @@ export default function BoardView() {
   };
   const holeAt = (w: Pt): Pt => ({ x: Math.max(0, Math.min(last, Math.round(w.x))) + 0, y: Math.max(0, Math.min(board.rows - 1, Math.round(w.y))) + 0 });
 
-  const { cols, rows } = board;
+  const { cols, rows, kind } = board;
   const fit = useCallback(() => {
     const el = svg.current;
     if (!el?.clientWidth) return;
@@ -98,7 +103,7 @@ export default function BoardView() {
     const top = 52;
     const k = Math.max(K.min, Math.min(44, (el.clientWidth - 24) / w, (el.clientHeight - top - 12) / h));
     useBoard.setState({ view: { k, x: (el.clientWidth - (cols - 1) * k) / 2, y: top + (el.clientHeight - top - h * k) / 2 + MARGIN * k } });
-  }, [cols, rows]);
+  }, [cols, rows, kind]);
   useEffect(() => {
     useBoard.setState({ fit });
     fit();
@@ -144,7 +149,7 @@ export default function BoardView() {
       if ((e.target as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]") || confirmOpen() || useStore.getState().modal) return;
       if (e.ctrlKey || e.metaKey || e.altKey || (e.shiftKey && e.key !== "+")) return;
       const st = useBoard.getState();
-      const edits = !useStore.getState().viewing;
+      const edits = !readOnly(useStore.getState());
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       const mid = { x: svg.current!.clientWidth / 2, y: svg.current!.clientHeight / 2 };
       const k = e.key;
@@ -152,11 +157,11 @@ export default function BoardView() {
         if (hasDraft) setDraft([]);
         else useBoard.setState({ tool: "select", parts: [], links: [], net: null });
       } else if (k === "f") st.fit();
-      else if (k === "x") useBoard.setState({ side: st.side === "parts" ? "solder" : "parts" });
+      else if (k === "x" && st.kind === "perf") useBoard.setState({ side: st.side === "parts" ? "solder" : "parts" });
       else if (k === "+" || k === "=") zoomAt(mid, 1.25);
       else if (k === "-") zoomAt(mid, 0.8);
       else if (edits && k === "r") rotateParts();
-      else if (edits && k === "t") useBoard.setState({ tool: st.tool === "trace" ? "select" : "trace" });
+      else if (edits && k === "t" && st.kind === "perf") useBoard.setState({ tool: st.tool === "trace" ? "select" : "trace" });
       else if (edits && k === "j") useBoard.setState({ tool: st.tool === "jumper" ? "select" : "jumper" });
       else if (edits && (k === "Delete" || k === "Backspace")) removeSelection();
       else if (edits && arrows[k] && st.parts.length) nudge(...arrows[k]);
@@ -180,6 +185,10 @@ export default function BoardView() {
       return setDraft([]);
     }
     if (tool === "jumper") {
+      if (!stripOf(board, from[0]) || !stripOf(board, h)) {
+        useStore.getState().showToast("There is no hole there.");
+        return setDraft([]);
+      }
       addLink("jumper", [from[0], h]);
       return setDraft([]);
     }
@@ -316,7 +325,7 @@ export default function BoardView() {
         className={`board-svg${drawing ? " drawing" : ""}`}
         tabIndex={-1}
         role="application"
-        aria-label="Perfboard editor"
+        aria-label={bread ? "Breadboard editor" : "Perfboard editor"}
         data-testid="board"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -338,26 +347,33 @@ export default function BoardView() {
         </g>
       </svg>
       <div className="board-tools">
+        <div className="seg" role="radiogroup" aria-label="Kind of board">
+          {(["perf", "bread"] as const).map((k) => (
+            <button key={k} role="radio" aria-checked={bread === (k === "bread")} className={bread === (k === "bread") ? "on" : ""} title={k === "perf" ? "Solder it together" : "Plug it together, without soldering"} onClick={() => showBoard(true, k)}>
+              {k === "perf" ? "Perfboard" : "Breadboard"}
+            </button>
+          ))}
+        </div>
         {!viewing && (
           <div className="seg" role="radiogroup" aria-label="Board tool">
-            {TOOLS.map((t) => (
+            {TOOLS.filter((t) => !bread || t.id !== "trace").map((t) => (
               <button key={t.id} role="radio" aria-checked={tool === t.id} className={tool === t.id ? "on" : ""} title={t.tip} onClick={() => useBoard.setState({ tool: t.id })}>
                 {t.label}
               </button>
             ))}
           </div>
         )}
-        <div className="seg" role="radiogroup" aria-label="Side of the board">
+        {!bread && <div className="seg" role="radiogroup" aria-label="Side of the board">
           {(["parts", "solder"] as const).map((s) => (
             <button key={s} role="radio" aria-checked={side === s} className={side === s ? "on" : ""} title={s === "parts" ? "The side the parts are on (X)" : "The wiring on the underside, seen through the board: every hole stays in place (X)"} onClick={() => useBoard.setState({ side: s })}>
               {s === "parts" ? "Component side" : "Solder side"}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
       <div className="status-bar board-status" aria-live="polite">
         <span>
-          {hover && <b className="num">{holeName(hover)}</b>} {hoverNets.length > 0 && <span className="muted">{hoverNets.join(", ")} · </span>}
+          {hover && stripOf(board, hover) && <b className="num">{holeName(hover, board)}</b>} {hoverNets.length > 0 && <span className="muted">{hoverNets.join(", ")} · </span>}
           {drawing ? (
             <>
               {tool === "trace" ? "Trace: drag from hole to hole, or click to bend and end on copper" : "Jumper: drag from hole to hole"}
@@ -373,7 +389,7 @@ export default function BoardView() {
               {!viewing && (
                 <span className="desktop-only">
                   {" "}
-                  · drag parts, <kbd>R</kbd> rotate, <kbd>T</kbd> trace, <kbd>J</kbd> jumper
+                  · drag parts, <kbd>R</kbd> rotate, {!bread && <><kbd>T</kbd> trace, </>}<kbd>J</kbd> jumper
                 </span>
               )}
             </span>

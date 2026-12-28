@@ -190,3 +190,33 @@ test("works on a phone", async ({ page }) => {
     await page.screenshot({ path: `${process.env.BOARD_SHOTS}/phone-dark.png` });
   }
 });
+
+test("plug a circuit together on a breadboard", async ({ page }) => {
+  await openBoard(page);
+  await page.getByRole("radio", { name: "Breadboard" }).click();
+  await expect(page.getByLabel("Breadboard editor")).toBeVisible();
+  // no solder, so no solder side and no traces
+  await expect(page.getByRole("radio", { name: "Solder side" })).toHaveCount(0);
+  await expect(page.getByRole("radio", { name: "Trace", exact: true })).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Route the rest" }).click();
+  await expect(status(page)).toContainText("15 of 15 connections made");
+  const jumpers = await links(page).count();
+  expect(jumpers).toBeGreaterThan(3);
+  await panel(page).getByText("Wire to cut").click();
+  await expect(panel(page).locator(".board-cuts li").first()).toContainText(/mm, (red|black|blue|green)/);
+
+  // one jumper in another colour
+  await links(page).first().click({ force: true });
+  await panel(page).getByRole("radio", { name: "yellow" }).click();
+  await expect(panel(page).getByRole("radio", { name: "yellow" })).toBeChecked();
+
+  // the perfboard is a layout of its own
+  await page.getByRole("radio", { name: "Perfboard" }).click();
+  await expect(links(page)).toHaveCount(0);
+  await page.getByRole("radio", { name: "Breadboard" }).click();
+  await expect(links(page)).toHaveCount(jumpers);
+  await page.waitForTimeout(700);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("mackdin:autosave")!).circuit);
+  expect(saved.perfboard).toBeUndefined();
+  expect(saved.breadboard.links.map((l: { color?: string }) => l.color)).toContain("yellow");
+});

@@ -1,5 +1,5 @@
 import type { Perfboard, Pt, WireColor } from "../model/types";
-import { holeName, holesAlong } from "./layout";
+import { holeName, holesAlong, isBread, stripHoles, stripOf } from "./layout";
 import { placedParts, type BoardNetlist, type BoardPart, type Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
 import { wireColors } from "./wires";
@@ -48,7 +48,17 @@ export function checkBoard(nl: BoardNetlist, b: Perfboard): BoardCheck {
   };
   const join = (p: string, q: string) => void parent.set(find(p), find(q));
   const points = new Map<string, Pt>();
+  const bread = isBread(b);
+  const strips = new Set<string>();
   const seen = (p: Pt) => {
+    if (bread && !points.has(at(p))) {
+      // the board joins the holes of a strip
+      const s = stripOf(b, p);
+      if (s) {
+        strips.add(s);
+        join(at(p), s);
+      }
+    }
     points.set(at(p), p);
     return at(p);
   };
@@ -129,7 +139,7 @@ export function checkBoard(nl: BoardNetlist, b: Perfboard): BoardCheck {
   }
 
   // ---- does it fit together ----
-  for (const [h, who] of inHole) if (who.length > 1) problems.push({ kind: "hole", text: `Hole ${holeName(points.get(h)!)} holds ${list(who)}: only one lead fits.`, at: [points.get(h)!] });
+  for (const [h, who] of inHole) if (who.length > 1) problems.push({ kind: "hole", text: `Hole ${holeName(points.get(h)!, b)} holds ${list(who)}: only one lead fits.`, at: [points.get(h)!] });
   const rooms = placed.map((p) => rectOnBoard(p.shape.room, p.place));
   for (let i = 0; i < placed.length; i++) {
     const r = rooms[i];
@@ -142,17 +152,20 @@ export function checkBoard(nl: BoardNetlist, b: Perfboard): BoardCheck {
       if (l.kind === "jumper")
         for (const p of l.points)
           if (p.x > r.x1 && p.x < r.x2 && p.y > r.y1 && p.y < r.y2 && !placed[i].pads.some((q) => q.x === p.x && q.y === p.y))
-            problems.push({ kind: "covered", text: `A jumper ends in ${holeName(p)}, under ${placed[i].part.ref}.`, at: [p] });
-    if (placed[i].pads.some((q) => q.x < 0 || q.y < 0 || q.x >= b.cols || q.y >= b.rows)) problems.push({ kind: "outside", text: `${placed[i].part.ref} is off the board.`, at: [placed[i].pads[0]] });
+            problems.push({ kind: "covered", text: `A jumper ends in ${holeName(p, b)}, under ${placed[i].part.ref}.`, at: [p] });
+    const out = placed[i].pads.filter((q) => !stripOf(b, q));
+    if (out.length) problems.push({ kind: "outside", text: `${placed[i].part.ref} ${bread ? "has a lead where there is no hole" : "is off the board"}.`, at: bread ? out : [placed[i].pads[0]] });
   }
-  for (const l of b.links) if (l.points.some((p) => p.x >= b.cols || p.y >= b.rows)) problems.push({ kind: "outside", text: `A ${l.kind} runs off the board.`, at: [l.points[0]] });
+  for (const l of b.links) if (l.points.some((p) => !stripOf(b, p))) problems.push({ kind: "outside", text: `A ${l.kind} ${bread ? "ends where there is no hole" : "runs off the board"}.`, at: [l.points[0]] });
   if (nl.mains.size) {
     const refs = nl.parts.filter((p) => [...p.pins.values()].some((q) => nl.mains.has(q.net))).map((p) => p.ref);
-    problems.unshift({ kind: "mains", text: `Mains voltage can kill. A perfboard's holes are too close together for it, so keep ${refs.length > 6 ? `${refs.slice(0, 6).join(", ")} and others` : list(refs)} off this board.`, at: [] });
+    problems.unshift({ kind: "mains", text: `Mains voltage can kill. A ${bread ? "breadboard" : "perfboard"}'s holes are too close together for it, so keep ${refs.length > 6 ? `${refs.slice(0, 6).join(", ")} and others` : list(refs)} off this board.`, at: [] });
   }
 
   const usedAt = new Map([...clusters].map(([r, c]) => [r, [...c.used]]));
   const netsAt = new Map([...points.keys()].map((h) => [h, usedAt.get(find(h)) ?? []]));
+  // every hole of a strip that something is plugged into
+  for (const s of strips) for (const p of stripHoles(b, s)) if (!netsAt.has(at(p))) netsAt.set(at(p), usedAt.get(find(s)) ?? []);
   const linkNets = new Map(b.links.map((l) => [l.id, netsAt.get(at(l.points[0])) ?? []]));
   return { placed, waiting, missing, problems, netsAt, linkNets, colors: wireColors(b.links, nl, linkNets) };
 }

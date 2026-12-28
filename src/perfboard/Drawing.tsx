@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, type ReactNode } from "react";
 import type { Perfboard, Pt } from "../model/types";
 import { at, type BoardCheck } from "./check";
-import { holeName, WIRE_COLORS } from "./layout";
+import { holeName, isBread, railSign, stripOf, WIRE_COLORS } from "./layout";
 import type { Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
 
@@ -202,6 +202,45 @@ const Holes = memo(function Holes({ cols, rows, c }: { cols: number; rows: numbe
   );
 });
 
+/** Drawn as they look: white, the rails' lines in red and blue, and which holes are one strip. */
+const BreadHoles = memo(function BreadHoles({ cols, rows, paper }: { cols: number; rows: number; paper: boolean }) {
+  const b = { kind: "bread" as const, cols, rows };
+  const all = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols) })).filter((p) => stripOf(b, p));
+  const text = paper ? "#444444" : "#64748b";
+  const numbers = Array.from({ length: cols }, (_, x) => x).filter((x) => x === 0 || (x + 1) % 5 === 0);
+  return (
+    <>
+      <rect x={-EDGE} y={-EDGE} width={cols - 1 + 2 * EDGE} height={rows - 1 + 2 * EDGE} rx={0.3} fill={paper ? "#ffffff" : "#f8fafc"} stroke={paper ? "#444444" : "#cbd5e1"} strokeWidth={0.06} />
+      {/* the gap that chips sit across */}
+      <rect x={-EDGE} y={8.1} width={cols - 1 + 2 * EDGE} height={0.8} fill={paper ? "#eeeeee" : "#dbe2ea"} />
+      {[2.7, 9.7].flatMap((y) => Array.from({ length: cols }, (_, x) => <rect key={`${x},${y}`} x={x - 0.3} y={y} width={0.6} height={4.6} rx={0.2} fill={paper ? "#f1f1f1" : "#e8edf3"} />))}
+      {([0, 1, 16, 17] as const).map((y) => {
+        const plus = railSign(`r${y}`) === "+";
+        const line = y === 0 || y === 16 ? y - 0.5 : y + 0.5;
+        return (
+          <g key={y}>
+            <path d={`M0 ${line}H${cols - 1}`} stroke={plus ? "#dc2626" : "#2563eb"} strokeWidth={0.07} />
+            <Label p={{ x: -EDGE - 0.4, y }} size={0.6} fill={plus ? "#dc2626" : "#2563eb"}>
+              {plus ? "+" : "−"}
+            </Label>
+          </g>
+        );
+      })}
+      <path d={all.map((p) => `M${p.x - 0.17} ${p.y - 0.17}h0.34v0.34h-0.34Z`).join("")} fill={paper ? "#999999" : "#475569"} />
+      <g pointerEvents="none">
+        {numbers.flatMap((x) => [2, 15].map((y) => <Label key={`${x},${y}`} p={{ x, y }} size={0.5} fill={text}>{x + 1}</Label>))}
+        {Array.from({ length: 12 }, (_, i) => i + 3)
+          .filter((y) => stripOf(b, { x: 0, y }))
+          .map((y) => (
+            <Label key={y} p={{ x: -EDGE - 0.4, y }} size={0.5} fill={text}>
+              {holeName({ x: 0, y }, b).slice(0, 1)}
+            </Label>
+          ))}
+      </g>
+    </>
+  );
+});
+
 const path = (pts: Pt[]) => `M${pts.map((p) => `${p.x} ${p.y}`).join("L")}`;
 
 export interface DrawingProps {
@@ -222,6 +261,7 @@ export interface DrawingProps {
 
 export function BoardDrawing({ board, check, side, paper, mirror, net, selParts = [], selLinks = [], missing }: DrawingProps) {
   const c = paper ? PAPER : SCREEN;
+  const bread = isBread(board);
   const solder = side === "solder";
   const lit = "#0ea5e9";
   const traces = board.links.filter((l) => l.kind === "trace");
@@ -251,10 +291,10 @@ export function BoardDrawing({ board, check, side, paper, mirror, net, selParts 
       ))}
     </g>
   );
-  const parts = check.placed.map((p) => <Part key={p.key} p={p} faint={solder || !!paper} halo={c.board} />);
+  const parts = check.placed.map((p) => <Part key={p.key} p={p} faint={solder || !!paper} halo={bread ? "#ffffff" : c.board} />);
   return (
     <Flip value={mirror ? -1 : 1}>
-      <Holes cols={board.cols} rows={board.rows} c={c} />
+      {bread ? <BreadHoles cols={board.cols} rows={board.rows} paper={!!paper} /> : <Holes cols={board.cols} rows={board.rows} c={c} />}
       {solder && (
         <>
           {parts}

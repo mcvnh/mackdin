@@ -105,6 +105,8 @@ export interface Circuit {
   makes?: string;
   /** how the circuit is laid out on a perfboard; absent until someone opens the board view */
   perfboard?: Perfboard;
+  /** the same on a solderless breadboard */
+  breadboard?: Perfboard;
 }
 
 /** Where a part sits on a perfboard: the hole its first pad is in, and its quarter turns clockwise. */
@@ -133,8 +135,12 @@ export interface BoardLink {
 
 export type WireColor = "red" | "black" | "blue" | "green" | "yellow" | "orange" | "white" | "brown";
 
-/** A layout on a board with one copper pad per hole. All positions are holes, 2.54 mm apart, from the top left. */
+/**
+ * A layout on a perfboard, with one copper pad per hole, or on a breadboard, whose holes are joined in
+ * strips (src/perfboard/layout.ts). All positions are holes, 2.54 mm apart, from the top left.
+ */
 export interface Perfboard {
+  kind?: "bread";
   cols: number;
   rows: number;
   /** by the path of part ids: "/p1", or "/x1/p3" for a part inside a component */

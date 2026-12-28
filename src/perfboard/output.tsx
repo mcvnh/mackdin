@@ -5,10 +5,10 @@ import type { BoardLink, Circuit, Perfboard, Pt, WireColor } from "../model/type
 import { parseSpice } from "../model/units";
 import type { BoardCheck } from "./check";
 import { BoardSvg, MARGIN } from "./Drawing";
-import { holeName, holesAlong, PITCH } from "./layout";
+import { holeName, holesAlong, isBread, PITCH } from "./layout";
 import type { Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
-import { cutList, STRIP } from "./wires";
+import { cutList, stripFor } from "./wires";
 
 function markup(el: ReactElement): string {
   const host = document.createElement("div");
@@ -36,27 +36,35 @@ export interface Step {
 }
 
 const POLAR = /diode|schottky|zener|led|electrolytic/;
-const holes = (pts: Pt[]) => pts.map(holeName);
+const holes = (pts: Pt[], b: Perfboard) => pts.map((p) => holeName(p, b));
 
 /** Where a part's leads go, naming those that must not be swapped. */
-function leads(p: Placed): string {
+function leads(p: Placed, b: Perfboard): string {
+  const name = (q: Pt) => holeName(q, b);
   const { shape, part, pads } = p;
-  if (pads.length === 2 && !POLAR.test(part.type) && shape.look !== "header" && shape.look !== "terminal") return `${holes(pads).join(" – ")}, either way round`;
-  if (pads.length === 2 && part.type === "electrolytic") return `+ in ${holeName(pads[0])}, − (the stripe) in ${holeName(pads[1])}`;
+  if (pads.length === 2 && !POLAR.test(part.type) && shape.look !== "header" && shape.look !== "terminal") return `${holes(pads, b).join(" – ")}, either way round`;
+  if (pads.length === 2 && part.type === "electrolytic") return `+ in ${name(pads[0])}, − (the stripe) in ${name(pads[1])}`;
   if (pads.length === 2 && POLAR.test(part.type)) {
     const mark = shape.look === "led" ? "short lead, flat side" : "the band";
-    return `cathode (${mark}) in ${holeName(pads[0])}, anode in ${holeName(pads[1])}`;
+    return `cathode (${mark}) in ${name(pads[0])}, anode in ${name(pads[1])}`;
   }
-  if (shape.look === "dip") return `pin 1 (by the notch) in ${holeName(pads[0])}`;
+  if (shape.look === "dip") return `pin 1 (by the notch) in ${name(pads[0])}`;
   const seen = new Set<string>();
   return pads
     .filter((q) => !seen.has(q.n) && seen.add(q.n))
-    .map((q) => `${q.name ?? `pin ${q.n}`} in ${holeName(q)}`)
+    .map((q) => `${q.name ?? `pin ${q.n}`} in ${name(q)}`)
     .join(", ");
 }
 
-/** Soldering order: wires that lie flat, then the parts from low to high, then the solder side. */
+/**
+ * Soldering order: wires that lie flat, then the parts from low to high, then the solder side. On a
+ * breadboard, where nothing holds the wires down, they come last.
+ */
 export function buildSteps(board: Perfboard, check: BoardCheck): { title: string; steps: Step[] }[] {
+  const bread = isBread(board);
+  const name = (q: Pt) => holeName(q, board);
+  /** ticks are kept by circuit, for both of its boards */
+  const own = bread ? "b:" : "";
   const covers = (l: BoardLink) =>
     check.placed.filter((p) => {
       const r = rectOnBoard(p.shape.body, p.place);
@@ -69,31 +77,37 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
     .map((l): Step => {
       const [a, b] = l.points;
       const under = covers(l).map((p) => p.part.ref);
-      return { id: `j${holeName(a)}${holeName(b)}`, what: `Wire ${holeName(a)} – ${holeName(b)}`, how: `${check.colors.get(l.id)}, insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes under ${under.join(", ")}` : ""}` };
+      return { id: `${own}j${name(a)}${name(b)}`, what: `Wire ${name(a)} – ${name(b)}`, how: `${check.colors.get(l.id)}, insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes ${bread ? "over" : "under"} ${under.join(", ")}` : ""}` };
     });
   const parts = [...check.placed]
     .sort((a, b) => a.shape.height - b.shape.height || a.part.ref.localeCompare(b.part.ref, undefined, { numeric: true }))
     .map((p): Step => {
       const extra = [
-        p.shape.look === "dip" && !p.shape.adapter && !/bridge/.test(p.part.type) && "use a socket",
+        !bread && p.shape.look === "dip" && !p.shape.adapter && !/bridge/.test(p.part.type) && "use a socket",
         p.part.type === "capacitor" && parseSpice(p.part.value) >= 1e-6 && "if yours is electrolytic, its − lead goes to the lower voltage",
         p.shape.adapter && "on a breakout board",
-        p.shape.drill && `drill its holes to ${p.shape.drill} mm`,
+        p.shape.drill && (bread ? "its pins are too thick for a breadboard: solder thin wires to them" : `drill its holes to ${p.shape.drill} mm`),
         p.shape.unknown && "no shape is known for its footprint: check it",
       ].filter(Boolean);
-      return { id: `p${p.key}@${holeName(p.pads[0])}.${p.place.rot}.${p.place.span ?? ""}`, what: `${p.part.ref} ${p.part.value}`, how: [leads(p), ...extra].join("; ") };
+      return { id: `${own}p${p.key}@${name(p.pads[0])}.${p.place.rot}.${p.place.span ?? ""}`, what: `${p.part.ref} ${p.part.value}`, how: [leads(p, board), ...extra].join("; ") };
     });
   const traces = board.links
     .filter((l) => l.kind === "trace")
     .map((l): Step => {
       const net = check.linkNets.get(l.id)?.[0];
-      return { id: `t${holes(l.points).join("")}`, what: holes(l.points).join(" → "), how: `${holesAlong(l.points).length} holes${net ? `, net ${net}` : ""}` };
+      return { id: `t${holes(l.points, board).join("")}`, what: holes(l.points, board).join(" → "), how: `${holesAlong(l.points).length} holes${net ? `, net ${net}` : ""}` };
     });
-  return [
-    { title: "Wire jumpers, component side", steps: jumpers },
-    { title: "Parts, lowest first", steps: parts },
-    { title: "Traces, solder side", steps: traces },
-  ].filter((g) => g.steps.length);
+  const groups = bread
+    ? [
+        { title: "Parts, lowest first", steps: parts },
+        { title: "Jumper wires", steps: jumpers },
+      ]
+    : [
+        { title: "Wire jumpers, component side", steps: jumpers },
+        { title: "Parts, lowest first", steps: parts },
+        { title: "Traces, solder side", steps: traces },
+      ];
+  return groups.filter((g) => g.steps.length);
 }
 
 const cm = (mm: number) => (mm < 100 ? `${mm} mm` : `${mm / 10} cm`);
@@ -101,10 +115,11 @@ const cm = (mm: number) => (mm < 100 ? `${mm} mm` : `${mm / 10} cm`);
 /** What wire the board takes, as lines to read. */
 export function wireLines(board: Perfboard, check: BoardCheck): { cuts: { color: WireColor; text: string }[]; notes: string[] } {
   const w = cutList(board, check.colors);
+  const strip = stripFor(board);
   return {
     cuts: w.cuts.map((c) => ({ color: c.color, text: `${c.count} × ${c.mm} mm, ${c.color}` })),
     notes: [
-      ...(w.cuts.length ? [`Take ${STRIP} mm of insulation off each end: the lengths include it. In all about ${cm(w.total)}, with a little to spare.`] : []),
+      ...(w.cuts.length ? [`Take ${strip} mm of insulation off each end: the lengths include it. In all about ${cm(w.total)}, with a little to spare.`] : []),
       ...(w.bare ? [`The traces take about ${cm(w.bare)} of bare wire, if you don't make them of solder alone.`] : []),
     ],
   };
@@ -116,10 +131,11 @@ const RULER = 50;
 
 /** The pages to print: both sides at real size, and the checklist. Shown on paper only (styles.css). */
 export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit; board: Perfboard; check: BoardCheck; mirror: boolean }) {
+  const bread = isBread(board);
   const page = (side: "parts" | "solder") => (
     <section>
       <h1>
-        {circuit.title}: {side === "parts" ? "component side" : "solder side"}
+        {circuit.title}: {bread ? "breadboard" : side === "parts" ? "component side" : "solder side"}
       </h1>
       <p>{side === "parts" ? "Seen from above, with the parts facing you." : mirror ? "Mirrored: as you see it with the board turned over." : "Seen through the board: every hole is where it is on the component side. With the board turned over, left and right are swapped, so go by the hole names."}</p>
       <BoardSvg board={board} check={check} side={side} paper mirror={mirror && side === "solder"} scale={PITCH} unit="mm" />
@@ -135,7 +151,7 @@ export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit
   return (
     <div className="board-print">
       {page("parts")}
-      {page("solder")}
+      {!bread && page("solder")}
       <section>
         <h1>{circuit.title}: build checklist</h1>
         {wire.cuts.length + wire.notes.length > 0 && (
