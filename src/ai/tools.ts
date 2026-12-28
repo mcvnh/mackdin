@@ -866,7 +866,7 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       const quiet = quietParts(c);
       return [
         `Noise at ${nl.noise.out}, ${eng(s.band[0], "Hz")} to ${eng(s.band[1], "Hz")}: ${eng(s.rms, "V")} RMS in total.`,
-        `Density at ${eng(s.at, "Hz")}: ${eng(s.outAt, "V")}/√Hz at the output${s.inAt === null ? "" : `, ${eng(s.inAt, nl.noise.current ? "A" : "V")}/√Hz referred to ${nl.noise.source}`}.`,
+        `Density at ${eng(s.at, "Hz")}: ${eng(s.outAt, "V")}/√Hz at the output${s.inAt === null ? "" : s.cutOff ? ` (${nl.noise.source} does not reach the output, so nothing can be referred to it)` : `, ${eng(s.inAt, nl.noise.current ? "A" : "V")}/√Hz referred to ${nl.noise.source}`}.`,
         `Share of the noise power: ${s.parts.slice(0, 8).map((p) => `${p.name} ${(p.share * 100).toFixed(1)} %`).join(", ") || "no part makes noise"}.`,
         ...(quiet.length ? [`Ideal parts that add no noise here, unlike real ones: ${quiet.join(", ")}.`] : []),
       ].join("\n");

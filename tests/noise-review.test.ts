@@ -119,3 +119,14 @@ it("noise that belongs to no part is listed as Other", async () => {
   const { s } = await noise(b.c, "OUT", "V1");
   near(share(s, "Other"), 0.5, 0.01);
 });
+
+it("says when the input chosen doesn't reach the output", async () => {
+  const b = new NetBuilder();
+  b.part("vsin", ["in", "0"], {}, "V1");
+  b.part("resistor", ["in", "out"], { R: "1k" }, "R1");
+  b.part("resistor", ["out", "0"], { R: "1k" }, "R2");
+  b.part("vdc", ["vcc", "0"], { V: "5" }, "V2");
+  b.part("resistor", ["vcc", "0"], { R: "1k" }, "R3");
+  expect((await noise(b.c, "out", "V1")).s.cutOff).toBe(false);
+  expect((await noise(b.c, "out", "V2")).s.cutOff).toBe(true);
+});

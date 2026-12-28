@@ -32,7 +32,7 @@ export function NoiseView({ r }: { r: SimResult }) {
         <span>
           <span className="muted">At {at}</span> <b>{eng(s.outAt, "V/√Hz", 3)}</b>
         </span>
-        {s.inAt !== null && (
+        {s.inAt !== null && !s.cutOff && (
           <span title={`The noise ${setup.source} would have to make to give the same output`}>
             <span className="muted">Referred to {setup.source}</span> <b>{eng(s.inAt, setup.current ? "A/√Hz" : "V/√Hz", 3)}</b>
           </span>
@@ -49,6 +49,11 @@ export function NoiseView({ r }: { r: SimResult }) {
           </select>
         )}
       </div>
+      {s.cutOff && (
+        <p className="small warn">
+          {setup.source} doesn't reach {setup.out} at {at}, so noise can't be referred to it. Choose the source at the circuit's input in the Simulation panel.
+        </p>
+      )}
       {quiet.length > 0 && (
         <p className="muted small">
           {quiet.slice(0, 6).join(", ")}

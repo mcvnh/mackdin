@@ -74,6 +74,8 @@ export interface NoiseSummary {
   at: number;
   outAt: number;
   inAt: number | null;
+  /** the source hardly reaches the output (a gain under −120 dB): noise referred to it says nothing */
+  cutOff: boolean;
   /** loudest first; `share` is of the noise power, which is what adds up */
   parts: { id: string; name: string; rms: number; at: number; share: number }[];
 }
@@ -119,7 +121,8 @@ export function noiseSummary(r: SimResult, c: Circuit, cursors: CursorPair = {})
     const own = parts.reduce((sum, p) => sum + p.at ** 2, 0);
     parts.push({ id: "", name: "Other", rms: rms * Math.sqrt(1 - known), at: Math.sqrt(Math.max(0, at(out, read) ** 2 - own)), share: 1 - known });
   }
-  return { band, gated, rms, at: read, outAt: at(out, read), inAt: input ? at(input, read) : null, parts };
+  const inAt = input ? at(input, read) : null;
+  return { cutOff: inAt !== null && at(out, read) < 1e-6 * inAt, band, gated, rms, at: read, outAt: at(out, read), inAt, parts };
 }
 
 /** Ideal parts that add no noise here, unlike the real ones, those inside components too ("U1 in AMP"). */
