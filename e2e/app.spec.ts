@@ -1055,6 +1055,27 @@ test("tolerance runs give the yield within limits and the parts that matter", as
   await expect(view).toHaveCount(0);
 });
 
+test("a held run stays on the plot, and measurements say what they were", async ({ page }) => {
+  await openExample(page, "opamp-inverting");
+  await page.getByRole("tab", { name: "AC", exact: true }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  const strip = page.getByLabel("Measurements", { exact: true });
+  await expect(strip).toContainText("20.00 dB");
+  await page.getByRole("button", { name: "Hold", exact: true }).click();
+  // nothing has changed yet, so nothing "was"
+  await expect(page.locator(".u-legend").first()).toContainText("out (held)");
+  await expect(strip).not.toContainText("was");
+  await page.locator(".part-name", { hasText: /^Rf$/ }).waitFor();
+  const body = (await page.locator('g.part[data-part="resistor"]', { hasText: "Rf" }).locator("path").first().boundingBox())!;
+  await page.mouse.click(body.x + body.width / 2, body.y + body.height / 2);
+  await page.getByLabel("Resistance").fill("100k");
+  await page.getByLabel("Resistance").press("Enter");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(strip).toContainText(/40\.00 dB[^(]*\(was 20\.00 dB/);
+  await page.getByRole("button", { name: "Release", exact: true }).click();
+  await expect(strip).not.toContainText("was");
+});
+
 test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
   await openExample(page, "slew-rate");
   // the comparison's LM741 swapped for a 5 V part, on the same supply

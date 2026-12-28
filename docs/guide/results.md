@@ -78,6 +78,15 @@ After a transient run, the figures are averages over the settled part of the run
 
 The table doesn't list logic gates, which have no supply pins. When the powers don't add up, a line below says why: energy still being stored in a coil or capacitor, or a part that isn't measured.
 
+## Compare with an earlier run
+
+1. Run the circuit, then choose **Hold** above the plot.
+2. Change something and run again.
+
+The held run stays on the plot as a dotted line in the same colour. Where a measurement changed, the old value follows it: *−3 dB corner 1.59 kHz (was 159 Hz)*. The cursor table has a row for it too.
+
+Choose **Release** to drop it. A swept run can't be held, and a held run shows only on the same kind of analysis.
+
 ## AC plots
 
 An AC run shows two plots: magnitude and phase.

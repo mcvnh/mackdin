@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
+import { heldOn, heldSignal, hold } from "./held";
 import { NoiseView } from "./NoiseView";
 import { ToleranceView } from "./ToleranceView";
 import { band } from "../sim/tolerance";
@@ -15,7 +16,7 @@ import { NotesView } from "./NotesView";
 import { LiveScope } from "./LiveScope";
 import { runningOn } from "../sim/liveMode";
 import { useRunning } from "../sim/running";
-import type { SimResult } from "../sim/engine";
+import type { SimResult, Vector } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
 import { extractNets } from "../model/nets";
@@ -576,6 +577,27 @@ function Charts({ r }: { r: SimResult }) {
     return out;
   }, [tol, x, visibleNames, r.complex, magMode, phaseMode]);
 
+  // the held run's curves, at this run's points
+  const held = useStore((s) => s.held);
+  const heldVisible = useMemo(() => {
+    const out = new Map<string, { v: Vector; y: number[]; phase?: number[] }>();
+    if (!held || x.length < 2) return out;
+    for (const name of visibleNames.split("\n")) {
+      const v = heldSignal(held, r, allLabels[name]);
+      if (!v) continue;
+      const y = !r.complex ? v.re : magMode === "dB" ? magDb(v) : v.re.map((re, k) => Math.hypot(re, v.im?.[k] ?? 0));
+      const ph = r.complex ? phaseDeg(v) : null;
+      out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: heldOn(held, phaseMode === "wrap" ? ph.map(wrapDeg) : ph, x) } : {}) });
+    }
+    return out;
+  }, [held, r, x, visibleNames, allLabels, magMode, phaseMode]);
+  /** a plot's series, each held one behind its own */
+  const withHeld = (series: PlotSeries[], what: "y" | "phase" = "y"): PlotSeries[] =>
+    series.flatMap((s) => {
+      const values = heldVisible.get(s.key)?.[what];
+      return values ? [{ ...s, key: `${s.key} held`, label: `${s.label} (held)`, values, band: null, held: true }, s] : [s];
+    });
+
   let plots: React.ReactNode;
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
@@ -584,8 +606,8 @@ function Charts({ r }: { r: SimResult }) {
     const ph: PlotSeries[] = visible.map((v) => ({ key: v.name, label: label(v.name), color: color(v.name), values: derived.get(v.name)!.phase!, unit: "°", axis: 0, band: bands.get(v.name)?.phase }));
     plots = (
       <>
-        <Plot x={x} series={mag} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />
-        <Plot x={x} series={ph} xLog xUnit="Hz" yUnits={["°"]} cursors={cursors} onCursor={onCursor} title="Phase" />
+        <Plot x={x} series={withHeld(mag)} xLog xUnit="Hz" yUnits={[magUnit]} cursors={cursors} onCursor={onCursor} title={magMode === "lin" ? "Magnitude" : "Magnitude (dB)"} />
+        <Plot x={x} series={withHeld(ph, "phase")} xLog xUnit="Hz" yUnits={["°"]} cursors={cursors} onCursor={onCursor} title="Phase" />
       </>
     );
   } else {
@@ -622,9 +644,9 @@ function Charts({ r }: { r: SimResult }) {
         />
       );
     } else if (mode === "stack") {
-      plots = visible.map((v) => <Plot key={v.name} x={x} series={[toSeries(v)]} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
+      plots = visible.map((v) => <Plot key={v.name} x={x} series={withHeld([toSeries(v)])} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
     } else {
-      plots = <Plot x={x} series={visible.map(toSeries)} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
+      plots = <Plot x={x} series={withHeld(visible.map(toSeries))} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
     }
   }
 
@@ -724,6 +746,17 @@ function Charts({ r }: { r: SimResult }) {
           )}
           <span className="muted small hint">{tableOnly ? "" : mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
           {/* always there (disabled with no cursors), so the buttons never move under the pointer */}
+          {!tableOnly && mode !== "spectrum" && x.length > 1 && (
+            <button
+              className={`btn small${held ? " on" : ""}`}
+              aria-pressed={!!held}
+              disabled={!held && r.vectors.some((v) => splitSwept(v.name).run)}
+              onClick={() => set({ held: held ? null : hold(r, allLabels) })}
+              title={held ? "Stop comparing with the held run" : "Keep this run on the plot, dashed, to compare the next ones with"}
+            >
+              {held ? "Release" : "Hold"}
+            </button>
+          )}
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
             Clear cursors
           </button>
@@ -754,7 +787,7 @@ function Charts({ r }: { r: SimResult }) {
           )}
           {mode !== "spectrum" && (cursors.a != null || cursors.b != null) && visible.length > 0 && (
             <div className="cursor-wrap">
-              <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
+              <CursorTable held={heldVisible} r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
             </div>
           )}
         </div>}
@@ -870,14 +903,25 @@ function MeasureStrip({
   const x = r.x?.re ?? [];
   // like a scope's gated measurements: with both cursors placed, measure only between them
   const gate = cursorWindow(x, cursors);
+  const held = useStore((s) => s.held);
   const rows = useMemo(() => {
     const [i0, i1] = windowSlice(x, gate);
     const xs = x.slice(i0, i1);
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
+      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
     });
-  }, [r, x, names, derived, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+    // the held run's own samples, over the same window
+    function heldMeasures(n: string): Map<string, string> {
+      const v = heldSignal(held, r, label(n));
+      if (!v || !held) return new Map();
+      const [h0, h1] = windowSlice(held.x, gate);
+      const hx = held.x.slice(h0, h1);
+      const cut = (ys: number[]) => ys.slice(h0, h1);
+      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex ? acMeasures(hx, cut(magDb(v))) : tranMeasures(hx, cut(v.re), unitOf(v));
+      return new Map(m.map(([k, val]) => [k, val]));
+    }
+  }, [r, x, names, derived, held, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="measure-strip" aria-label="Measurements">
       {gate && (
@@ -900,7 +944,7 @@ function MeasureStrip({
           </button>
         </span>
       )}
-      {rows.map(({ n, m }) => (
+      {rows.map(({ n, m, was }) => (
         <div key={n} className="measure-row">
           <span className="measure-name">
             <span className="swatch" style={{ background: color(n) }} /> {label(n)}
@@ -909,6 +953,7 @@ function MeasureStrip({
             m.map(([k, val]) => (
               <span key={k} className="measure">
                 <span className="muted">{k}</span> {val}
+                {was.has(k) && was.get(k) !== val && <span className="muted"> (was {was.get(k)})</span>}
               </span>
             ))
           ) : (
@@ -930,7 +975,9 @@ function CursorTable({
   derived,
   xUnit,
   linear,
+  held,
 }: {
+  held: Map<string, { v: Vector; y: number[]; phase?: number[] }>;
   /** a frequency response's magnitudes are in the signals' own units, not dB */
   linear?: boolean;
   r: SimResult;
@@ -952,6 +999,10 @@ function CursorTable({
       rows.push({ name: `${label(n)} |gain|`, color: color(n), unit: linear ? unitOf(v) : "dB", vals: derived.get(n)!.mag! });
       rows.push({ name: `${label(n)} phase`, color: color(n), unit: "°", vals: derived.get(n)!.phase! });
     } else rows.push({ name: label(n), color: color(n), unit: unitOf(v), vals: v.re });
+    const h = held.get(n);
+    if (!h) continue;
+    rows.push({ name: `${label(n)}${r.complex ? " |gain|" : ""} (held)`, color: color(n), unit: r.complex && !linear ? "dB" : unitOf(v), vals: h.y });
+    if (h.phase) rows.push({ name: `${label(n)} phase (held)`, color: color(n), unit: "°", vals: h.phase });
   }
   return (
     <table className="cursor-table">

@@ -14,6 +14,8 @@ export interface PlotSeries {
   axis: 0 | 1;
   /** the lowest and highest of the tolerance runs, drawn as a band behind the curve */
   band?: { lo: number[]; hi: number[] } | null;
+  /** from the held run: dashed and thinner */
+  held?: boolean;
 }
 
 export interface Cursors {
@@ -82,8 +84,8 @@ function drawBands(u: uPlot, series: PlotSeries[], css: (name: string) => string
   ctx.restore();
 }
 
-/** A logarithmic axis has no place for zero: leave a gap there. */
-const onAxis = (ys: number[], log: boolean) => (log ? ys.map((y) => (y > 0 ? y : null)) : ys);
+/** A logarithmic axis has no place for zero, nor a held run for points it didn't reach: leave a gap there. */
+const onAxis = (ys: number[], log: boolean) => (log ? ys.map((y) => (y > 0 ? y : null)) : ys.some(Number.isNaN) ? ys.map((y) => (Number.isNaN(y) ? null : y)) : ys);
 
 export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync = "oc", title, marker = null, yLog = false }: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -101,7 +103,7 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
 
   const theme = useStore((s) => s.theme);
   const banded = series.some((s) => s.band);
-  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit]), xLog, xUnit, yUnits, title, theme, yLog, banded]);
+  const structure = JSON.stringify([series.map((s) => [s.key, s.label, s.color, s.axis, s.unit, s.held]), xLog, xUnit, yUnits, title, theme, yLog, banded]);
 
   useEffect(() => {
     const host = el.current!;
@@ -153,9 +155,9 @@ export function Plot({ x, series, xLog, xUnit, yUnits, cursors, onCursor, sync =
         ...series.map((s) => ({
           label: s.label,
           stroke: s.color,
-          width: 1.75,
+          width: s.held ? 1.25 : 1.75,
           // currents dashed, so a V and an A trace of similar colour still read apart
-          ...(s.unit === "A" ? { dash: [6, 3] } : {}),
+          ...(s.held ? { dash: [2, 3] } : s.unit === "A" ? { dash: [6, 3] } : {}),
           scale: s.axis === 1 ? "A" : "V",
           value: (_u: uPlot, v: number | null) => (v == null ? "—" : eng(v, s.unit, 4)),
           points: { show: false },

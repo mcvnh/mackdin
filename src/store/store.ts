@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { HeldRun } from "../results/held";
 import { DEFAULT_TOLERANCE, type ToleranceResult, type ToleranceSettings } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
@@ -133,6 +134,8 @@ interface State {
   tolResult: ToleranceResult | null;
   /** what is measured on them: a signal, one of its numbers, and the limits it has to stay in */
   tolPick: { signal: string; measure: string; min: string; max: string };
+  /** a run kept to compare later ones with (src/results/held.ts) */
+  held: HeldRun | null;
   /** expressions added to the plot, worked out again for every run (src/results/exprTraces.ts) */
   exprs: string[];
   /** why an expression has no value in the present result */
@@ -292,6 +295,7 @@ export const useStore = create<Store>()((set, get) => ({
   tol: DEFAULT_TOLERANCE,
   tolResult: null,
   tolPick: NO_PICK,
+  held: null,
   exprs: [],
   exprErrors: {},
   netlistMode: "schematic",
@@ -380,6 +384,7 @@ export const useStore = create<Store>()((set, get) => ({
       tol: DEFAULT_TOLERANCE,
       tolResult: null,
       tolPick: NO_PICK,
+      held: null,
       exprs: [],
       exprErrors: {},
       netlistMode: "schematic",
