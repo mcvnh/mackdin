@@ -16,6 +16,7 @@ import type { SimResult } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
 import { overloads } from "../model/power";
 import { extractNets } from "../model/nets";
+import { stuckOpamps } from "../model/opamp";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
 import { acMeasures, loopMeasures, tranMeasures } from "./measurements";
 import { isLoopGain } from "../sim/loopGain";
@@ -249,12 +250,14 @@ function WarningStrip() {
     for (const id of tranOver.keys()) op.delete(id);
     return [...tranOver.values(), ...op.values()].map((o) => o.message);
   }, [live, running, circuit, liveOp, tranOver]);
+  const small = useStore((s) => s.result?.kind === "ac" || s.result?.kind === "noise");
+  const stuck = useMemo(() => (small && live && !running ? stuckOpamps(circuit, liveOp?.nodeV) : []), [small, live, running, circuit, liveOp]);
   const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
   const conv = useStore((s) => s.result?.convergence ?? null);
   const retried = useStore((s) => s.result?.retried ?? null);
   const trips = useTrips();
   const ofRun = running ? [] : [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...trips];
-  const warnings = [...ofRun, ...over, ...(!running && retried ? [retried] : []), ...(schematic ?? [])];
+  const warnings = [...ofRun, ...stuck, ...over, ...(!running && retried ? [retried] : []), ...(schematic ?? [])];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">

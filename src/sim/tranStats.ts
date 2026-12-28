@@ -175,7 +175,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
       const stress = (st.stress ?? []).map((r, k) => {
         const q = prev.stress?.[k];
         if (!q) return r;
-        return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}) };
+        return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}), ...(r.highFor !== undefined ? { highFor: Math.max(r.highFor, q.highFor ?? 0) } : {}) };
       });
       out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
@@ -262,16 +262,20 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
         let mn = Infinity;
         let kLow = i0;
         let low = 0;
+        let high = 0;
         for (let k = i0; k <= i1; k++) {
-          if (st.role && !powered(p, (j) => vs[j]?.(k))) continue;
-          const d = vs[st.pins[0]](k) - vs[st.pins[1]](k);
+          if (st.role && st.role !== "supply" && !powered(p, (j) => vs[j]?.(k))) continue;
+          const one = vs[st.pins[0]](k) - vs[st.pins[1]](k);
+          const d = st.also ? Math.min(one, vs[st.also[0]](k) - vs[st.also[1]](k)) : one;
           if (d > mx) mx = d;
           if (d < mn) {
             mn = d;
             kLow = k;
           }
           if (st.min !== undefined && d < st.min && k > i0) low += x[k] - x[k - 1];
+          if (st.max !== undefined && d > st.max && k > i0) high += x[k] - x[k - 1];
         }
+        if (st.role === "inputs") return { max: mx, min: mn, highFor: high / (x[i1] - x[i0] || 1) };
         if (st.role !== "output") return { max: mx, min: mn };
         return { max: mx, min: mn, other: vs[0](kLow) - vs[1](kLow), lowFor: low / (x[i1] - x[i0] || 1) };
       });

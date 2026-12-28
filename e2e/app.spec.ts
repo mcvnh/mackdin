@@ -1014,3 +1014,13 @@ test("an expression stays on the plot when the circuit changes, until it is remo
   await row.getByRole("button", { name: /^Remove the expression/ }).click();
   await expect(row).toHaveCount(0);
 });
+
+test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
+  await openExample(page, "slew-rate");
+  // the comparison's LM741 swapped for a 5 V part, on the same supply
+  // the canvas finds what is under the pointer itself, so click by position
+  const body = (await page.locator('g.part[data-part="opamp_ic"] path').first().boundingBox())!;
+  await page.mouse.click(body.x + body.width / 3, body.y + body.height / 2);
+  await page.getByLabel("Model").selectOption("OPA333");
+  await expect(page.locator(".warn-text").filter({ hasText: /between its supply pins, over 7 V/ })).toBeVisible();
+});

@@ -13,7 +13,7 @@ While it is on:
 - Voltages and currents appear on the wires.
 - LEDs and lamps glow, and motors turn.
 - Fuses, breakers and RCDs open when they should.
-- A part over its limit gets a red outline and a warning. Heat limits assume no heatsink, 40 °C air and a junction of at most 125 °C. Transistors are also checked against the voltage and current limits in their datasheets. Generic models have no datasheet, so only their heat is checked.
+- A part over its limit gets a red outline and a warning. Heat limits assume no heatsink, 40 °C air and a junction of at most 125 °C. Transistors are also checked against the voltage and current limits in their datasheets. Generic models have no datasheet, so only their heat is checked. An op-amp IC is checked against its supply range and the range its inputs work in, such as 1.5 V below V+ for an LM358.
 
 Under **Current flow**, choose how the dots move:
 
@@ -100,7 +100,7 @@ MackDin suggests a range that suits the source.
 
 At least one source needs an **AC magnitude**. Sine sources have it set to 1, so the output reads directly as gain.
 
-AC analysis assumes small signals. It won't show clipping or an op-amp that is too slow for a large swing.
+AC analysis assumes small signals. It won't show clipping or an op-amp that is too slow for a large swing. If an op-amp's output is stuck at a supply rail, the response means nothing: with **Live** on, a warning names the op-amp.
 
 ### Transient
 

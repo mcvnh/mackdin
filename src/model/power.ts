@@ -6,6 +6,7 @@ import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel } from "../parts/library";
+import { opampStresses } from "./opamp";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
@@ -132,6 +133,8 @@ export interface StressRange {
   other?: number;
   /** a run: the share of the time below the stress's min (0 to 1) */
   lowFor?: number;
+  /** a run: the share of the time above the stress's max (0 to 1) */
+  highFor?: number;
 }
 
 /**
@@ -140,10 +143,15 @@ export interface StressRange {
  */
 export interface Stress {
   pins: [number, number];
+  /** a second pair: the lower of the two voltages is the one judged (both an op-amp's inputs, not one) */
+  also?: [number, number];
   max?: number;
   min?: number;
-  /** a regulator's: its output, judged by min, and its headroom, only shown beside what it needs */
-  role?: "output" | "headroom";
+  /**
+   * a regulator's: its output, judged by min, and its headroom, only shown beside what it needs.
+   * An op-amp's: its inputs, judged while it has a supply, and that supply, which may never be enough
+   */
+  role?: "output" | "headroom" | "inputs" | "supply";
   need?: number;
   /** the finding in its own words, instead of "has <value> <what>, over <max>: <advice>" */
   say?: (r: StressRange) => { limit: string; message: string };
@@ -234,6 +242,7 @@ export function stressesOf(p: PartInstance): Stress[] {
     ];
   if (p.type === "bridge" && vrrm)
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
+  if (p.type === "opamp_ic") return opampStresses(p);
   if (isRegulator(p)) {
     const { vset, drop, ilim } = regulatorOf(p);
     const adj = p.type === "lm317";
@@ -281,6 +290,12 @@ export function stressOverload(p: PartInstance, range: StressRange[]): Overload 
     const st = ss[k];
     const r = range[k];
     if (!r) continue;
+    // an op-amp's supply is too low when it never gets there, not while it ramps up; its inputs may stray for a moment
+    if (st.role === "supply") {
+      if (r.max > 0.5 && r.max < st.min!) return { actual: eng(r.max, "V"), ...st.say!(r) };
+      continue;
+    }
+    if (st.role === "inputs" && r.highFor !== undefined && r.highFor < REG_DIP) continue;
     if (st.max !== undefined && r.max > st.max && st.say) return { actual: eng(r.max, "V"), ...st.say(r) };
     if (st.max !== undefined && r.max > st.max)
       return { actual: eng(r.max, "V"), limit: `${eng(st.max, "V")} rating`, message: `${p.name} has ${eng(r.max, "V", 3)} ${st.what}, over ${eng(st.max, "V")}: ${st.advice}` };
@@ -296,8 +311,8 @@ export function stressValues(p: PartInstance, pinNets: string[] | undefined, nod
   const v = (k: number) => (pinNets[k] === "0" ? 0 : nodeV[pinNets[k]?.toLowerCase()]);
   return stressesOf(p).map((st) => {
     const a = v(st.pins[0]);
-    const b = v(st.pins[1]);
-    const d = a === undefined || b === undefined ? NaN : a - b;
+    const diff = ([j, k]: [number, number]) => (v(j) ?? NaN) - (v(k) ?? NaN);
+    const d = st.also ? Math.min(diff(st.pins), diff(st.also)) : diff(st.pins);
     if (!Number.isFinite(d) || (st.role && !powered(p, v))) return { max: -Infinity, min: Infinity };
     if (st.role !== "output") return { max: d, min: d };
     return { max: d, min: d, other: (v(0) ?? NaN) - (a ?? NaN) };
@@ -306,9 +321,11 @@ export function stressValues(p: PartInstance, pinNets: string[] | undefined, nod
 
 /**
  * A regulator only "drops out" when its input is on: with IN within a volt of its ground (or ADJ)
- * pin, there's nothing to regulate yet (a supply at t = 0, an unpowered board).
+ * pin, there's nothing to regulate yet (a supply at t = 0, an unpowered board). The same goes for an
+ * op-amp and its supply pins.
  */
 export function powered(p: PartInstance, v: (k: number) => number | undefined): boolean {
+  if (p.type === "opamp_ic") return (v(3) ?? 0) - (v(4) ?? 0) > 1;
   if (!isRegulator(p)) return true;
   const vin = v(0);
   const ref = v(2);
