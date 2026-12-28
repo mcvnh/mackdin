@@ -106,3 +106,28 @@ test("scrolling over an embedded circuit scrolls the page it is in, running or n
   await scrollOver(embed.getByTestId("canvas"));
   await scrollOver(embed.getByTestId("scope"));
 });
+
+test("an embed has the Actions panel, folded each time it opens", async ({ page, baseURL }) => {
+  const c = { t: "S", p: [["vdc", "V1", 0, 100, 0, 0, {}], ["switch", "S1", 60, 0, 0, 0, {}], ["resistor", "R1", 120, 100, 1, 0, {}], ["ground", "GND1", 0, 180, 0, 0, {}]], w: [[0, 70, 0, 0, 30, 0], [90, 0, 120, 0, 120, 70], [120, 130, 120, 160, 0, 160], [0, 130, 0, 180]], a: { kind: "op" } };
+  const url = `${baseURL}/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(c))}`;
+  const load = async () => {
+    await page.goto("/help/");
+    await page.setContent(`<body style="margin:0"><iframe src="${url}" style="width:720px;height:480px;border:0"></iframe></body>`);
+  };
+  await load();
+  const embed = page.frameLocator("iframe");
+  const panel = embed.getByRole("region", { name: "Actions" });
+  const open = embed.getByRole("button", { name: "Actions", exact: true });
+  await expect(open).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await open.click();
+  const s1 = panel.getByRole("button", { name: /^S1/ });
+  await expect(s1).toContainText("Close");
+  await s1.click();
+  await expect(s1).toContainText("Open");
+  await page.keyboard.press("1");
+  await expect(s1).toContainText("Close");
+  await load();
+  await expect(open).toBeVisible();
+  await expect(panel).toHaveCount(0);
+});

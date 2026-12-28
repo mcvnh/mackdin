@@ -3254,8 +3254,19 @@ textarea.note-input {
 .act-keys {
   flex: none;
 }
+/* an embed has no hint line */
+.embed .actions-panel.open {
+  max-height: calc(100% - 20px);
+}
+/* in a phone-wide frame the run controls take the whole top edge */
+@media (max-width: 520px) {
+  .embed .actions-panel {
+    top: auto;
+    bottom: 10px;
+  }
+}
 @media (max-width: 900px) {
-  .actions-panel.open {
+  .actions-panel.open.desktop-only {
     display: none;
   }
 }

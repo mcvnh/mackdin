@@ -6,6 +6,7 @@ import { runMain } from "../sim/runner";
 import { LINK_EMBED, openEmbedded, openUrl } from "../io/shares";
 import { fitView } from "./shortcuts";
 import { Icon } from "./Icon";
+import { ActionsPanel } from "./ActionsPanel";
 
 const useEmbed = create<{ state: "loading" | "ready" | "error"; error: string }>(() => ({ state: "loading", error: "" }));
 
@@ -56,6 +57,7 @@ export function EmbedView({ id }: { id: string }) {
       </header>
       <main className="stage">
         {state === "ready" ? <Canvas /> : <div className="embed-msg">{state === "loading" ? "Loading circuit…" : error}</div>}
+        {state === "ready" && <ActionsPanel embed />}
       </main>
       <BottomPanel />
     </div>

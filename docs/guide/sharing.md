@@ -38,7 +38,7 @@ They see **Read-only** at the top. They can run it, look at values, and operate 
 2. Choose **Copy** next to **Embed in a web page**.
 3. Paste the code into your page's HTML.
 
-Readers can run the circuit, move parts, and choose **Reset** to start again. Scrolling over the circuit scrolls your page. To zoom, readers hold `Ctrl` (`Cmd` on a Mac) and scroll, or pinch. Nothing they do is saved. Your site must allow `iframe` code; some blog services don't.
+Readers can run the circuit, move parts, and choose **Reset** to start again. The button at the top right opens the [Actions](interface.md#actions) list, for circuits with switches and other parts to operate. Scrolling over the circuit scrolls your page. To zoom, readers hold `Ctrl` (`Cmd` on a Mac) and scroll, or pinch. Nothing they do is saved. Your site must allow `iframe` code; some blog services don't.
 
 ## Share without an account
 

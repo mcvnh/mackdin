@@ -42,13 +42,16 @@ function hold(partId: string): () => void {
  * At the top right of the board: what can be done to the parts on it, each with a key, so a circuit can be
  * worked without aiming at its switches. Only there when some part has an action. The keys work while the
  * list shows, since it is what says which is which. Phones have no keyboard and little room, so not there.
+ *
+ * `embed`: in a circuit inside another page. A frame is small whatever the screen, so there it shows at any
+ * width, but starts folded, and how it was left isn't stored (an embed stores nothing).
  */
-export function ActionsPanel() {
+export function ActionsPanel({ embed = false }: { embed?: boolean } = {}) {
   const circuit = useStore((s) => s.circuit);
   const viewing = useStore((s) => !!s.viewing);
   /** placing or wiring: the panel lets the board under it be clicked */
   const drawing = useStore((s) => s.tool.kind !== "select");
-  const [folded, setFolded] = useState(readFolded);
+  const [folded, setFolded] = useState(() => embed || readFolded());
   const actions = partActions(circuit);
   const list = useRef<HTMLDivElement>(null);
   /** the button being held, and the key holding it (null: the pointer) */
@@ -67,6 +70,7 @@ export function ActionsPanel() {
 
   const fold = (v: boolean) => {
     setFolded(v);
+    if (embed) return;
     try {
       localStorage.setItem(FOLDED_KEY, v ? "1" : "0");
     } catch {
@@ -123,16 +127,17 @@ export function ActionsPanel() {
   }, [folded]);
 
   if (!actions.length) return null;
+  const where = `${embed ? "" : " desktop-only"}${drawing ? " aside" : ""}`;
   if (folded)
     return (
-      <div className={`actions-panel desktop-only${drawing ? " aside" : ""}`}>
+      <div className={`actions-panel${where}`}>
         <button className="act-open" title="Actions (A)" aria-label="Actions" aria-expanded={false} onClick={() => fold(false)}>
           <Icon name="actions" />
         </button>
       </div>
     );
   return (
-    <section className={`actions-panel open desktop-only${drawing ? " aside" : ""}`} aria-label="Actions">
+    <section className={`actions-panel open${where}`} aria-label="Actions">
       <header>
         <h2>Actions</h2>
         <button className="icon-btn" title="Fold away (A)" aria-label="Fold the actions away" aria-expanded onClick={() => fold(true)}>
