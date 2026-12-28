@@ -49,6 +49,24 @@ test("the home page leads to the help center", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("help center");
 });
 
+test("the home page shows the board layouts, and leads to their guides and a circuit to try", async ({ page, request }) => {
+  await page.goto("/");
+  const build = page.locator("#build");
+  await expect(build.getByRole("heading", { level: 2 })).toContainText("breadboard or perfboard");
+  // the recording is there, and described to search engines
+  const src = await build.locator("video").getAttribute("src");
+  expect((await request.head(src!)).headers()["content-type"]).toContain("video/mp4");
+  const data = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText())["@graph"];
+  const video = data.find((d: { "@type": string }) => d["@type"] === "VideoObject");
+  expect(new URL(video.contentUrl).pathname).toBe(src);
+  expect((await request.head(new URL(video.thumbnailUrl).pathname)).headers()["content-type"]).toContain("image/jpeg");
+
+  await expect(build.getByRole("link", { name: "Try it with the 555 blinker" })).toHaveAttribute("href", "/app?example=555-blinker");
+  await build.getByRole("link", { name: "How to lay out a breadboard" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/lay out a circuit on a breadboard/);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /^Turn a schematic into a breadboard layout/);
+});
+
 test("help search leads from an error message to its answer", async ({ page }) => {
   await page.goto("/help/getting-started");
   await page.keyboard.press("/");

@@ -54,8 +54,11 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 - Parts (99): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, meters and probes.
 - Own parts: import SPICE models (.model / .subckt) and turn a circuit into a reusable component with its own symbol.
 - Saving and sharing: circuits are kept in the browser (export all to a file), or in an account when signed in. Share a circuit as a link or embed it in a web page.
+- Breadboard layout: turn a schematic into a layout on a 400 or 830 point solderless breadboard, with parts placed and jumper wires worked out automatically ([guide](${site}/help/breadboard)).
+- Perfboard layout: place and route a circuit on pad-per-hole board (protoboard) with solder traces and jumpers, and print both sides at 1:1 ([guide](${site}/help/perfboard)).
+- For both boards: a check against the schematic, coloured wires, a wire cutting list, a build checklist, and warnings for parts and wires that would get too hot.
 - PCB: export a KiCad netlist (through-hole or SMD footprints, chosen per part) and a bill of materials as CSV.
-- AI assistant: describe a circuit and it builds, simulates and checks it on the board, using the user's own API key (Anthropic, OpenAI, OpenRouter, Gemini, Ollama or any OpenAI-compatible API). The key and the chat never reach the MackDin server.
+- AI assistant: describe a circuit and it builds, simulates and checks it on the board, also on a breadboard or perfboard, using the user's own API key (Anthropic, OpenAI, OpenRouter, Gemini, Ollama or any OpenAI-compatible API). The key and the chat never reach the MackDin server.
 
 ## Optional
 

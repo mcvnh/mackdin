@@ -38,6 +38,7 @@ const SPECS: { name: string; value: string; note: string }[] = [
   { name: "Parts", value: "100, with vendor models", note: "Transistors, op-amps, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
   { name: "Assistant", value: "Describe a circuit and it builds, runs and checks it", note: "Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
   { name: "Saving", value: "Your browser, an account or Google Drive", note: "No account needed. Circuits stay in your browser unless you choose otherwise." },
+  { name: "Building", value: "Breadboard, perfboard or PCB", note: "Automatic layouts to plug or solder together, a wire cutting list and a checklist, or a KiCad netlist and parts list." },
   { name: "Sharing", value: "A link anyone can open", note: "Or embed a working circuit in your own page. Making a link takes a free account; opening one does not." },
 ];
 
@@ -46,6 +47,8 @@ const GUIDES: { href: string; title: string; text: string }[] = [
   { href: "/help/getting-started", title: "Getting started", text: "Blow a fuse in two minutes, then build, measure and save a filter in ten." },
   { href: "/help/interface", title: "The editor window", text: "Every panel, button and icon, with numbered pictures." },
   { href: "/help/workflows", title: "Common workflows", text: "An LED resistor, supply ripple, part tolerances, a PCB." },
+  { href: "/help/breadboard", title: "Breadboard layout", text: "From schematic to jumper wires, and which holes are joined." },
+  { href: "/help/perfboard", title: "Perfboard layout", text: "Place, route, print at real size, and solder." },
   { href: "/help/simulation", title: "Simulating a circuit", text: "Live mode, the analyses, and which one answers your question." },
   { href: "/help/troubleshooting", title: "Troubleshooting", text: "What each message means and how to fix it." },
   { href: "/help/faq", title: "Questions and answers", text: "Accounts, limits, browsers, and where your circuits are kept." },
@@ -54,6 +57,7 @@ const GUIDES: { href: string; title: string; text: string }[] = [
 /** The page's sections, in the top bar and in the phone menu. */
 const SECTIONS: { href: string; label: string }[] = [
   { href: "#videos", label: "Videos" },
+  { href: "#build", label: "Boards" },
   { href: "#features", label: "Features" },
   { href: "#examples", label: "Examples" },
   { href: HELP_URL, label: "Help" },
@@ -69,7 +73,14 @@ const TOUCH = typeof matchMedia === "function" && matchMedia("(pointer: coarse)"
 const forPointer = (hint: string) => (TOUCH ? hint.replace(/double-click/g, "double-tap").replace(/Double-click/g, "Double-tap") : hint);
 
 /** Short recordings of the editor (made by scripts/demo-house.mjs and scripts/demo-wipers.mjs). */
-const VIDEOS: { id: string; src: string; poster: string; title: string; text: string }[] = [
+interface Video {
+  id: string;
+  src: string;
+  poster: string;
+  title: string;
+  text: string;
+}
+const VIDEOS: Video[] = [
   {
     id: "house-wiring",
     src: "/videos/house-wiring.mp4",
@@ -83,6 +94,23 @@ const VIDEOS: { id: string; src: string; poster: string; title: string; text: st
     poster: "/videos/wipers.jpg",
     title: "Run a car's windscreen wipers",
     text: "A stalk, a relay, a 555 interval timer and a washer. An 8-second transient presses the wash button, then plays back on the schematic: the blades sweep and park.",
+  },
+];
+
+/** The board layouts (scripts/demo-boards.mjs). index.html describes this recording to search engines. */
+const BOARDS_VIDEO = { src: "/videos/boards.mp4", poster: "/videos/boards.jpg" };
+const BOARDS: { name: string; text: string; href: string; link: string }[] = [
+  {
+    name: "Breadboard",
+    text: "No soldering. Parts go where the strips already connect them, and MackDin works out the jumper wires that are left, on a 400 or 830 point board.",
+    href: "/help/breadboard",
+    link: "How to lay out a breadboard",
+  },
+  {
+    name: "Perfboard",
+    text: "Solder it for good. MackDin routes the traces and jumpers, and prints both sides at real size, so you can lay your parts on the paper first.",
+    href: "/help/perfboard",
+    link: "How to lay out a perfboard",
   },
 ];
 
@@ -208,7 +236,32 @@ export function Landing() {
           <Videos />
         </section>
 
-        <section id="features" className="lp-section lp-split">
+        <section id="build" className="lp-section">
+          <div className="lp-head">
+            <h2>From schematic to breadboard or perfboard</h2>
+            <p>When the circuit works on screen, build it. MackDin arranges the parts, routes the rest, and checks every connection against your schematic.</p>
+          </div>
+          <div className="lp-build">
+            <Recording {...BOARDS_VIDEO} label="From schematic to perfboard and breadboard: a 15-second recording of the editor" />
+            <div>
+              {BOARDS.map((b) => (
+                <div key={b.name} className="lp-board">
+                  <h3>{b.name}</h3>
+                  <p>{b.text}</p>
+                  <a className="lp-link" href={b.href}>
+                    {b.link}
+                  </a>
+                </div>
+              ))}
+              <p className="lp-board-more">Both come with coloured wires, a cutting list, a step-by-step checklist, and warnings for parts and wires that would get too hot. Check your wiring before you power it, and keep mains voltage off these boards.</p>
+              <a className="btn primary" href={exampleUrl("555-blinker")}>
+                Try it with the 555 blinker
+              </a>
+            </div>
+          </div>
+        </section>
+
+        <section id="features" className="lp-section lp-split lp-band">
           <div className="lp-head">
             <h2>Everything a bench has, in a tab</h2>
             <p>For students learning Ohm's law, hobbyists checking a build before soldering, and engineers sketching an idea.</p>
@@ -226,7 +279,7 @@ export function Landing() {
           </dl>
         </section>
 
-        <section id="examples" className="lp-section lp-band">
+        <section id="examples" className="lp-section">
           <div className="lp-head">
             <h2>{EXAMPLES.length} working examples to start from</h2>
             <p>From a first RC filter to a car's windscreen wipers. Run one in the demo above, or open it in the editor to change it.</p>
@@ -234,7 +287,7 @@ export function Landing() {
           <Gallery onTry={tryHere} />
         </section>
 
-        <section id="help" className="lp-section lp-split">
+        <section id="help" className="lp-section lp-split lp-band">
           <div className="lp-head">
             <h2>Learn it step by step</h2>
             <p>No SPICE knowledge needed.</p>
@@ -419,43 +472,31 @@ function Finale() {
   );
 }
 
-/** The recordings, each playing (muted, looping) while it is on screen, unless the visitor prefers reduced motion. */
-function Videos() {
-  const refs = useRef<(HTMLVideoElement | null)[]>([]);
+/** A recording, playing (muted, looping) while it is on screen, unless the visitor prefers reduced motion. */
+function Recording({ src, poster, label }: { src: string; poster: string; label: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const v = ref.current;
+    if (!v || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          const v = e.target as HTMLVideoElement;
-          if (e.isIntersecting) void v.play().catch(() => {});
-          else v.pause();
-        }
+      ([e]) => {
+        if (e.isIntersecting) void v.play().catch(() => {});
+        else v.pause();
       },
       { threshold: 0.5 },
     );
-    for (const v of refs.current) if (v) io.observe(v);
+    io.observe(v);
     return () => io.disconnect();
   }, []);
+  return <video ref={ref} src={src} poster={poster} width={1920} height={1080} muted loop playsInline controls preload="none" aria-label={label} />;
+}
+
+function Videos() {
   return (
     <div className="lp-videos">
-      {VIDEOS.map((v, i) => (
+      {VIDEOS.map((v) => (
         <article key={v.id} className="lp-video">
-          <video
-            ref={(el) => {
-              refs.current[i] = el;
-            }}
-            src={v.src}
-            poster={v.poster}
-            width={1920}
-            height={1080}
-            muted
-            loop
-            playsInline
-            controls
-            preload="none"
-            aria-label={`${v.title}: a 10-second recording of the editor`}
-          />
+          <Recording src={v.src} poster={v.poster} label={`${v.title}: a 10-second recording of the editor`} />
           <div className="lp-video-body">
             <h3>{v.title}</h3>
             <p>{v.text}</p>

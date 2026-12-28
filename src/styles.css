@@ -3603,6 +3603,30 @@ textarea.note-input {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 28px;
 }
+.lp-build {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: 40px;
+  align-items: start;
+}
+.lp-board + .lp-board {
+  margin-top: 20px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.lp-board h3 {
+  margin: 0 0 4px;
+}
+.lp-board p,
+.lp-board-more {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.lp-board-more {
+  margin: 20px 0;
+}
+.lp-build video,
 .lp-video video {
   display: block;
   width: 100%;
@@ -3925,6 +3949,10 @@ textarea.note-input {
   }
   .lp-split {
     display: block;
+  }
+  .lp-build {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
   .landing .lp-menu-btn {
     display: inline-flex;

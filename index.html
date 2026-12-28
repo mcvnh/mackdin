@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="Draw a circuit and simulate it in your browser with a real SPICE engine. Flip switches, watch LEDs glow and plot waveforms. Free, open source, no install." />
+    <meta name="description" content="Free online circuit simulator with a real SPICE engine. Draw a schematic, watch it run, then turn it into a breadboard or perfboard layout. No install." />
     <link rel="icon" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#0f766e" />
@@ -15,7 +15,7 @@
     <meta property="og:site_name" content="MackDin" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:title" content="MackDin — build a circuit, watch it come alive" />
-    <meta property="og:description" content="A free circuit simulator with a real SPICE engine, right in your browser. Flip switches, watch LEDs glow and plot waveforms. No install, no account." />
+    <meta property="og:description" content="A free circuit simulator with a real SPICE engine, right in your browser. Watch LEDs glow, plot waveforms, then lay it out on a breadboard or perfboard. No install, no account." />
     <meta property="og:url" content="%SITE_URL%/" />
     <meta property="og:image" content="%SITE_URL%/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -30,18 +30,40 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "WebApplication",
-        "name": "MackDin",
-        "url": "%SITE_URL%/",
-        "image": "%SITE_URL%/og-image.png",
-        "description": "A free circuit simulator that runs in the browser: a schematic editor with a real SPICE engine (ngspice), live simulation, transient, AC and DC analyses, and an AI assistant.",
-        "applicationCategory": "EducationalApplication",
-        "applicationSubCategory": "Circuit simulator",
-        "operatingSystem": "Any (web browser)",
-        "browserRequirements": "Requires JavaScript and WebAssembly",
-        "isAccessibleForFree": true,
-        "license": "https://opensource.org/licenses/MIT",
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+        "@graph": [
+          {
+            "@type": "WebApplication",
+            "@id": "%SITE_URL%/#app",
+            "name": "MackDin",
+            "url": "%SITE_URL%/",
+            "image": "%SITE_URL%/og-image.png",
+            "description": "A free circuit simulator that runs in the browser: a schematic editor with a real SPICE engine (ngspice), live simulation, transient, AC and DC analyses, automatic breadboard and perfboard layouts, and an AI assistant.",
+            "applicationCategory": "EducationalApplication",
+            "applicationSubCategory": "Circuit simulator",
+            "featureList": [
+              "Schematic editor with automatic wire routing",
+              "SPICE simulation: operating point, DC sweep, AC and transient",
+              "Schematic to breadboard layout with automatic jumper wires",
+              "Schematic to perfboard layout with automatic routing and 1:1 print",
+              "KiCad netlist and bill of materials export"
+            ],
+            "operatingSystem": "Any (web browser)",
+            "browserRequirements": "Requires JavaScript and WebAssembly",
+            "isAccessibleForFree": true,
+            "license": "https://opensource.org/licenses/MIT",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+          },
+          {
+            "@type": "VideoObject",
+            "name": "Schematic to perfboard and breadboard layout in 15 seconds",
+            "description": "A 555 LED blinker is simulated in MackDin, laid out on a perfboard and a breadboard, and wired automatically with Route the rest.",
+            "thumbnailUrl": "%SITE_URL%/videos/boards.jpg",
+            "contentUrl": "%SITE_URL%/videos/boards.mp4",
+            "uploadDate": "2026-12-28T00:00:00Z",
+            "duration": "PT15S",
+            "isPartOf": { "@id": "%SITE_URL%/#app" }
+          }
+        ]
       }
     </script>
     <!-- /site-meta -->
