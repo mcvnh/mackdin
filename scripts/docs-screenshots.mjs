@@ -257,6 +257,18 @@ const shots = {
     await u.save("perfboard");
   },
 
+  breadboard: async (u) => {
+    await u.open("555-blinker");
+    const p = u.page;
+    await p.getByRole("button", { name: "Perfboard", exact: true }).click();
+    await p.getByRole("radio", { name: "Breadboard" }).click();
+    await p.getByRole("button", { name: "Route the rest" }).click();
+    await p.getByText("Everything is connected as in the schematic.").waitFor();
+    await p.locator(".toast").waitFor({ state: "hidden" });
+    await u.settle();
+    await u.save("breadboard");
+  },
+
   "my-circuits": async (u) => {
     const p = u.page;
     for (const ex of ["night-light", "rc-lowpass"]) {

@@ -40,6 +40,8 @@ They see **Read-only** at the top. They can run it, look at values, and operate 
 
 Readers can run the circuit, move parts, and choose **Reset** to start again. The button at the top right opens the [Actions](interface.md#actions) list, for circuits with switches and other parts to operate. Scrolling over the circuit scrolls your page. To zoom, readers hold `Ctrl` (`Cmd` on a Mac) and scroll, or pinch. Nothing they do is saved. Your site must allow `iframe` code; some blog services don't.
 
+If the circuit has a [breadboard](breadboard.md) or [perfboard](perfboard.md) layout that you changed or routed, readers can switch to it. To show it first, choose it under **The embed starts with** before you copy the code.
+
 ## Share without an account
 
 Press `Ctrl Shift S` to download the circuit, and send the file. The other person opens it with **Import…** in **My circuits**.

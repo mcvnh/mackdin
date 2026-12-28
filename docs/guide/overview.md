@@ -27,7 +27,7 @@ MackDin lets you draw an electronic circuit in your web browser and see how it b
 - **22 example circuits**, from a simple filter to a house's wiring. See [Example circuits](../reference/examples.md).
 - **Six guided lessons** that ask you to predict, try and check. See [Lessons](interface.md#lessons).
 - **Your own parts**, from a circuit or a SPICE model. See [Your own components](components.md).
-- **Perfboard layouts** to solder a circuit by hand. See [Perfboard layout](perfboard.md).
+- **Breadboard and perfboard layouts** to build a circuit by hand. See [Breadboard layout](breadboard.md) and [Perfboard layout](perfboard.md).
 - **Export to KiCad** to design a circuit board. See [Exporting for a PCB](pcb-export.md).
 - **An AI assistant** that uses your own API key. See [AI assistant](ai-assistant.md).
 

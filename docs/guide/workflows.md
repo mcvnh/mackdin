@@ -11,6 +11,7 @@ Each task stands alone and starts from a built-in example, so you can follow alo
 | [Check a design with real part tolerances](#check-a-design-with-real-part-tolerances) | Intermediate |
 | [Publish a circuit for a class](#publish-a-circuit-for-a-class) | Intermediate |
 | [Plot the gain of an amplifier](#plot-the-gain-of-an-amplifier) | Advanced |
+| [Try a circuit on a breadboard](#try-a-circuit-on-a-breadboard) | Beginner |
 | [Build a circuit on perfboard](#build-a-circuit-on-perfboard) | Intermediate |
 | [Take a circuit to a PCB](#take-a-circuit-to-a-pcb) | Advanced |
 
@@ -111,6 +112,18 @@ You need to be [signed in](saving.md#in-your-account).
 4. In **Add expression**, type `V(vo)/V(vi)` and press `Enter`.
 
 **Result:** a new curve appears with the gain at each frequency. Expect about 20 dB, which is a gain of 10.
+
+## Try a circuit on a breadboard
+
+**Goal:** a blinking LED on your desk, without soldering.
+
+1. Open **555 LED blinker** and choose **Duplicate to edit**.
+2. Press `B` and choose **Breadboard**. The parts are already in place.
+3. Choose **Route the rest**. The panel says that everything is connected.
+4. Open **Build checklist**. Plug in each part and wire where it says, and tick it off.
+5. Compare your board with the picture, then connect the 9 V battery.
+
+**Result:** the LED blinks about twice a second. See [Breadboard layout](breadboard.md) for how the holes are joined.
 
 ## Build a circuit on perfboard
 

@@ -29,7 +29,7 @@ The toolbar has icons only. Point at one to see its name and shortcut.
 | 3 | **Save** | Saves the circuit | `Ctrl S` |
 | 4 | **Examples** | Opens the example circuits | |
 | 5 | **PCB** | [Exports to KiCad](pcb-export.md) | |
-| 6 | **Perfboard** | [Lays the circuit out on a perfboard](perfboard.md) | `B` |
+| 6 | **Perfboard** | Lays the circuit out on a [perfboard](perfboard.md) or a [breadboard](breadboard.md) | `B` |
 | 7 | **Undo** | Takes back the last change | `Ctrl Z` |
 | 8 | **Redo** | Puts it back | `Ctrl Shift Z` |
 | 9 | **Select** | Selects and moves things | `Esc` |

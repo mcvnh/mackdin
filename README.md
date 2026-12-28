@@ -167,6 +167,10 @@ On a site with accounts, sign in and choose **Share** to give the open circuit a
 
 Links with the long `#c=…` format open read-only too. Your own board stays as it was until you choose **Duplicate**.
 
+### Building it on a breadboard or perfboard
+
+Press `B` for a layout of the circuit on a solderless breadboard or a pad-per-hole perfboard. MackDin places the parts, **Route the rest** adds the wiring, and every connection is checked against the schematic. The panel lists the wire to cut and the steps to build it, and prints the board at real size. See the [breadboard](docs/guide/breadboard.md) and [perfboard](docs/guide/perfboard.md) guides.
+
 ### Exporting for a PCB
 
 **Export for PCB** in the toolbar downloads a KiCad netlist, ready to lay out as a circuit board, and a parts list (BOM) as CSV.

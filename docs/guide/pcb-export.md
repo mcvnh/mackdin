@@ -46,5 +46,5 @@ A part's own footprint is used instead of the default.
 
 ## Related
 
-- [Perfboard layout](perfboard.md), to solder it by hand instead
+- [Breadboard layout](breadboard.md) and [perfboard layout](perfboard.md), to build it by hand instead
 - [Workflow: from schematic to PCB](workflows.md#take-a-circuit-to-a-pcb)

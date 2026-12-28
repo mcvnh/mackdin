@@ -48,7 +48,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 
 | Keys | What it does |
 | --- | --- |
-| B | Switch between the schematic and the perfboard |
+| B | Switch between the schematic and the perfboard or breadboard |
 | T / J | Draw a solder trace / a wire jumper |
 | X | Switch between the component side and the solder side |
 | R | Rotate the selected parts |

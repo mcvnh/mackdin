@@ -31,6 +31,9 @@ Live mode starts with steady values. Under **Live values**, choose [**Running**]
 **Can two people edit the same circuit at once?**
 No. Share a link, and the other person can duplicate the circuit.
 
+**Can it show my circuit on a breadboard?**
+Yes. Press `B` and choose **Breadboard**. MackDin places the parts and works out the jumper wires. See [Breadboard layout](breadboard.md).
+
 **Can I make a circuit board with it?**
 Yes. To solder it by hand, [lay it out on a perfboard](perfboard.md) in MackDin. To have a board made, [export to KiCad](pcb-export.md) and lay it out there.
 

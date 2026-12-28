@@ -1,10 +1,12 @@
 # How to lay out a circuit on a perfboard
 
-A perfboard is a board full of holes, each with its own copper pad. You push the parts through and solder them together by hand, with no board to order. MackDin arranges your circuit on one, helps you wire it, and checks the wiring against the schematic.
+Turn a schematic into a perfboard layout you can solder: MackDin places the parts, routes the wiring, checks it against your schematic, and prints it at real size.
+
+A perfboard (also called protoboard) is a board full of holes, each with its own copper pad. You push the parts through and solder them together by hand, with no board to order.
 
 ![The perfboard view: parts and wiring on the board, with the side panel at the right](images/perfboard.png)
 
-This is for **pad-per-hole** board, where no holes are joined when you buy it. It doesn't suit stripboard, whose holes are joined in rows.
+This is for **pad-per-hole** board, where no holes are joined when you buy it. It doesn't suit stripboard, whose holes are joined in rows. To build without soldering, use a [breadboard](breadboard.md).
 
 ## Lay out a circuit
 
@@ -33,6 +35,20 @@ Drag from hole to hole. For a trace with bends, click each corner and finish on 
 - **Solder side** (`X`) brings the traces to the front. Every hole stays in the same position, as if you look through the board. When you turn the real board over to solder, left and right are swapped, so go by the hole names or a mirrored print.
 - With a resistor or another two-lead part selected, **−** and **+** bend its leads closer or further apart.
 
+## Wire colours
+
+Jumpers are coloured by what they connect: **black** for ground, **red** for the supply, and another colour for each other net. To choose one yourself, click a jumper and pick a colour in the side panel. **Go by net** takes your choice back.
+
+## Power and current
+
+After a simulation, the panel warns about what gets too hot on the board:
+
+- a resistor that needs a bigger size than the one drawn
+- a part over its limit, or one that needs a heatsink
+- a trace that may carry more than 1 A, or a jumper that may carry more than 3 A
+
+The currents in wires are the most they may carry, and the limits are rules of thumb. When a wire has a chip or a transistor at both ends, its current may not be known, and the panel says so. For the best answer, run a **Transient** analysis that covers the hardest moment.
+
 ## When you change the schematic
 
 The layout stays. New parts wait under **Not on the board yet**: click one to place it. Parts you delete leave the board. Wiring that is now wrong is listed as a problem, and stays until you remove it.
@@ -43,6 +59,7 @@ The layout stays. New parts wait under **Not on the board yet**: click one to pl
 - **Mirror the solder side in print** is on at first, so that page matches the board turned over, as when you solder. Turn it off to print every hole where it is on the component side. This browser remembers your choice.
 - **PNG** and **SVG** save a picture of the side you're looking at.
 - **BOM** saves the list of parts to buy.
+- **Wire to cut** lists the length and colour of every jumper, with the ends to strip counted in, and how much wire you need in all.
 - **Build checklist** gives every step in order: jumpers, parts from low to high, then the solder side. It names the hole for each lead and says which way round parts go. Ticks are kept in this browser only.
 
 ## What each part becomes
@@ -59,10 +76,15 @@ The layout stays. New parts wait under **Not on the board yet**: click one to pl
 
 - **Check every pinout against the datasheet.** It can differ between makers of the same part.
 - **Compare the printed page with your real parts and board** before you solder anything.
-- Part sizes are the usual ones, not chosen from the simulation. Check that each part can take its power and voltage.
+- Part sizes are the usual ones. Check that each part can take its power and voltage, also when [no warning](#power-and-current) is shown.
 - **Never put mains voltage on a perfboard.** The holes are too close together. MackDin marks those connections and doesn't wire them.
+
+> A layout is a drawing aid, not a guarantee. You build at your own risk. MackDin is provided as is, without warranty of any kind.
 
 ## Related
 
 - [Workflow: build a blinker on perfboard](workflows.md#build-a-circuit-on-perfboard)
+- [Breadboard layout](breadboard.md), to try it without soldering
+- [Ask the AI assistant](ai-assistant.md#ask-for-something) to lay a circuit out
+- [Embed a layout](sharing.md#embed-it-in-a-web-page) in a web page
 - [Exporting for a PCB](pcb-export.md), to have a board made instead

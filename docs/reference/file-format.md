@@ -42,7 +42,7 @@ A 5 V source into a divider. Save this as `divider.json` and open it with **Impo
 | `analysis` | See [Analysis](#analysis) |
 | `components` | Optional. The user components the circuit uses, by type |
 | `makes` | Optional. When the circuit is the inside of a component, that component's id |
-| `perfboard` | Optional. See [Perfboard](#perfboard) |
+| `perfboard`, `breadboard` | Optional. See [Board layouts](#board-layouts) |
 
 ### Parts
 
@@ -81,15 +81,16 @@ Wires that only cross aren't joined.
 
 Settings left out get their defaults.
 
-### Perfboard
+### Board layouts
 
-The [perfboard layout](../guide/perfboard.md), there once someone has changed it. Positions are holes, counted from 0 at the top left of the component side.
+The [perfboard](../guide/perfboard.md) and [breadboard](../guide/breadboard.md) layouts, each there once someone has changed it. Positions are holes, counted from 0 at the top left of the component side.
 
 | Field | Contents |
 | --- | --- |
-| `cols`, `rows` | The size in holes |
+| `kind` | `bread` in `breadboard`; left out in `perfboard` |
+| `cols`, `rows` | The size in holes. A breadboard has 30 or 63 columns, and 18 rows: two rails, a gap, j to f, the middle gap (2 rows), e to a, a gap, two rails |
 | `places` | By part: `x`, `y` and `rot` of its first lead, and an optional `span`, the holes between the leads of a two-lead part. The key is `/` and the part's `id`; for a part inside a component, the component's id comes first: `/x1/p3` |
-| `links` | Each has an `id`, a `kind` (`trace` or `jumper`), `points`, and `auto: true` if the router made it |
+| `links` | Each has an `id`, a `kind` (`trace` or `jumper`), `points`, `auto: true` if the router made it, and for a jumper an optional `color`. A breadboard has jumpers only |
 
 Entries that don't make sense are dropped when a file is opened.
 

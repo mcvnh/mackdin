@@ -42,11 +42,12 @@ Type in the box and press `Enter`. `Shift Enter` starts a new line.
 | Build | "Design an RC low-pass filter with a 1 kHz cutoff and show its frequency response" |
 | Change | "Change the gain to 20 and check it" |
 | Explain | "Explain how the circuit on the board works" |
+| Lay out | "Put this on a breadboard" or "Move the LED to the edge of the perfboard" |
 | Find a fault | "Why is this LED so dim?" |
 
 **For better results,** give numbers to aim for, such as the supply voltage, the current or the frequency. Ask for one change at a time.
 
-**Check the result yourself.** The assistant can be wrong.
+**Check the result yourself.** The assistant can be wrong. It works on the drawing and can't see your real [breadboard](breadboard.md) or [perfboard](perfboard.md), so check the wiring before you power it.
 
 ## Good to know
 
