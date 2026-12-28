@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <img src="docs/guide/images/breadboard.png" alt="A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer.">
+  </picture>
+</p>
+
+
 # MackDin
 
 A free circuit simulator that runs entirely in your browser. It has a schematic editor with auto-routed wires, a real SPICE engine (ngspice compiled to WebAssembly) and an interactive waveform viewer. There's nothing to install and no account needed. Simulations run on your own machine, and your circuits stay in your browser unless you choose to sign in and save them to an account.
