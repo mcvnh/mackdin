@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { savePicture } from "../io/image";
-import type { Circuit } from "../model/types";
+import type { Circuit, WireColor } from "../model/types";
 import { download } from "../results/data";
 import { useStore } from "../store/store";
 import { askConfirm } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { useDraft } from "../ui/useDraft";
 import { useBoardCheck } from "./BoardView";
-import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resize, rotateParts, routeAll, setSpan } from "./edit";
-import { BOARD_SIZES, holeName, PITCH } from "./layout";
-import { boardSvg, buildSteps, PrintPages } from "./output";
+import { arrangeAgain, cleanSize, clearAuto, placeWaiting, removeSelection, resize, rotateParts, routeAll, setColor, setSpan } from "./edit";
+import { BOARD_SIZES, holeName, PITCH, WIRE_COLORS } from "./layout";
+import { boardSvg, buildSteps, PrintPages, wireLines } from "./output";
 import { boardBom, type Placed } from "./parts";
 import { useBoard } from "./state";
 
@@ -89,6 +89,23 @@ const readMirror = () => {
   }
 };
 
+/** The colours a jumper can have. The name is said too: not everyone tells them apart. */
+function Colors({ now, chosen }: { now: WireColor | null; chosen: boolean }) {
+  return (
+    <div className="board-colors" role="radiogroup" aria-label="Wire colour">
+      {(Object.keys(WIRE_COLORS) as WireColor[]).map((c) => (
+        <button key={c} role="radio" aria-checked={now === c} aria-label={c} title={c} className={now === c ? "on" : ""} style={{ background: WIRE_COLORS[c] }} onClick={() => setColor(c)} />
+      ))}
+      <span className="muted">{now ?? "mixed"}</span>
+      {chosen && (
+        <button className="link" title="Black for ground, red for the supply, another colour for each other net" onClick={() => setColor(null)}>
+          Go by net
+        </button>
+      )}
+    </div>
+  );
+}
+
 const DONE_KEY = "mackdin:boardDone";
 /** Boards whose ticks are remembered in this browser. */
 const DONE_BOARDS = 20;
@@ -162,6 +179,10 @@ export default function BoardPanel() {
   };
   const groups = useMemo(() => buildSteps(board, check), [board, check]);
   const one = parts.length === 1 && !links.length ? check.placed.find((p) => p.key === parts[0]) : undefined;
+  const jumpers = board.links.filter((l) => l.kind === "jumper" && links.includes(l.id));
+  const jumperCount = board.links.filter((l) => l.kind === "jumper").length;
+  const colors = new Set(jumpers.map((l) => check.colors.get(l.id)!));
+  const wire = useMemo(() => wireLines(board, check), [board, check]);
   const size = BOARD_SIZES.findIndex((s) => s.cols === board.cols && s.rows === board.rows);
   // said first: it is why those parts are not on the board, and "Place them all" leaves them off
   const mains = check.problems.find((p) => p.kind === "mains");
@@ -231,6 +252,7 @@ export default function BoardPanel() {
             {links.length === 1 && !parts.length ? (board.links.find((l) => l.id === links[0])?.kind === "jumper" ? "Wire jumper" : "Solder trace") : `${parts.length + links.length} selected`}
             {links.length === 1 && !parts.length && net ? <span className="muted"> {net}</span> : null}
           </h2>
+          {jumpers.length > 0 && <Colors now={colors.size === 1 ? [...colors][0] : null} chosen={jumpers.some((l) => l.color)} />}
           <div className="btn-row">
             {parts.length > 0 && (
               <button className="btn" onClick={rotateParts}>
@@ -320,6 +342,25 @@ export default function BoardPanel() {
       )}
       {check.placed.length > 0 && (
         <>
+          {wire.cuts.length + wire.notes.length > 0 && (
+            <details className="board-sec board-list">
+              <summary>
+                Wire to cut <span className="muted">{jumperCount} jumper{jumperCount === 1 ? "" : "s"}</span>
+              </summary>
+              <ul className="board-cuts">
+                {wire.cuts.map((c) => (
+                  <li key={c.text}>
+                    <i style={{ background: WIRE_COLORS[c.color] }} /> {c.text}
+                  </li>
+                ))}
+              </ul>
+              {wire.notes.map((n) => (
+                <p key={n} className="small muted">
+                  {n}
+                </p>
+              ))}
+            </details>
+          )}
           <Checklist groups={groups} />
           <section className="board-sec" aria-label="Take it with you">
             <h2 className="panel-title">Print and download</h2>

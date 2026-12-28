@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, type ReactNode } from "react";
 import type { Perfboard, Pt } from "../model/types";
 import { at, type BoardCheck } from "./check";
-import { holeName } from "./layout";
+import { holeName, WIRE_COLORS } from "./layout";
 import type { Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
 
@@ -243,7 +243,7 @@ export function BoardDrawing({ board, check, side, paper, mirror, net, selParts 
         <g key={l.id} data-link={l.id}>
           {selLinks.includes(l.id) && <path d={path(l.points)} stroke={lit} strokeWidth={0.6} />}
           <path d={path(l.points)} stroke={INK} strokeWidth={0.3} />
-          <path d={path(l.points)} stroke={onNet(l.id) ? lit : "#f2554a"} strokeWidth={0.2} strokeDasharray={solder ? "0.4 0.35" : undefined} />
+          <path d={path(l.points)} stroke={onNet(l.id) ? lit : WIRE_COLORS[check.colors.get(l.id) ?? "white"]} strokeWidth={0.2} strokeDasharray={solder ? "0.4 0.35" : undefined} />
           {l.points.map((p) => (
             <circle key={at(p)} cx={p.x} cy={p.y} r={0.2} fill={LEAD} stroke={INK} strokeWidth={0.05} />
           ))}

@@ -22,6 +22,8 @@ export interface BoardNetlist {
   nets: Map<string, number>;
   /** nets that carry mains voltage: a perfboard's holes are too close together for them */
   mains: Set<string>;
+  /** the net of the main supply's + */
+  supply?: string;
   warnings: string[];
   omitted: string[];
   table: BomRow[];
@@ -66,6 +68,12 @@ function mainsNets(parts: BoardPart[]): Set<string> {
   return hot;
 }
 
+/** The net most parts are supplied from: what the + of a battery or DC source feeds. */
+function supplyNet(parts: BoardPart[], count: Map<string, number>, mains: Set<string>): string | undefined {
+  const plus = parts.filter((p) => p.type === "vdc" || p.type === "battery").flatMap((p) => [...p.pins.values()].filter((q) => q.name === "+").map((q) => q.net));
+  return plus.filter((n) => n !== "GND" && !mains.has(n)).sort((a, b) => count.get(b)! - count.get(a)!)[0];
+}
+
 function build(c: Circuit): BoardNetlist {
   // sizes don't follow the simulation here: a layout must not change because a voltage did
   const phys = physicalNetlist(c, { mount: "tht", handSoldered: true });
@@ -80,7 +88,8 @@ function build(c: Circuit): BoardNetlist {
     }
     return { key: p.paths[0], keys: p.paths, ref: p.ref, value: p.bomValue ?? p.value, type: p.type, fp: p.spec.fp, pins };
   });
-  return { parts, nets: new Map([...count].filter(([, n]) => n > 1)), mains: mainsNets(parts), warnings: phys.warnings, omitted: phys.omitted, table: phys.table };
+  const mains = mainsNets(parts);
+  return { parts, nets: new Map([...count].filter(([, n]) => n > 1)), mains, supply: supplyNet(parts, count, mains), warnings: phys.warnings, omitted: phys.omitted, table: phys.table };
 }
 
 let last: { parts: unknown; wires: unknown; components: unknown; out: BoardNetlist } | null = null;

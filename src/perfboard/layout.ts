@@ -1,4 +1,4 @@
-import type { BoardLink, BoardPlace, Circuit, Perfboard, Pt, Rot } from "../model/types";
+import type { BoardLink, BoardPlace, Circuit, Perfboard, Pt, Rot, WireColor } from "../model/types";
 
 /** Between holes, in mm. */
 export const PITCH = 2.54;
@@ -18,6 +18,10 @@ export const BOARD_SIZES: { label: string; cols: number; rows: number }[] = [
   { label: "7 × 9 cm", cols: 31, rows: 25 },
   { label: "9 × 15 cm", cols: 56, rows: 33 },
 ];
+
+/** Jumper colours, as drawn. */
+export const WIRE_COLORS: Record<WireColor, string> = { red: "#ef4444", black: "#374151", blue: "#3b82f6", green: "#22a052", yellow: "#facc15", orange: "#f97316", white: "#f8fafc", brown: "#92562c" };
+const colorOf = (v: unknown): { color?: WireColor } => (typeof v === "string" && Object.hasOwn(WIRE_COLORS, v) ? { color: v as WireColor } : {});
 
 export const emptyBoard = (cols = 24, rows = 18): Perfboard => ({ cols, rows, places: {}, links: [] });
 
@@ -61,7 +65,7 @@ export function parseBoard(raw: unknown, parts: { id: string }[]): Perfboard | u
     let id = String(l.id).slice(0, 64);
     for (let n = 2; seen.has(id); n++) id = `${String(l.id).slice(0, 56)}_${n}`;
     seen.add(id);
-    links.push({ id, kind: l.kind, points: pts, ...(l.auto === true ? { auto: true as const } : {}) });
+    links.push({ id, kind: l.kind, points: pts, ...(l.auto === true ? { auto: true as const } : {}), ...(l.kind === "jumper" ? colorOf(l.color) : {}) });
   }
   return { cols, rows, places, links };
 }
@@ -82,7 +86,7 @@ export function holesAlong(points: Pt[]): Pt[] {
 }
 
 /** The compact form in a share link, where parts are known by their place in the list. */
-export type PackedBoard = [number, number, [string, number, number, number, number?][], [0 | 1, number[], 1?][]];
+export type PackedBoard = [number, number, [string, number, number, number, number?][], [0 | 1, number[], (0 | 1)?, WireColor?][]];
 
 export function packBoard(c: Circuit): PackedBoard | undefined {
   const b = c.perfboard;
@@ -95,7 +99,7 @@ export function packBoard(c: Circuit): PackedBoard | undefined {
       const id = ownerOf(key, ids);
       return id === undefined ? [] : [[`${ids.indexOf(id)}${key.slice(id.length + 1)}`, p.x, p.y, p.rot, ...(p.span ? [p.span] : [])] as [string, number, number, number, number?]];
     }),
-    b.links.map((l) => [l.kind === "trace" ? 0 : 1, l.points.flatMap((p) => [p.x, p.y]), ...(l.auto ? [1] : [])] as [0 | 1, number[], 1?]),
+    b.links.map((l) => [l.kind === "trace" ? 0 : 1, l.points.flatMap((p) => [p.x, p.y]), ...(l.color ? [l.auto ? 1 : 0, l.color] : l.auto ? [1] : [])] as PackedBoard[3][number]),
   ];
 }
 
@@ -109,6 +113,6 @@ export function unpackBoard(p: unknown): unknown {
     places: Object.fromEntries(places.filter(Array.isArray).map(([k, x, y, rot, span]) => [`/p${k}`, { x, y, rot, span }])),
     links: links
       .filter((l) => Array.isArray(l) && Array.isArray(l[1]))
-      .map(([kind, flat, auto], i) => ({ id: `l${i}`, kind: kind === 0 ? "trace" : "jumper", points: Array.from({ length: Math.floor(flat.length / 2) }, (_, k) => ({ x: flat[2 * k], y: flat[2 * k + 1] })), ...(auto ? { auto: true } : {}) })),
+      .map(([kind, flat, auto, color], i) => ({ id: `l${i}`, kind: kind === 0 ? "trace" : "jumper", points: Array.from({ length: Math.floor(flat.length / 2) }, (_, k) => ({ x: flat[2 * k], y: flat[2 * k + 1] })), ...(auto ? { auto: true } : {}), ...(color ? { color } : {}) })),
   };
 }

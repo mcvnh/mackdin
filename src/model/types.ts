@@ -127,7 +127,11 @@ export interface BoardLink {
   points: Pt[];
   /** made by "Route the rest", which may take it away again */
   auto?: true;
+  /** a jumper's insulation, if the user chose it; otherwise it goes by the net */
+  color?: WireColor;
 }
+
+export type WireColor = "red" | "black" | "blue" | "green" | "yellow" | "orange" | "white" | "brown";
 
 /** A layout on a board with one copper pad per hole. All positions are holes, 2.54 mm apart, from the top left. */
 export interface Perfboard {

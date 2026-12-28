@@ -1,5 +1,5 @@
 import type { Draft } from "immer";
-import { simplify, uid, type BoardLink, type BoardPlace, type Circuit, type Perfboard, type Pt, type Rot } from "../model/types";
+import { simplify, uid, type BoardLink, type BoardPlace, type Circuit, type Perfboard, type Pt, type Rot, type WireColor } from "../model/types";
 import { useStore } from "../store/store";
 import { at, checkBoard } from "./check";
 import { holesAlong, MAX_SIZE, MIN_SIZE, same } from "./layout";
@@ -122,6 +122,18 @@ export function addLink(kind: BoardLink["kind"], points: Pt[]) {
   const pts = kind === "trace" ? simplify(points) : points;
   if (pts.length < 2 || (kind === "jumper" && same(pts[0], pts[1]))) return;
   change((b) => void b.links.push({ id: uid("l"), kind, points: pts }));
+}
+
+/** Give the selected jumpers a colour, or go back to the one of their net. */
+export function setColor(color: WireColor | null) {
+  const { links } = useBoard.getState();
+  change((b) => {
+    for (const l of b.links) {
+      if (l.kind !== "jumper" || !links.includes(l.id)) continue;
+      if (color) l.color = color;
+      else delete l.color;
+    }
+  });
 }
 
 export const cleanSize = (n: number) => Math.max(MIN_SIZE, Math.min(MAX_SIZE, Math.round(n) || MIN_SIZE));

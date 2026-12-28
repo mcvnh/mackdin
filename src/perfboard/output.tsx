@@ -1,13 +1,14 @@
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import type { BoardLink, Circuit, Perfboard, Pt } from "../model/types";
+import type { BoardLink, Circuit, Perfboard, Pt, WireColor } from "../model/types";
 import { parseSpice } from "../model/units";
 import type { BoardCheck } from "./check";
 import { BoardSvg, MARGIN } from "./Drawing";
 import { holeName, holesAlong, PITCH } from "./layout";
 import type { Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
+import { cutList, STRIP } from "./wires";
 
 function markup(el: ReactElement): string {
   const host = document.createElement("div");
@@ -68,7 +69,7 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
     .map((l): Step => {
       const [a, b] = l.points;
       const under = covers(l).map((p) => p.part.ref);
-      return { id: `j${holeName(a)}${holeName(b)}`, what: `Wire ${holeName(a)} – ${holeName(b)}`, how: `insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes under ${under.join(", ")}` : ""}` };
+      return { id: `j${holeName(a)}${holeName(b)}`, what: `Wire ${holeName(a)} – ${holeName(b)}`, how: `${check.colors.get(l.id)}, insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes under ${under.join(", ")}` : ""}` };
     });
   const parts = [...check.placed]
     .sort((a, b) => a.shape.height - b.shape.height || a.part.ref.localeCompare(b.part.ref, undefined, { numeric: true }))
@@ -95,6 +96,20 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
   ].filter((g) => g.steps.length);
 }
 
+const cm = (mm: number) => (mm < 100 ? `${mm} mm` : `${mm / 10} cm`);
+
+/** What wire the board takes, as lines to read. */
+export function wireLines(board: Perfboard, check: BoardCheck): { cuts: { color: WireColor; text: string }[]; notes: string[] } {
+  const w = cutList(board, check.colors);
+  return {
+    cuts: w.cuts.map((c) => ({ color: c.color, text: `${c.count} × ${c.mm} mm, ${c.color}` })),
+    notes: [
+      ...(w.cuts.length ? [`Take ${STRIP} mm of insulation off each end: the lengths include it. In all about ${cm(w.total)}, with a little to spare.`] : []),
+      ...(w.bare ? [`The traces take about ${cm(w.bare)} of bare wire, if you don't make them of solder alone.`] : []),
+    ],
+  };
+}
+
 // ---------- print ----------
 
 const RULER = 50;
@@ -116,12 +131,28 @@ export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit
       </div>
     </section>
   );
+  const wire = wireLines(board, check);
   return (
     <div className="board-print">
       {page("parts")}
       {page("solder")}
       <section>
         <h1>{circuit.title}: build checklist</h1>
+        {wire.cuts.length + wire.notes.length > 0 && (
+          <div>
+            <h2>Wire to cut</h2>
+            <ul>
+              {wire.cuts.map((c) => (
+                <li key={c.text}>
+                  <span className="print-box" /> {c.text}
+                </li>
+              ))}
+            </ul>
+            {wire.notes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+          </div>
+        )}
         {buildSteps(board, check).map((g) => (
           <div key={g.title}>
             <h2>{g.title}</h2>

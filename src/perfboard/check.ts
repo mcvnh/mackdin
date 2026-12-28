@@ -1,7 +1,8 @@
-import type { Perfboard, Pt } from "../model/types";
+import type { Perfboard, Pt, WireColor } from "../model/types";
 import { holeName, holesAlong } from "./layout";
 import { placedParts, type BoardNetlist, type BoardPart, type Placed } from "./parts";
 import { rectOnBoard } from "./shapes";
+import { wireColors } from "./wires";
 
 export interface Problem {
   kind: "short" | "hole" | "overlap" | "covered" | "outside" | "mains";
@@ -20,6 +21,8 @@ export interface BoardCheck {
   netsAt: Map<string, string[]>;
   /** link id -> the nets it carries */
   linkNets: Map<string, string[]>;
+  /** jumper id -> its colour, chosen or by its net */
+  colors: Map<string, WireColor>;
 }
 
 export const at = (p: Pt) => `${p.x},${p.y}`;
@@ -150,5 +153,6 @@ export function checkBoard(nl: BoardNetlist, b: Perfboard): BoardCheck {
 
   const usedAt = new Map([...clusters].map(([r, c]) => [r, [...c.used]]));
   const netsAt = new Map([...points.keys()].map((h) => [h, usedAt.get(find(h)) ?? []]));
-  return { placed, waiting, missing, problems, netsAt, linkNets: new Map(b.links.map((l) => [l.id, netsAt.get(at(l.points[0])) ?? []])) };
+  const linkNets = new Map(b.links.map((l) => [l.id, netsAt.get(at(l.points[0])) ?? []]));
+  return { placed, waiting, missing, problems, netsAt, linkNets, colors: wireColors(b.links, nl, linkNets) };
 }
