@@ -32,7 +32,7 @@ Live mode starts with steady values. Under **Live values**, choose [**Running**]
 No. Share a link, and the other person can duplicate the circuit.
 
 **Can I make a circuit board with it?**
-MackDin [exports to KiCad](pcb-export.md), where you lay out the board.
+Yes. To solder it by hand, [lay it out on a perfboard](perfboard.md) in MackDin. To have a board made, [export to KiCad](pcb-export.md) and lay it out there.
 
 **How accurate is it?**
 Good enough to check a design's logic and values. Real parts vary, and models leave things out. Build and measure before you rely on it.

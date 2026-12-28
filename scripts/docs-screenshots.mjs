@@ -53,7 +53,7 @@ const shots = {
   toolbar: async (u) => {
     await u.open("lamps-fuse");
     const p = u.page;
-    const names = ["New", "Open", "Save", "Examples", "PCB", "Undo", "Redo", "Select", "Wire", "Rotate", "Mirror", "Fit"];
+    const names = ["New", "Open", "Save", "Examples", "PCB", "Perfboard", "Undo", "Redo", "Select", "Wire", "Rotate", "Mirror", "Fit"];
     const right = ["Parts list", "Properties and simulation panel", "Bottom panel", "AI", "Request a feature on GitHub (opens in a new tab)", "Share"];
     const bar = p.getByRole("navigation", { name: "Editor tools" });
     const marks = names.map((n) => [n, bar.getByRole("button", { name: n, exact: true })]);
@@ -244,6 +244,17 @@ const shots = {
     await u.open("regulators");
     await u.page.getByRole("button", { name: "PCB", exact: true }).click();
     await u.dialog("pcb-export");
+  },
+
+  perfboard: async (u) => {
+    await u.open("555-blinker");
+    const p = u.page;
+    await p.getByRole("button", { name: "Perfboard", exact: true }).click();
+    await p.getByRole("button", { name: "Route the rest" }).click();
+    await p.getByText("Everything is connected as in the schematic.").waitFor();
+    await p.locator(".toast").waitFor({ state: "hidden" });
+    await u.settle();
+    await u.save("perfboard");
   },
 
   "my-circuits": async (u) => {

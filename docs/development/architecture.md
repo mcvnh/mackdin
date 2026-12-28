@@ -27,6 +27,7 @@ The app is complete without the Worker. If `/api/config` doesn't answer, everyth
 | `src/model/` | The circuit and what is worked out from it: nets, netlist, ratings, meters, KiCad export. No UI |
 | `src/parts/` | Part definitions, device models, user components, SPICE import |
 | `src/editor/` | The SVG canvas, hit testing, wire router, current animation |
+| `src/perfboard/` | The perfboard layout: hole positions, checks, placement, routing, its view and print. Loaded when first opened |
 | `src/sim/` | Engine wrapper, its Web Worker, the runner, sweeps, playback |
 | `src/results/` | Plots, measurements, expressions, CSV |
 | `src/netlist/` | The netlist editor |

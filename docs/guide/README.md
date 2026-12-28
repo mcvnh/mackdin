@@ -25,6 +25,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 | [Saving circuits](saving.md) | This browser, your account, Google Drive and files |
 | [Sharing and embedding](sharing.md) | Links, previews, and circuits in a web page |
 | [AI assistant](ai-assistant.md) | Setup, what to ask, costs and privacy |
+| [Perfboard layout](perfboard.md) | Arrange, wire and print a board you solder by hand |
 | [Exporting for a PCB](pcb-export.md) | From a schematic to KiCad |
 | [Requesting a feature](feedback.md) | Suggest, vote and report problems |
 
@@ -32,7 +33,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 
 | Article | What you'll find |
 | --- | --- |
-| [Common workflows](workflows.md) | Eight real tasks from start to finish, from an LED resistor to a tolerance check |
+| [Common workflows](workflows.md) | Nine real tasks from start to finish, from an LED resistor to a tolerance check |
 | [Tips and best practices](tips.md) | Work faster, trust your results, avoid common mistakes |
 | [Lessons](interface.md#lessons) | Six short exercises on real circuits that check your answer |
 | [Example circuits](../reference/examples.md) | The bundled examples, how they work and what to try |

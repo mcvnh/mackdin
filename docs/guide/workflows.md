@@ -11,6 +11,7 @@ Each task stands alone and starts from a built-in example, so you can follow alo
 | [Check a design with real part tolerances](#check-a-design-with-real-part-tolerances) | Intermediate |
 | [Publish a circuit for a class](#publish-a-circuit-for-a-class) | Intermediate |
 | [Plot the gain of an amplifier](#plot-the-gain-of-an-amplifier) | Advanced |
+| [Build a circuit on perfboard](#build-a-circuit-on-perfboard) | Intermediate |
 | [Take a circuit to a PCB](#take-a-circuit-to-a-pcb) | Advanced |
 
 ## Choose a resistor for an LED
@@ -110,6 +111,19 @@ You need to be [signed in](saving.md#in-your-account).
 4. In **Add expression**, type `V(vo)/V(vi)` and press `Enter`.
 
 **Result:** a new curve appears with the gain at each frequency. Expect about 20 dB, which is a gain of 10.
+
+## Build a circuit on perfboard
+
+**Goal:** a board you can solder this evening.
+
+1. Open **555 LED blinker** and choose **Duplicate to edit**.
+2. Press `B`. The parts are on a board, with thin lines for the connections to make.
+3. Choose **Route the rest**. The panel says that everything is connected.
+4. Press `X` to see the solder side, as it looks when you turn the board over.
+5. Choose **Print 1:1**, print at 100 % and measure the 50 mm line.
+6. Lay the parts on the paper to check that they fit. Then solder, ticking off the **Build checklist**.
+
+**Result:** a blinking LED. See [Perfboard layout](perfboard.md) for wiring it your own way.
 
 ## Take a circuit to a PCB
 

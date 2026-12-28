@@ -1,6 +1,6 @@
 # How to export a circuit to KiCad and make a PCB
 
-MackDin doesn't lay out circuit boards. It exports your circuit to [KiCad](https://www.kicad.org), a free program that does. You get the list of parts, a footprint (the shape on the board) for each, and how they connect.
+MackDin doesn't lay out printed circuit boards. It exports your circuit to [KiCad](https://www.kicad.org), a free program that does. You get the list of parts, a footprint (the shape on the board) for each, and how they connect.
 
 ## Export
 
@@ -46,4 +46,5 @@ A part's own footprint is used instead of the default.
 
 ## Related
 
+- [Perfboard layout](perfboard.md), to solder it by hand instead
 - [Workflow: from schematic to PCB](workflows.md#take-a-circuit-to-a-pcb)

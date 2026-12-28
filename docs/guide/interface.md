@@ -20,7 +20,7 @@ Drag the top edge of the bottom panel to resize it.
 
 The toolbar has icons only. Point at one to see its name and shortcut.
 
-![The toolbar with its buttons numbered from 1 to 21](images/toolbar.png)
+![The toolbar with its buttons numbered from 1 to 22](images/toolbar.png)
 
 | | Button | What it does | Shortcut |
 | --- | --- | --- | --- |
@@ -29,22 +29,23 @@ The toolbar has icons only. Point at one to see its name and shortcut.
 | 3 | **Save** | Saves the circuit | `Ctrl S` |
 | 4 | **Examples** | Opens the example circuits | |
 | 5 | **PCB** | [Exports to KiCad](pcb-export.md) | |
-| 6 | **Undo** | Takes back the last change | `Ctrl Z` |
-| 7 | **Redo** | Puts it back | `Ctrl Shift Z` |
-| 8 | **Select** | Selects and moves things | `Esc` |
-| 9 | **Wire** | Draws wires click by click | `W` |
-| 10 | **Rotate** | Turns the selection | `R` |
-| 11 | **Mirror** | Flips the selection | `M` |
-| 12 | **Fit** | Shows the whole circuit | `F` |
-| 13 | **Parts list** | Hides or shows the parts list | `[` |
-| 14 | **Properties panel** | Hides or shows the right side | `]` |
-| 15 | **Bottom panel** | Hides or shows the results | `\` |
-| 16 | **AI** | Opens the [AI assistant](ai-assistant.md) | |
-| 17 | **Request feature** | [Suggests an improvement](feedback.md) | |
-| 18 | **Share** | [Makes a link or embed code](sharing.md) | |
-| 19 | **Theme** | Switches between system, light and dark | `Shift T` |
-| 20 | **Keyboard shortcuts** | Lists every shortcut | `?` |
-| 21 | **Run** | Runs the simulation | `Ctrl Enter` |
+| 6 | **Perfboard** | [Lays the circuit out on a perfboard](perfboard.md) | `B` |
+| 7 | **Undo** | Takes back the last change | `Ctrl Z` |
+| 8 | **Redo** | Puts it back | `Ctrl Shift Z` |
+| 9 | **Select** | Selects and moves things | `Esc` |
+| 10 | **Wire** | Draws wires click by click | `W` |
+| 11 | **Rotate** | Turns the selection | `R` |
+| 12 | **Mirror** | Flips the selection | `M` |
+| 13 | **Fit** | Shows the whole circuit | `F` |
+| 14 | **Parts list** | Hides or shows the parts list | `[` |
+| 15 | **Properties panel** | Hides or shows the right side | `]` |
+| 16 | **Bottom panel** | Hides or shows the results | `\` |
+| 17 | **AI** | Opens the [AI assistant](ai-assistant.md) | |
+| 18 | **Request feature** | [Suggests an improvement](feedback.md) | |
+| 19 | **Share** | [Makes a link or embed code](sharing.md) | |
+| 20 | **Theme** | Switches between system, light and dark | `Shift T` |
+| 21 | **Keyboard shortcuts** | Lists every shortcut | `?` |
+| 22 | **Run** | Runs the simulation | `Ctrl Enter` |
 
 On a Mac, use `Cmd` in place of `Ctrl`.
 

@@ -42,6 +42,7 @@ A 5 V source into a divider. Save this as `divider.json` and open it with **Impo
 | `analysis` | See [Analysis](#analysis) |
 | `components` | Optional. The user components the circuit uses, by type |
 | `makes` | Optional. When the circuit is the inside of a component, that component's id |
+| `perfboard` | Optional. See [Perfboard](#perfboard) |
 
 ### Parts
 
@@ -77,6 +78,18 @@ Wires that only cross aren't joined.
 | `sweep` | Optional: `on`, `part` (an id), `param` (a key), `values`, and `more`, a list of further variables |
 
 Settings left out get their defaults.
+
+### Perfboard
+
+The [perfboard layout](../guide/perfboard.md), there once someone has changed it. Positions are holes, counted from 0 at the top left of the component side.
+
+| Field | Contents |
+| --- | --- |
+| `cols`, `rows` | The size in holes |
+| `places` | By part: `x`, `y` and `rot` of its first lead, and an optional `span`, the holes between the leads of a two-lead part. The key is `/` and the part's `id`; for a part inside a component, the component's id comes first: `/x1/p3` |
+| `links` | Each has an `id`, a `kind` (`trace` or `jumper`), `points`, and `auto: true` if the router made it |
+
+Entries that don't make sense are dropped when a file is opened.
 
 ## What opening a file does
 
