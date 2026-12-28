@@ -705,7 +705,7 @@ function Charts({ r }: { r: SimResult }) {
   };
   const savePicture = async () => {
     const host = plotsRef.current;
-    const png = host && (await plotPicture(host, circuit.title, visible.flatMap((v) => [{ label: label(v.name), color: color(v.name) }, ...(mode !== "spectrum" && heldVisible.has(v.name) ? [{ label: `${label(v.name)} (${held?.measured ? "measured" : "held"}, dotted)`, color: color(v.name) }] : [])])));
+    const png = host && (await plotPicture(host, circuit.title, visible.filter((v) => mode !== "xy" || splitSwept(v.name).base !== xBase).flatMap((v) => [{ label: label(v.name), color: color(v.name) }, ...(mode !== "spectrum" && mode !== "xy" && heldVisible.has(v.name) ? [{ label: `${label(v.name)} (${held?.measured ? "measured" : "held"}, dotted)`, color: color(v.name) }] : [])])));
     if (png) downloadBlob(`${circuit.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || r.kind}-plot.png`, png);
     else useStore.getState().showToast("The picture couldn't be made.");
   };
@@ -829,7 +829,7 @@ function Charts({ r }: { r: SimResult }) {
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
             Clear cursors
           </button>
-          {!tableOnly && mode !== "xy" && visible.length > 0 && (
+          {!tableOnly && visible.length > 0 && (
             <button className="btn small" onClick={savePicture} title="Download the plot as a PNG picture">
               Picture
             </button>
