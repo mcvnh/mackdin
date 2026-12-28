@@ -19,6 +19,8 @@ import { isLoopGain, withLoopGains } from "../sim/loopGain";
 import { phaseDeg } from "../results/data";
 import { noiseSummary, quietParts, withNoise } from "../sim/noise";
 import { loopMeasures } from "../results/measurements";
+import { BOARD_TOOLS, runBoardTool } from "./boardTools";
+import type { BoardKind } from "../perfboard/state";
 
 // ---------- tool definitions (JSON Schema, shared by every provider) ----------
 
@@ -137,6 +139,7 @@ export const TOOLS: ToolDef[] = [
     description: "Re-arrange the whole schematic neatly (signal flow left to right, grounds below) and redraw every wire, keeping all connections. Call it after building or rewiring a circuit.",
     input_schema: obj({}),
   },
+  ...BOARD_TOOLS,
 ];
 
 const TOOL_MAP = Object.fromEntries(TOOLS.map((t) => [t.name, t]));
@@ -173,6 +176,8 @@ export interface ToolEnv {
    * routed on a clean layout. False for the user's own circuits, whose layout is left alone.
    */
   autoLayout?: boolean;
+  /** show the layout a tool has just changed */
+  showBoard?(kind: BoardKind): void;
 }
 
 export interface ToolResult {
@@ -440,6 +445,8 @@ export function describeCircuit(c: Circuit): string {
   }
   if (open.length) lines.push(`Unconnected pins: ${open.join(", ")}`);
   lines.push(`Analysis: ${analysisText(c)}`);
+  const layouts = [c.perfboard && "perfboard", c.breadboard && "breadboard"].filter(Boolean);
+  if (layouts.length) lines.push(`Saved layouts: ${layouts.join(", ")} (see read_board)`);
   return lines.join("\n");
 }
 
@@ -742,6 +749,17 @@ export async function runTool(name: string, input: unknown, env: ToolEnv): Promi
 
 async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Promise<string> {
   const c = env.circuit();
+  const layout = runBoardTool(
+    name,
+    a,
+    c,
+    (next) => {
+      env.update(next);
+      env.showBoard?.(a.board === "breadboard" ? "bread" : "perf");
+    },
+    fail,
+  );
+  if (layout !== null) return layout;
   switch (name) {
     case "get_circuit":
       return describeCircuit(c);

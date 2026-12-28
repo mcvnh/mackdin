@@ -5,7 +5,8 @@
 import { create } from "zustand";
 import { useStore } from "../store/store";
 import { simulate } from "../sim/client";
-import { runMain } from "../sim/runner";
+import { runMain, sameElectrics } from "../sim/runner";
+import { showBoard } from "../perfboard/state";
 import { AiError, type Conversation } from "./provider";
 import { getKey, isOwnOrigin, loadSettings, presetById, saveSettings, type AiSettings } from "./settings";
 import type { ToolEnv } from "./tools";
@@ -124,6 +125,20 @@ function summarizeCall(name: string, input: unknown, result?: string): string {
       return "Worked out the noise";
     case "tidy_layout":
       return "Tidied the layout";
+    case "read_board":
+      return `Read the ${a.board} layout`;
+    case "arrange_board":
+      return `Laid the circuit out on a ${a.board}`;
+    case "route_board":
+      return `Routed the rest on the ${a.board}`;
+    case "place_on_board":
+      return `Moved ${a.part} to ${a.hole} on the ${a.board}`;
+    case "add_board_wire":
+      return `Added a ${a.kind ?? "jumper"} ${a.from} → ${a.to} on the ${a.board}`;
+    case "remove_board_wires":
+      return a.from ? `Removed the wire ${a.from} → ${a.to} from the ${a.board}` : `Removed the automatic wires from the ${a.board}`;
+    case "set_board_size":
+      return `Changed the size of the ${a.board}`;
     case "get_circuit":
       return "Read the circuit";
     case "list_components":
@@ -163,7 +178,8 @@ export async function sendMessage(text: string) {
     update: (c) => {
       // a read-only share link on the board: the AI can look and simulate, not change it
       if (useStore.getState().viewing) return;
-      changed = true;
+      // a layout changes nothing for the simulation
+      if (!sameElectrics(useStore.getState().circuit, c)) changed = true;
       useStore.setState({ circuit: c, selParts: [], selWires: [] });
     },
     simulate: (netlist) => {
@@ -172,6 +188,9 @@ export async function sendMessage(text: string) {
     },
     // a board the AI starts from empty is laid out automatically; the user's own drawings are left alone
     autoLayout: st.circuit.parts.length === 0,
+    showBoard: (kind) => {
+      if (!useStore.getState().viewing) showBoard(true, kind);
+    },
   };
 
   try {
