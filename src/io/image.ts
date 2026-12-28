@@ -97,11 +97,8 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Download the schematic as an SVG (vector) or a PNG at 2× for sharp text. */
-export async function exportImage(format: "svg" | "png") {
-  const st = useStore.getState();
-  const img = await schematicSvg();
-  if (!img) return st.showToast("Nothing to export: the circuit is empty.");
+/** Download a picture as an SVG (vector) or a PNG at 2× for sharp text. */
+export async function savePicture(img: { svg: string; w: number; h: number; name: string }, format: "svg" | "png") {
   if (format === "svg") return save(new Blob([img.svg], { type: "image/svg+xml" }), `${img.name}.svg`);
   const scale = 2;
   const el = new Image();
@@ -109,7 +106,7 @@ export async function exportImage(format: "svg" | "png") {
   try {
     await new Promise<void>((ok, fail) => {
       el.onload = () => ok();
-      el.onerror = () => fail(new Error("could not draw the schematic"));
+      el.onerror = () => fail(new Error("could not draw the picture"));
       el.src = url;
     });
     const canvas = document.createElement("canvas");
@@ -121,10 +118,20 @@ export async function exportImage(format: "svg" | "png") {
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
     if (!blob) throw new Error("could not encode the PNG");
     save(blob, `${img.name}.png`);
-  } catch (e) {
-    st.showToast(`Image export failed: ${(e as Error).message}`);
   } finally {
     URL.revokeObjectURL(url);
+  }
+}
+
+/** Download the schematic. */
+export async function exportImage(format: "svg" | "png") {
+  const st = useStore.getState();
+  const img = await schematicSvg();
+  if (!img) return st.showToast("Nothing to export: the circuit is empty.");
+  try {
+    await savePicture(img, format);
+  } catch (e) {
+    st.showToast(`Image export failed: ${(e as Error).message}`);
   }
 }
 

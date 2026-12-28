@@ -8,6 +8,7 @@ import { download } from "../results/data";
 import { serialize } from "../io/persist";
 import { installClipboard, keyClipboard } from "./clipboard";
 import { confirmOpen } from "./ConfirmDialog";
+import { showBoard, useBoard } from "../perfboard/state";
 
 export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Editing", keys: "/  or  Ctrl K", what: "Search parts and place one" },
@@ -32,6 +33,12 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "View", keys: "+ / −", what: "Zoom in / out" },
   { group: "View", keys: "Space + drag, middle drag, scroll", what: "Pan" },
   { group: "View", keys: "Ctrl + scroll, pinch", what: "Zoom at cursor" },
+  { group: "Perfboard", keys: "B", what: "Switch between the schematic and the perfboard" },
+  { group: "Perfboard", keys: "T / J", what: "Draw a solder trace / a wire jumper" },
+  { group: "Perfboard", keys: "X", what: "Turn the board over" },
+  { group: "Perfboard", keys: "R", what: "Rotate the selected parts" },
+  { group: "Perfboard", keys: "arrow keys", what: "Move the selected parts by a hole" },
+  { group: "Perfboard", keys: "Delete / Backspace", what: "Delete wiring, or take parts off the board" },
   { group: "Simulation", keys: "Ctrl Enter", what: "Run simulation" },
   { group: "Simulation", keys: "Shift L", what: "Toggle live simulation" },
   { group: "Simulation", keys: "Shift S", what: "Live values: steady, or running in time" },
@@ -108,6 +115,14 @@ export function useShortcuts() {
         if (mod && ["s", "o", "d", "g", "k"].includes(k.toLowerCase())) e.preventDefault();
         return;
       }
+      const board = useBoard.getState().open;
+      // the perfboard covers the schematic, so nothing may change that from here. It has its own keys
+      // (src/perfboard/BoardView.tsx) for what isn't let through
+      if (board && !st.modal) {
+        const low = k.toLowerCase();
+        if (mod && ["d", "g", "k", "a"].includes(low)) return e.preventDefault();
+        if (mod ? ["c", "x", "v"].includes(low) : !(e.shiftKey || ["?", "]", "\\", "b"].includes(k)) || (e.shiftKey && SHIFT_QUICK[k])) return;
+      }
       const place = (type: string) => st.set({ tool: { kind: "place", type, rot: 0, mirror: false }, selParts: [], selWires: [] });
 
       if (mod && k === "Enter") return e.preventDefault(), void runMain();
@@ -145,6 +160,7 @@ export function useShortcuts() {
       if (k === "r") return st.rotateSelection();
       if (k === "m") return st.mirrorSelection();
       if (k === "w") return st.set({ tool: st.tool.kind === "wire" ? { kind: "select" } : { kind: "wire" } });
+      if (k === "b") return showBoard(!board);
       if (k === "f") return fitView();
       if (k === "+" || k === "=") return zoomBy(1.25);
       if (k === "-") return zoomBy(0.8);

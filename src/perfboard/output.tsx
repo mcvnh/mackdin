@@ -1,0 +1,140 @@
+import type { ReactElement } from "react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
+import type { BoardLink, Circuit, Perfboard, Pt } from "../model/types";
+import { parseSpice } from "../model/units";
+import type { BoardCheck } from "./check";
+import { BoardSvg, MARGIN } from "./Drawing";
+import { holeName, holesAlong, PITCH } from "./layout";
+import type { Placed } from "./parts";
+import { rectOnBoard } from "./shapes";
+
+function markup(el: ReactElement): string {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  flushSync(() => root.render(el));
+  const out = host.innerHTML;
+  root.unmount();
+  return out;
+}
+
+/** One side of the board as a picture. Its size is in px. */
+export function boardSvg(board: Perfboard, check: BoardCheck, side: "parts" | "solder"): { svg: string; w: number; h: number } {
+  const scale = 24;
+  const size = (n: number) => (n - 1 + 2 * MARGIN) * scale;
+  return { svg: markup(<BoardSvg board={board} check={check} side={side} scale={scale} />), w: size(board.cols), h: size(board.rows) };
+}
+
+// ---------- the build checklist ----------
+
+export interface Step {
+  /** stays the same when the layout is opened again, changes when the step does */
+  id: string;
+  what: string;
+  how: string;
+}
+
+const POLAR = /diode|schottky|zener|led|electrolytic/;
+const holes = (pts: Pt[]) => pts.map(holeName);
+
+/** Where a part's leads go, naming those that must not be swapped. */
+function leads(p: Placed): string {
+  const { shape, part, pads } = p;
+  if (pads.length === 2 && !POLAR.test(part.type) && shape.look !== "header" && shape.look !== "terminal") return `${holes(pads).join(" – ")}, either way round`;
+  if (pads.length === 2 && part.type === "electrolytic") return `+ in ${holeName(pads[0])}, − (the stripe) in ${holeName(pads[1])}`;
+  if (pads.length === 2 && POLAR.test(part.type)) {
+    const mark = shape.look === "led" ? "short lead, flat side" : "the band";
+    return `cathode (${mark}) in ${holeName(pads[0])}, anode in ${holeName(pads[1])}`;
+  }
+  if (shape.look === "dip") return `pin 1 (by the notch) in ${holeName(pads[0])}`;
+  const seen = new Set<string>();
+  return pads
+    .filter((q) => !seen.has(q.n) && seen.add(q.n))
+    .map((q) => `${q.name ?? `pin ${q.n}`} in ${holeName(q)}`)
+    .join(", ");
+}
+
+/** Soldering order: wires that lie flat, then the parts from low to high, then the solder side. */
+export function buildSteps(board: Perfboard, check: BoardCheck): { title: string; steps: Step[] }[] {
+  const covers = (l: BoardLink) =>
+    check.placed.filter((p) => {
+      const r = rectOnBoard(p.shape.body, p.place);
+      const [a, b] = l.points;
+      return Array.from({ length: 41 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 40, y: a.y + ((b.y - a.y) * i) / 40 })).some((q) => q.x > r.x1 && q.x < r.x2 && q.y > r.y1 && q.y < r.y2);
+    });
+  const mm = (n: number) => `${Math.round(n * PITCH)} mm`;
+  const jumpers = board.links
+    .filter((l) => l.kind === "jumper")
+    .map((l): Step => {
+      const [a, b] = l.points;
+      const under = covers(l).map((p) => p.part.ref);
+      return { id: `j${holeName(a)}${holeName(b)}`, what: `Wire ${holeName(a)} – ${holeName(b)}`, how: `insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes under ${under.join(", ")}` : ""}` };
+    });
+  const parts = [...check.placed]
+    .sort((a, b) => a.shape.height - b.shape.height || a.part.ref.localeCompare(b.part.ref, undefined, { numeric: true }))
+    .map((p): Step => {
+      const extra = [
+        p.shape.look === "dip" && !p.shape.adapter && !/bridge/.test(p.part.type) && "use a socket",
+        p.part.type === "capacitor" && parseSpice(p.part.value) >= 1e-6 && "if yours is electrolytic, its − lead goes to the lower voltage",
+        p.shape.adapter && "on a breakout board",
+        p.shape.drill && `drill its holes to ${p.shape.drill} mm`,
+        p.shape.unknown && "no shape is known for its footprint: check it",
+      ].filter(Boolean);
+      return { id: `p${p.key}@${holeName(p.pads[0])}.${p.place.rot}.${p.place.span ?? ""}`, what: `${p.part.ref} ${p.part.value}`, how: [leads(p), ...extra].join("; ") };
+    });
+  const traces = board.links
+    .filter((l) => l.kind === "trace")
+    .map((l): Step => {
+      const net = check.linkNets.get(l.id)?.[0];
+      return { id: `t${holes(l.points).join("")}`, what: holes(l.points).join(" → "), how: `${holesAlong(l.points).length} holes${net ? `, net ${net}` : ""}` };
+    });
+  return [
+    { title: "Wire jumpers, component side", steps: jumpers },
+    { title: "Parts, lowest first", steps: parts },
+    { title: "Traces, solder side", steps: traces },
+  ].filter((g) => g.steps.length);
+}
+
+// ---------- print ----------
+
+const RULER = 50;
+
+/** The pages to print: both sides at real size, and the checklist. Shown on paper only (styles.css). */
+export function PrintPages({ circuit, board, check }: { circuit: Circuit; board: Perfboard; check: BoardCheck }) {
+  const page = (side: "parts" | "solder") => (
+    <section>
+      <h1>
+        {circuit.title}: {side === "parts" ? "component side" : "solder side"}
+      </h1>
+      <p>{side === "parts" ? "Seen from above, with the parts facing you." : "Mirrored: as you see it with the board turned over."}</p>
+      <BoardSvg board={board} check={check} side={side} paper scale={PITCH} unit="mm" />
+      <div className="print-ruler">
+        <svg width={`${RULER + 1}mm`} height="5mm" viewBox={`-0.5 0 ${RULER + 1} 5`}>
+          <path d={`M0 3H${RULER}${Array.from({ length: RULER / 5 + 1 }, (_, i) => `M${i * 5} ${i % 2 ? 2 : 1}V3`).join("")}`} fill="none" stroke="#000" strokeWidth={0.2} />
+        </svg>
+        <span>This line must measure {RULER} mm. If it doesn't, print at 100 % (actual size), not “fit to page”.</span>
+      </div>
+    </section>
+  );
+  return (
+    <div className="board-print">
+      {page("parts")}
+      {page("solder")}
+      <section>
+        <h1>{circuit.title}: build checklist</h1>
+        {buildSteps(board, check).map((g) => (
+          <div key={g.title}>
+            <h2>{g.title}</h2>
+            <ul>
+              {g.steps.map((s, i) => (
+                <li key={`${s.id}.${i}`}>
+                  <span className="print-box" /> <b>{s.what}</b> {s.how}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}

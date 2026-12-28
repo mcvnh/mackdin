@@ -10,6 +10,7 @@ import { useAuth } from "../io/auth";
 import { Avatar } from "./AccountModal";
 import { useChat } from "../ai/agent";
 import { setChatOpen } from "./ChatPanel";
+import { showBoard, useBoard } from "../perfboard/state";
 
 const THEME_ICON: Record<ThemePref, IconName> = { light: "sun", dark: "moon", system: "monitor" };
 
@@ -32,6 +33,7 @@ export function Header() {
   const canShare = auth.status === "signedIn" || auth.status === "unavailable";
   /** a share link open read-only: no editing tools, a way to make an editable copy instead */
   const viewing = !!st.viewing;
+  const board = useBoard((s) => s.open);
 
   return (
     <header className="header">
@@ -72,7 +74,7 @@ export function Header() {
       </div>
       <nav className="toolbar" aria-label="Editor tools">
         <div className="group mobile-only">
-{!viewing && (
+{!viewing && !board && (
           <button
             className={`tbtn icon${st.drawer === "parts" ? " on" : ""}`}
             aria-label="Parts"
@@ -139,6 +141,10 @@ export function Header() {
             <Icon name="pcb" />
             <span className="tlabel">PCB</span>
           </button>
+          <button className={`tbtn labeled${board ? " on" : ""}`} data-tip={board ? "Back to the schematic (B)" : "Perfboard layout (B)"} aria-pressed={board} onClick={() => showBoard(!board)}>
+            <Icon name="perfboard" />
+            <span className="tlabel">Perfboard</span>
+          </button>
         </div>
         {!viewing && (
         <div className="group">
@@ -151,7 +157,7 @@ export function Header() {
         </div>
         )}
         <div className="group">
-          {!viewing && (
+          {!viewing && !board && (
           <>
           <button className={`tbtn labeled${tool.kind === "select" ? " on" : ""}`} data-tip="Select (Esc)" onClick={() => st.set({ tool: { kind: "select" } })}>
             <Icon name="select" />
@@ -171,14 +177,14 @@ export function Header() {
           </button>
           </>
           )}
-          <button className="tbtn labeled" data-tip="Fit to view (F)" onClick={fitView}>
+          <button className="tbtn labeled" data-tip="Fit to view (F)" onClick={() => (board ? useBoard.getState().fit() : fitView())}>
             <Icon name="fit" />
             <span className="tlabel">Fit</span>
           </button>
         </div>
         <div className="group right">
           <div className="group desktop-only panel-toggles">
-            {!viewing && (
+            {!viewing && !board && (
               <button
                 className={`tbtn icon${st.hideParts ? "" : " on"}`}
                 data-tip={`${st.hideParts ? "Show" : "Hide"} parts list ([)`}

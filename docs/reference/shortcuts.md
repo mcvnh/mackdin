@@ -44,6 +44,17 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | Shift T | Switch theme: system, light, dark |
 | [ / ] / \\ | Hide or show the parts list / the properties panel / the bottom panel |
 
+## Perfboard
+
+| Keys | What it does |
+| --- | --- |
+| B | Switch between the schematic and the perfboard |
+| T / J | Draw a solder trace / a wire jumper |
+| X | Turn the board over |
+| R | Rotate the selected parts |
+| arrow keys | Move the selected parts by a hole |
+| Delete / Backspace | Delete wiring, or take parts off the board |
+
 ## Simulation
 
 | Keys | What it does |

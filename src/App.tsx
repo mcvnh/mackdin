@@ -32,6 +32,7 @@ import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { ActionsPanel } from "./ui/ActionsPanel";
 import { Landing } from "./ui/Landing";
 import { LessonPanel, startLesson } from "./ui/LessonPanel";
+import { useBoard } from "./perfboard/state";
 
 let booted = false;
 
@@ -45,6 +46,9 @@ const landing = location.pathname === "/" && !/[#&]c=/.test(location.hash) && !l
 /** The owner's dashboard. Nothing links to it, and anyone else who opens it lands in the editor (src/admin/). */
 const admin = /^\/admin\/?$/.test(location.pathname);
 const Admin = lazy(() => import("./admin/Admin"));
+// loaded when someone first opens the perfboard
+const BoardView = lazy(() => import("./perfboard/BoardView"));
+const BoardPanel = lazy(() => import("./perfboard/BoardPanel"));
 
 const EDITOR_TITLE = "MackDin — circuit simulator in your browser";
 
@@ -387,15 +391,24 @@ function Editor() {
   const chatOpen = useChat((s) => s.open) && !viewing;
   const hideParts = useStore((s) => s.hideParts);
   const hideSide = useStore((s) => s.hideSide);
+  const boardOpen = useBoard((s) => s.open);
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}${hideParts ? " hide-parts" : ""}${hideSide ? " hide-side" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}${hideParts ? " hide-parts" : ""}${hideSide ? " hide-side" : ""}${boardOpen ? " board-open" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
       <Header />
-      {!viewing && <PartsPanel />}
+      {!viewing && !boardOpen && <PartsPanel />}
       <main className="stage">
-        <Canvas />
-        <LessonPanel />
-        <ActionsPanel />
-        <div className="status-bar" aria-live="polite">
+        {/* it stays under the board: pictures for share links are drawn from it */}
+        <div className="canvas-host" inert={boardOpen}>
+          <Canvas />
+        </div>
+        {!boardOpen && <LessonPanel />}
+        {!boardOpen && <ActionsPanel />}
+        {boardOpen && (
+          <Suspense fallback={<div className="board-view" />}>
+            <BoardView />
+          </Suspense>
+        )}
+        <div className="status-bar" aria-live="polite" inert={boardOpen}>
           {viewing && (
             <span>
               {example ? "Example" : "Shared circuit"}, read-only: run it, double-click switches to flip them, hold buttons to press them, drag to pan ·{" "}
@@ -432,8 +445,16 @@ function Editor() {
         <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
           ×
         </button>
-        <Inspector />
-        <AnalysisPanel />
+        {boardOpen ? (
+          <Suspense fallback={null}>
+            <BoardPanel />
+          </Suspense>
+        ) : (
+          <>
+            <Inspector />
+            <AnalysisPanel />
+          </>
+        )}
       </aside>
       {chatOpen && <ChatPanel />}
       {drawer && <div className="drawer-backdrop mobile-only" onClick={() => set({ drawer: null })} aria-hidden />}

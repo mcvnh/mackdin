@@ -7,6 +7,7 @@ import { useStore, type Clip } from "../store/store";
 import { PART_MAP } from "../parts/library";
 import { confirmOpen } from "./ConfirmDialog";
 import type { Group, PartInstance, Wire } from "../model/types";
+import { useBoard } from "../perfboard/state";
 
 export const CLIP_PREFIX = "mackdin-clipboard:";
 /** Copied by a tab still running the app from when it was called OpenCircuits. */
@@ -21,8 +22,8 @@ let keyPastedAt = -1e9;
 /** How long Ctrl V waits for the browser's paste event, which can arrive well after the key. */
 const PASTE_WAIT_MS = 300;
 
-/** Not ours to handle: a text field, or the board is behind an open dialog. */
-const editable = (t: EventTarget | null) => !!useStore.getState().modal || confirmOpen() || !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
+/** Not ours to handle: a text field, or the schematic is behind an open dialog or the perfboard. */
+const editable = (t: EventTarget | null) => !!useStore.getState().modal || useBoard.getState().open || confirmOpen() || !!(t as HTMLElement)?.closest?.("input, textarea, select, .cm-editor, [contenteditable=true]");
 const hasSelection = () => {
   const s = useStore.getState();
   return s.selParts.length + s.selWires.length > 0;
