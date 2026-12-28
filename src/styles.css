@@ -4716,3 +4716,50 @@ textarea.note-input {
   margin: 10px 0;
   line-height: 1.8;
 }
+.xy-plot {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  /* past this the panel scrolls */
+  min-height: 145px;
+}
+.xy-host {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+.xy-host svg {
+  position: absolute;
+  inset: 0;
+}
+.xy-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.xy-host text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.xy-host .axis {
+  fill: var(--text);
+  font-size: 12px;
+}
+.xy-host .grid {
+  stroke: var(--border);
+}
+.xy-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding: 2px 14px;
+  font-size: 12px;
+}
+.xy-legend i {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  margin-right: 5px;
+  vertical-align: middle;
+}

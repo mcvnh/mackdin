@@ -30,6 +30,7 @@ import { useTranOverloads } from "../sim/useTranStats";
 import { cursorWindow, windowSlice } from "./cursors";
 import { settledWindow } from "../sim/tranStats";
 import { PowerView } from "./PowerView";
+import { XYPlot } from "./XYPlot";
 import { TruthView } from "./TruthView";
 
 /** Phase folded into ±180°. */
@@ -516,7 +517,9 @@ function Charts({ r }: { r: SimResult }) {
   const x = r.x?.re ?? [];
 
   // the spectrum and power views are for transient runs; other runs show the overlay instead
-  const mode = (plotMode === "spectrum" || plotMode === "power") && r.kind !== "tran" ? "overlay" : plotMode;
+  const xyFits = r.kind === "tran" || r.kind === "dc";
+  const mode = ((plotMode === "spectrum" || plotMode === "power") && r.kind !== "tran") || (plotMode === "xy" && !xyFits) ? "overlay" : plotMode;
+  const [xPick, setXPick] = useState("");
   const span = useMemo(() => (r.kind === "tran" && x.length > 1 ? spectrumSpan(x, acPeriod(circuit)) : null), [r, x, circuit]);
   const visibleNames = r.vectors.filter((v) => traces[v.name]?.visible).map((v) => v.name).join("\n");
   const spectra = useMemo(() => {
@@ -602,6 +605,9 @@ function Charts({ r }: { r: SimResult }) {
     });
 
   const plotsRef = useRef<HTMLDivElement>(null);
+  // the X of an X-Y plot: any signal in the list, the first one ticked to begin with
+  const xBases = [...new Set(r.vectors.map((v) => splitSwept(v.name).base))].filter((n) => labels[n] || isExpr(n) || visible.some((v) => splitSwept(v.name).base === n));
+  const xBase = xBases.includes(xPick) ? xPick : visible.length ? splitSwept(visible[0].name).base : "";
   let plots: React.ReactNode;
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
@@ -651,6 +657,16 @@ function Charts({ r }: { r: SimResult }) {
           title={`Amplitude spectrum, ${eng(span.t0, "s")} to ${eng(span.t1, "s")}${span.periodic ? "" : " (Hann window)"}`}
         />
       );
+    } else if (mode === "xy" && xBase) {
+      const [i0, i1] = windowSlice(x, cursorWindow(x, cursors));
+      const curves = visible.flatMap((v) => {
+        const { base, run } = splitSwept(v.name);
+        // each run of a sweep against its own run of the X signal
+        const against = base === xBase ? undefined : r.vectors.find((q) => { const s = splitSwept(q.name); return s.base === xBase && s.run === run; });
+        return against ? [{ key: v.name, label: label(v.name), color: color(v.name), unit: unitOf(v), x: against.re.slice(i0, i1), y: v.re.slice(i0, i1) }] : [];
+      });
+      const xVec = r.vectors.find((v) => splitSwept(v.name).base === xBase)!;
+      plots = curves.length ? <XYPlot curves={curves} xLabel={label(xBase)} xUnit={unitOf(xVec)} at={x.slice(i0, i1)} atUnit={xi.unit} /> : <p className="muted pad">Tick another signal on the left, to plot it against {label(xBase)}.</p>;
     } else if (mode === "stack") {
       plots = visible.map((v) => <Plot key={v.name} x={x} series={withHeld([toSeries(v)])} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
     } else {
@@ -722,6 +738,11 @@ function Charts({ r }: { r: SimResult }) {
               <button className={mode === "stack" ? "on" : ""} onClick={() => set({ plotMode: "stack" })}>
                 Stack
               </button>
+              {xyFits && (
+                <button className={mode === "xy" ? "on" : ""} onClick={() => set({ plotMode: "xy" })} title="One signal against another: hysteresis, a diode's curve, Lissajous figures">
+                  X-Y
+                </button>
+              )}
               {r.kind === "tran" && (
                 <button className={mode === "spectrum" ? "on" : ""} onClick={() => set({ plotMode: "spectrum" })} title="Amplitude against frequency: harmonics and distortion">
                   Spectrum
@@ -733,6 +754,18 @@ function Charts({ r }: { r: SimResult }) {
                 </button>
               )}
             </div>
+          )}
+          {mode === "xy" && xBase && (
+            <label className="xy-pick small">
+              X{" "}
+              <select className="input small" aria-label="X signal" value={xBase} onChange={(e) => setXPick(e.target.value)}>
+                {xBases.map((n) => (
+                  <option key={n} value={n}>
+                    {label(n)}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           {r.complex && (
             <>
@@ -759,7 +792,7 @@ function Charts({ r }: { r: SimResult }) {
               Measure
             </button>
           )}
-          <span className="muted small hint">{tableOnly ? "" : mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
+          <span className="muted small hint">{tableOnly || mode === "xy" ? "" : mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
           {/* always there (disabled with no cursors), so the buttons never move under the pointer */}
           {!tableOnly && mode !== "spectrum" && x.length > 1 && (
             <button
@@ -775,7 +808,7 @@ function Charts({ r }: { r: SimResult }) {
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
             Clear cursors
           </button>
-          {!tableOnly && visible.length > 0 && (
+          {!tableOnly && mode !== "xy" && visible.length > 0 && (
             <button className="btn small" onClick={savePicture} title="Download the plot as a PNG picture">
               Picture
             </button>

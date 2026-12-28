@@ -146,6 +146,9 @@ const RELTOL = 1e-3;
 
 /** A waveform over time. */
 export function tranMeasures(t: number[], y: number[], unit: string): Measure[] {
+  // a calculation may have no value at a moment: V/I is 0/0 while nothing flows
+  const known = y.map((v, k) => (Number.isFinite(v) ? k : -1)).filter((k) => k >= 0 && k < t.length);
+  if (known.length < Math.min(t.length, y.length)) return tranMeasures(known.map((k) => t[k]), known.map((k) => y[k]), unit);
   const n = Math.min(t.length, y.length);
   if (n < 3) return [];
   let min = Infinity;

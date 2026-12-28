@@ -9,7 +9,7 @@ After you [run an analysis](simulation.md#run-an-analysis), the **Results** tab 
 | 1 | **Filter signals** | Finds a signal by name |
 | 2 | **Add expression** | Plots a [calculation](#plot-a-calculation) |
 | 3 | Signal list | Tick a signal to plot it. Click its color to change it. ✎ names its net |
-| 4 | **Overlay**, **Stack**, **Spectrum**, **Power** | One plot, one plot per signal, the frequencies in the signal, or [where the power goes](#see-where-the-power-goes) |
+| 4 | **Overlay**, **Stack**, **X-Y**, **Spectrum**, **Power** | One plot, one plot per signal, [one signal against another](#plot-one-signal-against-another), the frequencies in the signal, or [where the power goes](#see-where-the-power-goes) |
 | 5 | **Measure** | Shows or hides the measurements |
 | 6 | **Export CSV** | Downloads the data for a spreadsheet |
 | 7 | **Play on schematic** and slider | [Replays the run](#play-a-run-on-the-schematic) |
@@ -89,6 +89,16 @@ AC runs have the current of every part with two pins. I(V1) of a source counts c
 ### Phase shift between two signals
 
 In a transient run, tick two signals of the same frequency and leave **Measure** on. The second one shows **Phase from** the first, such as *−45.0° (125 µs later)*. It uses the last half of the run, or of the part between the cursors.
+
+## Plot one signal against another
+
+After a transient run or a DC sweep, choose **X-Y** and pick the signal for the bottom axis. The other ticked signals are drawn against it.
+
+- A Schmitt trigger's output against its input shows the hysteresis loop.
+- A diode's current against its voltage shows its curve.
+- Two sine waves show their phase as an ellipse.
+
+Point at a curve to read both values and when they happened. With both cursors placed in **Overlay**, only the part of the run between them is drawn.
 
 ## Save the plot as a picture
 

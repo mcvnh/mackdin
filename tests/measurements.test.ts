@@ -94,3 +94,10 @@ describe("phase between two signals", () => {
     expect(phaseAgainst(t, wave(0), wave(0), 100, 100)).toBeNull();
   });
 });
+
+it("a calculation with no value at the start is measured over the rest", () => {
+  const t = Array.from({ length: 1001 }, (_, k) => k * 1e-5);
+  const y = t.map((_, k) => (k === 0 ? NaN : k % 2 ? 20 : 10));
+  const m = Object.fromEntries(tranMeasures(t, y, "Ω").map(([a, b]) => [a, b]));
+  expect(m).toMatchObject({ "Min / max": "10 Ω / 20 Ω", "Peak-to-peak": "10 Ω", Average: "15 Ω" });
+});

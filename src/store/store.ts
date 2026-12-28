@@ -144,7 +144,7 @@ interface State {
   customNetlist: string;
   traces: Record<string, TraceStyle>;
   /** spectrum: amplitude against frequency (transient runs only) */
-  plotMode: "overlay" | "stack" | "spectrum" | "power";
+  plotMode: "overlay" | "stack" | "xy" | "spectrum" | "power";
   bottomTab: "plot" | "netlist" | "log" | "notes";
   bottomOpen: boolean;
   bottomH: number;

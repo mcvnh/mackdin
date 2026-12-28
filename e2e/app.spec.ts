@@ -1089,6 +1089,24 @@ test("the plot is saved as a picture, and two signals show their phase shift", a
   expect(png.readUInt32BE(16)).toBeGreaterThan(1200);
 });
 
+test("an X-Y plot draws one signal against another, and reads a point", async ({ page }) => {
+  await openExample(page, "schmitt");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("group", { name: "Plot layout" }).getByRole("button", { name: "X-Y" }).click();
+  const plot = page.locator(".xy-plot");
+  const x = page.getByLabel("X signal");
+  const names = await x.locator("option").allInnerTexts();
+  await x.selectOption({ index: 1 });
+  await expect(plot.locator(".axis")).toHaveText(names[1]);
+  const curve = plot.locator("path").first();
+  await expect(curve).toHaveAttribute("d", /^M[\d.]+ [\d.]+L/);
+  // the curve's first point
+  const [, px, py] = /^M([\d.]+) ([\d.]+)/.exec((await curve.getAttribute("d"))!)!;
+  const box = (await plot.locator("svg").boundingBox())!;
+  await page.mouse.move(box.x + Number(px), box.y + Number(py));
+  await expect(plot).toContainText(`where ${names[1]} = `);
+});
+
 test("a logic circuit's truth table, with the shortest formula, sets the inputs from a row", async ({ page }) => {
   // Q = A·B̅ + A̅·B; every pin has its net's label on it
   const pins: [string, number, number][] = [["a", 30, 0], ["b", 30, 100], ["a", 170, -10], ["b", 170, 10], ["q", 230, 0], ["q", 370, 0], ["q", 370, 100]];
