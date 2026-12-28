@@ -220,3 +220,33 @@ test("plug a circuit together on a breadboard", async ({ page }) => {
   expect(saved.perfboard).toBeUndefined();
   expect(saved.breadboard.links.map((l: { color?: string }) => l.color)).toContain("yellow");
 });
+
+test("an embedded circuit shows its layouts, to look at only", async ({ page }) => {
+  await openBoard(page);
+  await page.getByRole("radio", { name: "Breadboard" }).click();
+  await panel(page).getByRole("button", { name: "Route the rest" }).click();
+  await expect(status(page)).toContainText("15 of 15");
+  await expect(panel(page).getByRole("note", { name: "Disclaimer" })).toContainText("at your own risk");
+  await page.waitForTimeout(700);
+  const circuit = await page.evaluate(() => JSON.parse(localStorage.getItem("mackdin:autosave")!).circuit);
+  await page.route("**/api/shares/ab3dEf9h*", (r) => r.fulfill({ json: { id: "ab3dEf9h", title: circuit.title, circuit } }));
+
+  await page.goto("/e/ab3dEf9h?view=breadboard");
+  await expect(page.getByLabel("Breadboard editor")).toBeVisible();
+  await expect(status(page)).toContainText("15 of 15 connections made");
+  const view = page.getByRole("radiogroup", { name: "View" });
+  // only the layouts it has
+  await expect(view.getByRole("radio")).toHaveText(["Schematic", "Breadboard"]);
+  await expect(page.getByRole("radiogroup", { name: "Board tool" })).toHaveCount(0);
+  const count = await links(page).count();
+  await links(page).first().click({ force: true });
+  await page.keyboard.press("Delete");
+  await expect(links(page)).toHaveCount(count);
+
+  // Reset keeps the view; the schematic is one click away
+  await page.getByRole("button", { name: "Reset" }).click();
+  await expect(page.getByLabel("Breadboard editor")).toBeVisible();
+  await view.getByRole("radio", { name: "Schematic" }).click();
+  await expect(page.locator("svg.canvas")).toBeVisible();
+  await expect(page.locator("svg.board-svg")).toHaveCount(0);
+});

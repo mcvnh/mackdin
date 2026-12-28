@@ -79,6 +79,8 @@ export default function BoardView() {
   const space = useRef(false);
   const [draft, setDraft] = useState<Pt[]>([]);
   const [hover, setHover] = useState<Pt | null>(null);
+  /** in an embed, its own bar has the views */
+  const embed = useStore((s) => !!s.embed);
   const bread = isBread(board);
   const solder = side === "solder";
   const last = board.cols - 1;
@@ -129,6 +131,8 @@ export default function BoardView() {
   useEffect(() => {
     const el = svg.current!;
     const onWheel = (e: WheelEvent) => {
+      // in another page, a plain wheel scrolls that page, as over the schematic
+      if (useStore.getState().embed && window.self !== window.top && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       const { view: v } = useBoard.getState();
@@ -347,13 +351,13 @@ export default function BoardView() {
         </g>
       </svg>
       <div className="board-tools">
-        <div className="seg" role="radiogroup" aria-label="Kind of board">
+        {!embed && <div className="seg" role="radiogroup" aria-label="Kind of board">
           {(["perf", "bread"] as const).map((k) => (
             <button key={k} role="radio" aria-checked={bread === (k === "bread")} className={bread === (k === "bread") ? "on" : ""} title={k === "perf" ? "Solder it together" : "Plug it together, without soldering"} onClick={() => showBoard(true, k)}>
               {k === "perf" ? "Perfboard" : "Breadboard"}
             </button>
           ))}
-        </div>
+        </div>}
         {!viewing && (
           <div className="seg" role="radiogroup" aria-label="Board tool">
             {TOOLS.filter((t) => !bread || t.id !== "trace").map((t) => (
@@ -394,9 +398,11 @@ export default function BoardView() {
               )}
             </span>
           )}{" "}
-          <button className="link" onClick={() => showBoard(false)}>
-            Back to schematic
-          </button>
+          {!embed && (
+            <button className="link" onClick={() => showBoard(false)}>
+              Back to schematic
+            </button>
+          )}
         </span>
       </div>
     </div>

@@ -17,6 +17,9 @@ describe("short share links", () => {
     const code = embedCode("ab3dEf9h", `"><script>alert(1)</script>`, "https://oc.test");
     expect(code).toMatch(/^<iframe src="https:\/\/oc\.test\/e\/ab3dEf9h" title="&quot;>&lt;script>/);
     expect(code).not.toContain("<script>");
+    // starting with a layout
+    expect(embedCode("ab3dEf9h", "x", "https://oc.test", "breadboard")).toContain('src="https://oc.test/e/ab3dEf9h?view=breadboard"');
+    expect(embedUrl("ab3dEf9h", "https://oc.test", "schematic")).not.toContain("?");
   });
 });
 

@@ -15,11 +15,13 @@ import {
   uploadCircuitImage,
   uploadShareImage,
   type CircuitShare,
+  type EmbedStart,
   type ShareInfo,
 } from "../io/shares";
 import { cloudStore } from "../io/cloud";
 import { ConflictError, LimitError } from "../io/circuitStore";
 import { fingerprint } from "../io/library";
+import type { Circuit } from "../model/types";
 import { syncNow } from "../io/sync";
 import { previewImage } from "../io/image";
 import { LIMITS } from "../io/limits";
@@ -51,6 +53,30 @@ function CopyRow({ label, value, what, multiline }: { label: string; value: stri
         </button>
       </div>
     </label>
+  );
+}
+
+/** Embed code; for a circuit with a perfboard or breadboard layout, with a choice of what it shows first. */
+function EmbedRow({ id, title, circuit }: { id: string; title: string; circuit: Circuit }) {
+  const [start, setStart] = useState<EmbedStart>("schematic");
+  const layouts = (["perfboard", "breadboard"] as const).filter((k) => circuit[k]);
+  return (
+    <>
+      <CopyRow label="Embed in a web page" value={embedCode(id, title, undefined, layouts.some((k) => k === start) ? start : "schematic")} what="Embed code" multiline />
+      {layouts.length > 0 && (
+        <label className="share-row">
+          <span>The embed starts with</span>
+          <select className="input" value={start} onChange={(e) => setStart(e.target.value as EmbedStart)}>
+            <option value="schematic">the schematic</option>
+            {layouts.map((k) => (
+              <option key={k} value={k}>
+                the {k}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+    </>
   );
 }
 
@@ -265,7 +291,7 @@ export function ShareModal() {
     return (
       <Modal title="Share" className="share-modal">
         <CopyRow label="Link" value={circuitUrl(share.id)} what="Link" />
-        <CopyRow label="Embed in a web page" value={embedCode(share.id, circuit.title)} what="Embed code" multiline />
+        <EmbedRow id={share.id} title={circuit.title} circuit={circuit} />
         {previewFigure(circuit.title)}
         <p className="muted small">Anyone with the link sees this circuit as you last saved it, read-only. Your changes show up there within a minute, so there's no need for a new link.</p>
         <div className="row-end">
@@ -299,7 +325,7 @@ export function ShareModal() {
       {made ? (
         <>
           <CopyRow label="Link" value={shortUrl(made.id)} what="Link" />
-          <CopyRow label="Embed in a web page" value={embedCode(made.id, made.title)} what="Embed code" multiline />
+          <EmbedRow id={made.id} title={made.title} circuit={circuit} />
           {previewFigure(made.title)}
           <p className="muted small">The link shows the circuit as it is now. After more changes, make a new link.</p>
         </>

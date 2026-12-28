@@ -84,13 +84,15 @@ export const shortUrl =(id: string, origin = location.origin) => `${origin}/s/${
 export const circuitUrl = (id: string, origin = location.origin) => `${origin}${circuitPath(id)}`;
 /** Where an embed's "Open in MackDin" goes. */
 export const openUrl = (id: string, origin = location.origin) => (id === LINK_EMBED ? `${origin}/app${location.hash}` : isShareId(id) ? shortUrl(id, origin) : circuitUrl(id, origin));
-export const embedUrl = (id: string, origin = location.origin) => `${origin}/e/${id}`;
+/** What an embed shows first: the schematic, or a layout saved with the circuit. */
+export type EmbedStart = "schematic" | "perfboard" | "breadboard";
+export const embedUrl = (id: string, origin = location.origin, start: EmbedStart = "schematic") => `${origin}/e/${id}${start === "schematic" ? "" : `?view=${start}`}`;
 
 const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 /** HTML to paste into a page: the circuit in an iframe. */
-export const embedCode = (id: string, title: string, origin = location.origin) =>
-  `<iframe src="${embedUrl(id, origin)}" title="${escAttr(title)}" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy" allow="clipboard-write"></iframe>`;
+export const embedCode = (id: string, title: string, origin = location.origin, start: EmbedStart = "schematic") =>
+  `<iframe src="${embedUrl(id, origin, start)}" title="${escAttr(title)}" width="720" height="480" style="border:1px solid #ddd;border-radius:8px" loading="lazy" allow="clipboard-write"></iframe>`;
 
 /** The share route in the page address: /s/<id> opens in the editor, /e/<id> is the embed view (of a share link or a shared circuit). */
 export function shareRoute(pathname = location.pathname): { mode: "open" | "embed"; id: string } | null {
