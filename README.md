@@ -5,6 +5,7 @@ A free circuit simulator that runs entirely in your browser. It has a schematic 
 - **Draw** a schematic: drag parts in, then drag from pin to pin to wire them.
 - **Watch it live**: voltages, currents, glowing LEDs and lamps, spinning motors and moving current dots update as you edit.
 - **Analyse** it with DC operating point, DC sweep, AC (Bode), noise and transient runs, or anything ngspice supports from the netlist editor.
+- **Build** it for real: turn the schematic into a breadboard or perfboard layout, with the wiring worked out and checked, or export it for a PCB.
 - **Keep** your work in *My circuits* in browser storage or, on sites that set up accounts, in your account to open it on any device. Export it all to a file, share a circuit as a short link, or embed it in a web page.
 
 ![MackDin playing back the windscreen wipers example 2.2 s into its transient run: current dots on the wires, the wiper motor at 48 wipes a minute with its blade drawn mid-sweep, and a plot of the relay drive, low-speed brush, park switch and washer with a line marking the moment shown](docs/screenshot.png)
@@ -161,7 +162,7 @@ On a site with accounts, sign in and choose **Share** to give the open circuit a
 - **Stop sharing** turns the link off, including in pages that embed it. Deleting the circuit or your account does too.
 - **Link previews:** pasted into a chat app or social site, a link shows the circuit's title, a description and a picture of the schematic. You can write the description in the Share dialog; otherwise it says what's in the circuit. The picture is made in your browser when you share, and **Update preview picture** makes a new one.
 - **Search engines** are asked not to list links, unless you tick **Let search engines list this link**. Embeds are never listed.
-- **The embed** shows the circuit with **Run**, **Reset** and **Open in MackDin**. Visitors can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
+- **The embed** shows the circuit with **Run**, **Reset** and **Open in MackDin**. If the circuit has a saved breadboard or perfboard layout, visitors can switch to it. They can flip switches, move parts and simulate, but nothing is saved. The full editor refuses to run inside another site's frame.
 
 **Snapshot links.** A circuit that can't be in your account gets a snapshot link instead, such as `https://your-site/s/Ab3dEf9h`. This happens when the circuit is saved in this browser or in Google Drive, has more than 20 parts, or your account is full. A snapshot shows the circuit as it was when you made the link, so make a new link after changes. You can have 10, each up to 32 KB. **Your snapshot links** in the Share dialog lists them, and you can delete any of them.
 
@@ -169,7 +170,30 @@ Links with the long `#c=…` format open read-only too. Your own board stays as 
 
 ### Building it on a breadboard or perfboard
 
-Press `B` for a layout of the circuit on a solderless breadboard or a pad-per-hole perfboard. MackDin places the parts, **Route the rest** adds the wiring, and every connection is checked against the schematic. The panel lists the wire to cut and the steps to build it, and prints the board at real size. See the [breadboard](docs/guide/breadboard.md) and [perfboard](docs/guide/perfboard.md) guides.
+Press `B` to turn the schematic into a layout you can put together by hand. MackDin places the parts, **Route the rest** adds the wiring, and every connection is checked against the schematic. [Watch it in 15 seconds](https://mackdin.com/#build).
+
+**Breadboard**: plug it together, without soldering.
+
+![The 555 blinker on a breadboard: parts plugged into the strips, with red, black and blue jumper wires, and a side panel that says everything is connected](docs/guide/images/breadboard.png)
+
+**Perfboard**: solder it together. The grey dashes are traces on the solder side.
+
+![The same circuit on a perfboard: parts, one red jumper, and the traces underneath](docs/guide/images/perfboard.png)
+
+| Feature | What it does |
+| --- | --- |
+| **Two kinds of board** | A solderless breadboard with 400 or 830 points, or a pad-per-hole perfboard of any size up to 100 × 100 holes. A circuit keeps a layout for each |
+| **Route the rest** | Adds the connections that are missing: jumpers on a breadboard, traces and jumpers on a perfboard. It never changes what you placed yourself |
+| **Checks** | Lists missing connections, short circuits, overlapping parts and leads that share a hole |
+| **Wire colours** | Black for ground, red for the supply, another colour for each other net, or your own choice |
+| **Wire to cut** | The length and colour of every jumper, with the ends to strip counted in |
+| **Power and current** | After a simulation, warns about parts and wires that would get too hot |
+| **Build checklist** | Every step in order, with the hole for each lead and which way round parts go |
+| **Print and download** | A 1:1 print, PNG and SVG pictures, and the parts list (BOM) as CSV |
+
+The [AI assistant](#ai-assistant) can lay a circuit out too, and an [embedded circuit](#sharing-and-embedding) can show its layouts. The [breadboard](docs/guide/breadboard.md) and [perfboard](docs/guide/perfboard.md) guides have the details.
+
+> A layout is a drawing aid, not a guarantee. You build at your own risk: check every connection, pinout and rating before you connect power, and never put mains voltage on either board.
 
 ### Exporting for a PCB
 
@@ -220,7 +244,7 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 - **Bring your own key.** Choose a provider in the sidebar's settings: Anthropic (Claude), OpenAI, OpenRouter, Google Gemini, Ollama running on your computer, or any other OpenAI-compatible API. Usage is billed to your account with that provider.
 - **Your key stays in your browser.** It is kept in this tab only (sessionStorage) unless you tick *Remember on this device* (localStorage). Requests go straight from the page to the provider. The MackDin server never receives the key or the chat, and the key isn't saved with circuits, autosave or share links.
-- The assistant works through tools: add parts, wire pins together, set values, choose an analysis, run the simulation and tidy the layout. Every connection is checked, so a wire can't silently join the wrong nets. A new circuit is laid out automatically; your own circuits keep their layout unless you ask it to tidy them.
+- The assistant works through tools: add parts, wire pins together, set values, choose an analysis, run the simulation, tidy the layout, and lay the circuit out on a breadboard or perfboard. Every connection is checked, so a wire can't silently join the wrong nets. A new circuit is laid out automatically; your own circuits keep their layout unless you ask it to tidy them.
 - Everything the assistant does in one reply is a single undo step. **Stop** halts it at any time.
 - With Claude, the default model is `claude-opus-5-5`. Server-side fallback is turned on for the models that support it: if Claude declines a request, the API retries it on a fallback model.
 - **Your components:** the assistant can list your components (My components, and those in the open circuit) and use them like any part. It can also prepare a circuit to become a component, with Component pins and `{name}` values. You then choose **Make component**; it can't save components itself.

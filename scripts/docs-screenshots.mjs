@@ -249,6 +249,9 @@ const shots = {
   perfboard: async (u) => {
     await u.open("555-blinker");
     const p = u.page;
+    // the first run opens the results: close them, so the board gets the room
+    await p.locator(".bottom .pill").filter({ hasText: "Done" }).waitFor();
+    await p.getByTitle("Collapse panel").click();
     await p.getByRole("button", { name: "Perfboard", exact: true }).click();
     await p.getByRole("button", { name: "Route the rest" }).click();
     await p.getByText("Everything is connected as in the schematic.").waitFor();
@@ -260,6 +263,9 @@ const shots = {
   breadboard: async (u) => {
     await u.open("555-blinker");
     const p = u.page;
+    // the first run opens the results: close them, so the board gets the room
+    await p.locator(".bottom .pill").filter({ hasText: "Done" }).waitFor();
+    await p.getByTitle("Collapse panel").click();
     await p.getByRole("button", { name: "Perfboard", exact: true }).click();
     await p.getByRole("radio", { name: "Breadboard" }).click();
     await p.getByRole("button", { name: "Route the rest" }).click();
