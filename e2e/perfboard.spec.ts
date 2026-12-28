@@ -144,11 +144,20 @@ test("pages print at real size", async ({ page, browserName }) => {
     return Math.hypot(m.a, m.b) * 10;
   });
   expect(ten).toBeCloseTo(96, 1);
-  // on paper the solder side is mirrored, to match the board turned over
+  // the solder side is mirrored on paper, to match the board turned over, unless that is turned off
   const across = (i: number) => print.locator("section svg > g").nth(i).evaluate((g) => Math.sign((g as SVGGElement).getScreenCTM()!.a));
   expect(await across(0)).toBe(1);
   expect(await across(1)).toBe(-1);
+  await expect(print).toContainText("Mirrored");
   if (process.env.BOARD_SHOTS && browserName === "chromium") await page.pdf({ path: `${process.env.BOARD_SHOTS}/board.pdf`, format: "A4" });
+  await page.emulateMedia({ media: "screen" });
+  await panel(page).getByLabel("Mirror the solder side in print").uncheck();
+  expect(await across(1)).toBe(1);
+  await expect(print).toContainText("Seen through the board");
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.getByRole("button", { name: "Perfboard" }).click();
+  await expect(panel(page).getByLabel("Mirror the solder side in print")).not.toBeChecked();
 });
 
 test("works on a phone", async ({ page }) => {

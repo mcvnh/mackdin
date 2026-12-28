@@ -100,14 +100,14 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
 const RULER = 50;
 
 /** The pages to print: both sides at real size, and the checklist. Shown on paper only (styles.css). */
-export function PrintPages({ circuit, board, check }: { circuit: Circuit; board: Perfboard; check: BoardCheck }) {
+export function PrintPages({ circuit, board, check, mirror }: { circuit: Circuit; board: Perfboard; check: BoardCheck; mirror: boolean }) {
   const page = (side: "parts" | "solder") => (
     <section>
       <h1>
         {circuit.title}: {side === "parts" ? "component side" : "solder side"}
       </h1>
-      <p>{side === "parts" ? "Seen from above, with the parts facing you." : "Mirrored: as you see it with the board turned over."}</p>
-      <BoardSvg board={board} check={check} side={side} paper scale={PITCH} unit="mm" />
+      <p>{side === "parts" ? "Seen from above, with the parts facing you." : mirror ? "Mirrored: as you see it with the board turned over." : "Seen through the board: every hole is where it is on the component side. With the board turned over, left and right are swapped, so go by the hole names."}</p>
+      <BoardSvg board={board} check={check} side={side} paper mirror={mirror && side === "solder"} scale={PITCH} unit="mm" />
       <div className="print-ruler">
         <svg width={`${RULER + 1}mm`} height="5mm" viewBox={`-0.5 0 ${RULER + 1} 5`}>
           <path d={`M0 3H${RULER}${Array.from({ length: RULER / 5 + 1 }, (_, i) => `M${i * 5} ${i % 2 ? 2 : 1}V3`).join("")}`} fill="none" stroke="#000" strokeWidth={0.2} />

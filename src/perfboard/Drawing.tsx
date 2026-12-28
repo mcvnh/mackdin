@@ -37,11 +37,10 @@ const LED_COLORS: [RegExp, string][] = [
 ];
 
 /**
- * -1 where the drawing is mirrored and text has to be turned back: the solder side on paper, which is
- * held against the board turned over. On screen both sides keep every hole in the same position.
+ * -1 where the drawing is mirrored and text has to be turned back: the solder side on paper, if the
+ * user wants it to match the board turned over. On screen a hole stays in place on both sides.
  */
 const Flip = createContext(1);
-const mirrored = (side: "parts" | "solder", paper?: boolean) => side === "solder" && !!paper;
 
 /** Text that reads the right way on either side of the board. */
 function Label({ p, size, fill, children, anchor = "middle", halo }: { p: Pt; size: number; fill: string; children: ReactNode; anchor?: "middle" | "start"; halo?: string }) {
@@ -211,6 +210,8 @@ export interface DrawingProps {
   side: "parts" | "solder";
   /** black on white, to print */
   paper?: boolean;
+  /** left and right swapped */
+  mirror?: boolean;
   /** lit: a net, links and parts to point out */
   net?: string | null;
   selParts?: string[];
@@ -219,7 +220,7 @@ export interface DrawingProps {
   missing?: boolean;
 }
 
-export function BoardDrawing({ board, check, side, paper, net, selParts = [], selLinks = [], missing }: DrawingProps) {
+export function BoardDrawing({ board, check, side, paper, mirror, net, selParts = [], selLinks = [], missing }: DrawingProps) {
   const c = paper ? PAPER : SCREEN;
   const solder = side === "solder";
   const lit = "#0ea5e9";
@@ -252,7 +253,7 @@ export function BoardDrawing({ board, check, side, paper, net, selParts = [], se
   );
   const parts = check.placed.map((p) => <Part key={p.key} p={p} faint={solder || !!paper} halo={c.board} />);
   return (
-    <Flip value={mirrored(side, paper) ? -1 : 1}>
+    <Flip value={mirror ? -1 : 1}>
       <Holes cols={board.cols} rows={board.rows} c={c} />
       {solder && (
         <>
@@ -295,7 +296,7 @@ export function BoardSvg({ scale, unit = "", ...p }: DrawingProps & { scale: num
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={`${+(w * scale).toFixed(3)}${unit}`} height={`${+(h * scale).toFixed(3)}${unit}`} viewBox={`${-MARGIN} ${-MARGIN} ${w} ${h}`}>
       {!p.paper && <rect x={-MARGIN} y={-MARGIN} width={w} height={h} fill="#ffffff" />}
-      <g transform={mirrored(p.side, p.paper) ? `translate(${p.board.cols - 1} 0) scale(-1 1)` : undefined}>
+      <g transform={p.mirror ? `translate(${p.board.cols - 1} 0) scale(-1 1)` : undefined}>
         <BoardDrawing {...p} />
       </g>
     </svg>

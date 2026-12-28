@@ -4936,6 +4936,12 @@ textarea.note-input {
 .board-print {
   display: none;
 }
+.board-mirror {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
 @media print {
   /* only while a board is being printed */
   body:has(> .board-print) {

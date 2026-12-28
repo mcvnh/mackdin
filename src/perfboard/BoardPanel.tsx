@@ -79,6 +79,16 @@ function Selected({ p, viewing }: { p: Placed; viewing: boolean }) {
   );
 }
 
+const MIRROR_KEY = "mackdin:boardMirror";
+/** Mirrored unless turned off: that page matches the board as it lies when you solder it. */
+const readMirror = () => {
+  try {
+    return localStorage.getItem(MIRROR_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
+
 const DONE_KEY = "mackdin:boardDone";
 /** Boards whose ticks are remembered in this browser. */
 const DONE_BOARDS = 20;
@@ -141,6 +151,15 @@ export default function BoardPanel() {
   const viewing = useStore((s) => !!s.viewing);
   const { parts, links, net } = useBoard();
   const [printing, setPrinting] = useState(false);
+  const [mirror, setMirror] = useState(readMirror);
+  const chooseMirror = (on: boolean) => {
+    setMirror(on);
+    try {
+      localStorage.setItem(MIRROR_KEY, on ? "on" : "off");
+    } catch {
+      /* storage blocked or full: the choice lasts until the page is closed */
+    }
+  };
   const groups = useMemo(() => buildSteps(board, check), [board, check]);
   const one = parts.length === 1 && !links.length ? check.placed.find((p) => p.key === parts[0]) : undefined;
   const size = BOARD_SIZES.findIndex((s) => s.cols === board.cols && s.rows === board.rows);
@@ -304,6 +323,10 @@ export default function BoardPanel() {
           <Checklist groups={groups} />
           <section className="board-sec" aria-label="Take it with you">
             <h2 className="panel-title">Print and download</h2>
+            <label className="board-mirror" title="On: it matches the board turned over, as when you solder. Off: every hole is where it is on the component side">
+              <input type="checkbox" checked={mirror} onChange={(e) => chooseMirror(e.target.checked)} />
+              Mirror the solder side in print
+            </label>
             <div className="btn-row">
               <button className="btn" title="Both sides at real size, and the checklist" onClick={() => setPrinting(true)}>
                 Print 1:1
@@ -321,7 +344,7 @@ export default function BoardPanel() {
           </section>
         </>
       )}
-      {printing && createPortal(<PrintPages circuit={circuit} board={board} check={check} />, document.body)}
+      {printing && createPortal(<PrintPages circuit={circuit} board={board} check={check} mirror={mirror} />, document.body)}
     </div>
   );
 }

@@ -30,7 +30,7 @@ Drag from hole to hole. For a trace with bends, click each corner and finish on 
 - **Route the rest** never moves or removes what you drew. **Clear automatic** removes only what it added.
 - When you move a part, the automatic wiring at that part goes. Choose **Route the rest** again.
 - Each hole takes one lead or one wire end.
-- **Solder side** (`X`) brings the traces to the front. Every hole stays in the same position, as if you look through the board. When you turn the real board over to solder, left and right are swapped, so go by the hole names or the printed page.
+- **Solder side** (`X`) brings the traces to the front. Every hole stays in the same position, as if you look through the board. When you turn the real board over to solder, left and right are swapped, so go by the hole names or a mirrored print.
 - With a resistor or another two-lead part selected, **−** and **+** bend its leads closer or further apart.
 
 ## When you change the schematic
@@ -39,7 +39,8 @@ The layout stays. New parts wait under **Not on the board yet**: click one to pl
 
 ## Build it
 
-- **Print 1:1** prints both sides at real size, and the checklist. The solder side is mirrored on paper, so it matches the board turned over. In the print window, choose **100 %** or **Actual size**, then measure the 50 mm line on the paper.
+- **Print 1:1** prints both sides at real size, and the checklist. In the print window, choose **100 %** or **Actual size**, then measure the 50 mm line on the paper.
+- **Mirror the solder side in print** is on at first, so that page matches the board turned over, as when you solder. Turn it off to print every hole where it is on the component side. This browser remembers your choice.
 - **PNG** and **SVG** save a picture of the side you're looking at.
 - **BOM** saves the list of parts to buy.
 - **Build checklist** gives every step in order: jumpers, parts from low to high, then the solder side. It names the hole for each lead and says which way round parts go. Ticks are kept in this browser only.
