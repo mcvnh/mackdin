@@ -2878,16 +2878,31 @@ Gnn 0 inn nn 0 ${g}
     );
 }
 
+/** Is of the diode that makes a photocurrent's shot noise, and kT/q at its fixed 27 °C. */
+const SHOT = { is: 1e-15, vt: 0.0258649 };
+
+/**
+ * A photocurrent with its shot noise, √(2qI). An ideal current source has none, but a junction does:
+ * a diode held at the voltage where it carries that current, and its current copied across. Shot
+ * noise depends only on the current, so the diode stays at 27 °C whatever the circuit's temperature.
+ */
+const shotNoise = (part: string, from: string, to: string, amps: string) => `B${part}_shv ${part}_sh1 0 V=${SHOT.vt}*ln(1+(${amps})/${SHOT.is})
+V${part}_shi ${part}_sh1 ${part}_sh2 0
+D${part}_sh ${part}_sh2 0 OC_SHOT temp=27
+F${part}_ph ${from} ${to} V${part}_shi 1
+.model OC_SHOT_${part} D(Is=${SHOT.is} N=1)`.replace("OC_SHOT temp", `OC_SHOT_${part} temp`);
+
 /**
  * A deck for a noise analysis: its op-amp ICs, those inside components too, get their noise, and the
  * resistors that only make a behavioural part work (a gate's output, a comparator's, the ideal
- * op-amp's insides) lose theirs, which means nothing.
+ * op-amp's insides) lose theirs, which means nothing. Photocurrents get their shot noise.
  */
 export function withNoiseModels(deck: string): string {
   const behaving = new Set([...deck.matchAll(/^(B\w*?)(?:_\w+)? /gm)].map((m) => m[1]));
   return deck
     .replace(/^\.subckt OC_OP_(\w+) [\s\S]*?^\.ends OC_OP_\1$/gm, (block, name: string) => (OPAMPS[name] ? noisyOpamp(name, OPAMPS[name]) : block))
     .replace(/^\.subckt (OC_OPAMP|OC_NE555(?:_DC)?) [\s\S]*?^\.ends/gm, (block) => block.replace(/^(R\S* .*)$/gm, "$1 noisy=0"))
+    .replace(/^([IB])(\w+)_ph (\S+) (\S+) (?:DC |I=)(.+)$/gm, (_line, _kind: string, part: string, from: string, to: string, amps: string) => shotNoise(part, from, to, amps))
     .replace(/^R(B\w*?)_\w+ .*$/gm, (line, owner: string) => (behaving.has(owner) ? `${line} noisy=0` : line));
 }
 

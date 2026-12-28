@@ -120,6 +120,8 @@ function summarizeCall(name: string, input: unknown, result?: string): string {
       return `Analysis: ${a.kind}`;
     case "run_simulation":
       return "Ran the simulation";
+    case "run_noise":
+      return "Worked out the noise";
     case "tidy_layout":
       return "Tidied the layout";
     case "get_circuit":

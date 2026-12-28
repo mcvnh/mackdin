@@ -135,6 +135,28 @@ describe("AI tools", () => {
     expect(Number(m![1])).toBeLessThan(180);
   });
 
+  it("works out noise, and says what makes it", async () => {
+    const e = env();
+    await call(e, "add_part", { type: "vsin", name: "V1", params: { ac: "1" } });
+    await call(e, "add_part", { type: "resistor", name: "R1", params: { R: "1k" } });
+    await call(e, "add_part", { type: "capacitor", name: "C1", params: { C: "1n" } });
+    await call(e, "add_part", { type: "vprobe", name: "out" });
+    await call(e, "connect", { from: "V1.+", to: "R1.1" });
+    await call(e, "connect", { from: "R1.2", to: "C1.1" });
+    await call(e, "connect", { from: "C1.2", to: "GND" });
+    await call(e, "connect", { from: "V1.-", to: "GND" });
+    await call(e, "connect", { from: "out.tip", to: "C1.1" });
+    const early = await runTool("run_noise", {}, e);
+    expect([early.isError, early.content]).toEqual([true, expect.stringContaining("set_analysis")]);
+    await call(e, "set_analysis", { kind: "ac", sweep: "dec", points: "50", fstart: "1", fstop: "1G" });
+    const text = await call(e, "run_noise", { output: "out", source: "V1" });
+    // kT/C: 2.04 µV for 1 nF at 27 °C, whatever R is; 4.07 nV/√Hz for 1 kΩ
+    expect(text).toMatch(/Noise at out.* 2\.0[34]\d* µV RMS/);
+    expect(text).toMatch(/4\.07\d* nV\/√Hz at the output, 4\.07\d* nV\/√Hz referred to V1/);
+    expect(text).toContain("R1 100.0 %");
+    expect((await runTool("run_noise", { output: "nowhere" }, e)).content).toContain("Did you mean out?");
+  });
+
   it("tidy_layout keeps every connection and leaves no overlapping parts", async () => {
     const e = env();
     await buildDivider(e);

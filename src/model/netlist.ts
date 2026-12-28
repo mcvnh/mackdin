@@ -19,6 +19,8 @@ export interface NetlistResult {
   spiceNames: Map<string, string>;
   /** with pinCurrents: part id -> per-pin vector of the current flowing INTO the part at that pin */
   pinVectors: Map<string, string[]>;
+  /** the netlist lines each part made, by their names in lower case */
+  partElements: Map<string, string[]>;
   /** loop probes in an AC run (src/sim/loopGain.ts): what to read, and the vector the loop gain goes in */
   loops: { name: string; element: string; node: string; current: string; vector: string }[];
   /** part id -> extra live currents (PartDef.channels) */
@@ -103,6 +105,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const saves: string[] = [];
   const currents = new Map<string, string>();
   const spiceNames = new Map<string, string>();
+  const partElements = new Map<string, string[]>();
   const probes: NetlistResult["probes"] = [];
   const used = new Map<string, string>();
   const pinVectors = new Map<string, string[]>();
@@ -185,6 +188,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       used.set(el, inst.name);
     }
     lines.push(...out);
+    partElements.set(inst.id, out.map((l) => l.split(/\s+/)[0].toLowerCase()));
     if (def.current) {
       const cur = def.current(primary);
       currents.set(inst.id, acVector ?? cur.vector);
@@ -308,5 +312,5 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     );
   }
 
-  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, channelVectors, loops, ...(noise ? { noise } : {}) };
+  return { text, nets, errors, warnings, probes, currents, spiceNames, pinVectors, partElements, channelVectors, loops, ...(noise ? { noise } : {}) };
 }

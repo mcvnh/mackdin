@@ -37,7 +37,14 @@ export function noiseOutputs(c: Circuit, nets: NetResult): { name: string; net: 
     else if (rank < had.rank) Object.assign(had, { name, rank });
   };
   const amp = c.parts.filter((p) => getDef(p.type).category === "Amplifiers");
-  for (const net of nets.netPoints.keys()) if (net !== "0" && !nets.dangling.has(net)) add(pinNetName(net, { nets }, c) ?? net, net, 9);
+  // a net with one part's pin on it is an open end, but one worth looking at when it is marked, or is an output
+  const looked = new Set<string>();
+  for (const p of c.parts) {
+    const pins = nets.pinNets.get(p.id) ?? [];
+    if (p.type === "vprobe" || p.type === "label") looked.add(pins[0]);
+    else getDef(p.type).pins.forEach((q, k) => /^v?out/i.test(q.name) && looked.add(pins[k]));
+  }
+  for (const net of nets.netPoints.keys()) if (net !== "0" && (!nets.dangling.has(net) || looked.has(net))) add(pinNetName(net, { nets }, c) ?? net, net, 9);
   for (const p of amp) {
     const k = getDef(p.type).pins.findIndex((q) => q.name === "out");
     const o = out.find((q) => q.net === nets.pinNets.get(p.id)?.[k]);
@@ -48,8 +55,8 @@ export function noiseOutputs(c: Circuit, nets: NetResult): { name: string; net: 
     const net = nets.pinNets.get(p.id)?.[0];
     if (p.type === "vprobe" && net && net !== "0" && out.some((o) => o.net === net)) add(p.name, net, /out/i.test(p.name) ? 1 : 3);
   }
-  // a net that a source holds has no noise to look at
-  const held = new Set(c.parts.filter((p) => getDef(p.type).category === "Sources").flatMap((p) => nets.pinNets.get(p.id) ?? []));
+  // a net that a voltage source holds has no noise to look at (a current source holds nothing)
+  const held = new Set(c.parts.filter((p) => getDef(p.type).category === "Sources" && getDef(p.type).prefix !== "I").flatMap((p) => nets.pinNets.get(p.id) ?? []));
   for (const o of out) if (held.has(o.net)) o.rank += 20;
   return out.sort((a, b) => a.rank - b.rank).map(({ name, net }) => ({ name, net }));
 }

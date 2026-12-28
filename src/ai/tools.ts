@@ -17,6 +17,7 @@ import { emptyCircuit, simplify, snap, toWorld, uid, type AnalysisKind, type Cir
 import type { SimResult } from "../sim/engine";
 import { isLoopGain, withLoopGains } from "../sim/loopGain";
 import { phaseDeg } from "../results/data";
+import { noiseSummary, quietParts, withNoise } from "../sim/noise";
 import { loopMeasures } from "../results/measurements";
 
 // ---------- tool definitions (JSON Schema, shared by every provider) ----------
@@ -124,6 +125,12 @@ export const TOOLS: ToolDef[] = [
     name: "run_simulation",
     description: "Run the selected analysis and get a summary of the results (node voltages and currents, or min/max/final values over time, or gain and -3 dB points). Use it to check a design works.",
     input_schema: obj({}),
+  },
+  {
+    name: "run_noise",
+    description:
+      "Work out the circuit's noise over the frequencies of the ac analysis (set that first): output noise in V RMS over the band, its density, the same noise referred to the input, and which parts make most of it. Use it for low-noise and sensor designs.",
+    input_schema: obj({ output: str("Name of the probe or net to look at (default: the likeliest output)"), source: str("Name of the input source the noise is referred to (default: the ac source)") }),
   },
   {
     name: "tidy_layout",
@@ -845,6 +852,24 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       if (nl.errors.length) fail(`The circuit can't be simulated yet: ${nl.errors.join(" ")}`);
       const r = await withLoopGains(await env.simulate(nl.text), nl, env.simulate);
       return summarize(r, c);
+    }
+
+    case "run_noise": {
+      if (c.analysis.kind !== "ac") fail("Noise is worked out over the frequencies of an ac analysis: choose one with set_analysis (kind ac) first.");
+      const nl = generateNetlist(c, { analysis: "main", saveCurrents: true, noise: { out: String(a.output ?? ""), source: String(a.source ?? "") } });
+      if (nl.errors.length) fail(`The noise can't be worked out yet: ${nl.errors.join(" ")}`);
+      for (const [want, got] of [[String(a.output ?? ""), nl.noise?.out], [String(a.source ?? ""), nl.noise?.source]]) if (want && want.toLowerCase() !== got?.toLowerCase()) fail(`There is no "${want}" to use here. Did you mean ${got}?`);
+      const r = withNoise(await env.simulate(nl.text), nl, c);
+      if (!r.ok) return `The simulation failed:\n${r.errors.slice(0, 8).join("\n")}`;
+      const s = noiseSummary(r, c);
+      if (!s || !nl.noise) return fail("The noise run gave no result.");
+      const quiet = quietParts(c);
+      return [
+        `Noise at ${nl.noise.out}, ${eng(s.band[0], "Hz")} to ${eng(s.band[1], "Hz")}: ${eng(s.rms, "V")} RMS in total.`,
+        `Density at ${eng(s.at, "Hz")}: ${eng(s.outAt, "V")}/√Hz at the output${s.inAt === null ? "" : `, ${eng(s.inAt, nl.noise.current ? "A" : "V")}/√Hz referred to ${nl.noise.source}`}.`,
+        `Share of the noise power: ${s.parts.slice(0, 8).map((p) => `${p.name} ${(p.share * 100).toFixed(1)} %`).join(", ") || "no part makes noise"}.`,
+        ...(quiet.length ? [`Ideal parts that add no noise here, unlike real ones: ${quiet.join(", ")}.`] : []),
+      ].join("\n");
     }
 
     case "tidy_layout": {

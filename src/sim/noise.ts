@@ -2,6 +2,7 @@
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit } from "../model/types";
 import { cursorWindow, type CursorPair } from "../results/cursors";
+import { componentOf } from "../parts/user";
 import type { SimResult, Vector } from "./engine";
 
 export const NOISE_LABELS: Record<string, string> = { onoise_spectrum: "Output noise", inoise_spectrum: "Input noise" };
@@ -17,13 +18,16 @@ const MECHANISM = /_(thermal|1overf|id|ib|ic|rb|rc|re|rs|rd|rg|ig|igd|igs)$/;
  * mechanism in it. Add them up by the part on the board they are in (a component's or an op-amp's
  * inside counts as the part). Densities add as powers.
  */
-export function withNoise(r: SimResult, nl: Pick<NetlistResult, "spiceNames" | "noise">, c: Circuit): SimResult {
+export function withNoise(r: SimResult, nl: Pick<NetlistResult, "spiceNames" | "partElements" | "noise">, c: Circuit): SimResult {
   if (!r.ok || r.kind !== "noise" || !nl.noise) return r;
   const names = new Set(r.vectors.map((v) => v.name));
   // longest first: R1_2's noise isn't R1's
   const parts = c.parts.flatMap((p) => (nl.spiceNames.has(p.id) ? [{ part: p, spice: nl.spiceNames.get(p.id)!.toLowerCase() }] : [])).sort((a, b) => b.spice.length - a.spice.length);
+  const made = new Map(c.parts.flatMap((p) => (nl.partElements.get(p.id) ?? []).map((e) => [e, p] as const)));
   const owner = (dev: string) => {
     const seg = dev.includes(".") ? dev.split(".")[1] : dev;
+    const maker = made.get(seg);
+    if (maker) return maker;
     // a part's further elements are named after its first: RV1_i, the resistance inside battery V1
     return parts.find(({ spice }) => seg === spice || seg.startsWith(`${spice}_`) || seg.slice(1) === spice || seg.slice(1).startsWith(`${spice}_`))?.part;
   };
@@ -74,12 +78,8 @@ export interface NoiseSummary {
   parts: { id: string; name: string; rms: number; at: number; share: number }[];
 }
 
-/** One run's totals. (A sweep's runs come one at a time: see oneRun.) */
-export function noiseSummary(r: SimResult, c: Circuit, cursors: CursorPair = {}): NoiseSummary | null {
-  const f = r.x?.re ?? [];
-  const get = (name: string) => r.vectors.find((v) => v.name === name)?.re;
-  const out = get("onoise_spectrum");
-  if (f.length < 2 || !out) return null;
+/** The band to add up and the frequency to read at, for a noise run's frequencies and the cursors. */
+export function noiseBand(f: number[], cursors: CursorPair = {}) {
   const gate = cursorWindow(f, cursors);
   const [lo, hi] = [f[0], f[f.length - 1]];
   const band: [number, number] = gate ? [Math.max(lo, gate[0]), Math.min(hi, gate[1])] : [lo, hi];
@@ -94,6 +94,16 @@ export function noiseSummary(r: SimResult, c: Circuit, cursors: CursorPair = {})
   const xs = [band[0], ...inside.map((k) => f[k]), band[1]];
   const total = (ys: number[]) => totalRms(xs, [at(ys, band[0]), ...inside.map((k) => ys[k]), at(ys, band[1])]);
   const read = cursors.a != null && cursors.a >= lo && cursors.a <= hi ? cursors.a : lo <= 1000 && hi >= 1000 ? 1000 : Math.sqrt(lo * hi);
+  return { band, gated: !!gate, at, total, read };
+}
+
+/** One run's totals. (A sweep's runs come one at a time: see oneRun.) */
+export function noiseSummary(r: SimResult, c: Circuit, cursors: CursorPair = {}): NoiseSummary | null {
+  const f = r.x?.re ?? [];
+  const get = (name: string) => r.vectors.find((v) => v.name === name)?.re;
+  const out = get("onoise_spectrum");
+  if (f.length < 2 || !out) return null;
+  const { band, gated, at, total, read } = noiseBand(f, cursors);
   const rms = total(out);
   const input = get("inoise_spectrum");
   const parts = c.parts.flatMap((p) => {
@@ -102,9 +112,20 @@ export function noiseSummary(r: SimResult, c: Circuit, cursors: CursorPair = {})
     const own = total(ys);
     return [{ id: p.id, name: p.name, rms: own, at: at(ys, read), share: rms > 0 ? (own / rms) ** 2 : 0 }];
   });
-  return { band, gated: !!gate, rms, at: read, outAt: at(out, read), inAt: input ? at(input, read) : null, parts: parts.sort((a, b) => b.rms - a.rms) };
+  parts.sort((a, b) => b.rms - a.rms);
+  // what no part on the board owns (a line of the user's own directives): never leave it out unsaid
+  const known = parts.reduce((sum, p) => sum + p.share, 0);
+  if (rms > 0 && known < 0.995) {
+    const own = parts.reduce((sum, p) => sum + p.at ** 2, 0);
+    parts.push({ id: "", name: "Other", rms: rms * Math.sqrt(1 - known), at: Math.sqrt(Math.max(0, at(out, read) ** 2 - own)), share: 1 - known });
+  }
+  return { band, gated, rms, at: read, outAt: at(out, read), inAt: input ? at(input, read) : null, parts };
 }
 
-/** Ideal parts that add no noise here, unlike the real ones. */
+/** Ideal parts that add no noise here, unlike the real ones, those inside components too ("U1 in AMP"). */
 const QUIET = new Set(["opamp", "opamp5", "comparator", "reg78", "ldo", "lm317", "ne555"]);
-export const quietParts = (c: Circuit) => c.parts.filter((p) => QUIET.has(p.type)).map((p) => p.name);
+export const quietParts = (c: Circuit): string[] =>
+  c.parts.flatMap((p) => {
+    const inside = componentOf(p.type)?.circuit;
+    return QUIET.has(p.type) ? [p.name] : inside ? quietParts(inside).map((n) => `${n} in ${p.name}`) : [];
+  });

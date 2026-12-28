@@ -66,7 +66,7 @@ export function NoiseView({ r }: { r: SimResult }) {
         </thead>
         <tbody>
           {s.parts.map((p) => (
-            <tr key={p.id} className={selection.includes(p.id) ? "on" : ""} onClick={() => select([p.id], [])}>
+            <tr key={p.id} title={p.id ? undefined : "Noise of elements that belong to no part on the board, such as your own SPICE lines"} className={selection.includes(p.id) ? "on" : ""} onClick={() => p.id && select([p.id], [])}>
               <td>{p.name}</td>
               <td>{eng(p.rms, "V", 3)}</td>
               <td>{eng(p.at, "V/√Hz", 3)}</td>
