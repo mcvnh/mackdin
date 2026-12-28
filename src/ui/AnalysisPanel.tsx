@@ -5,7 +5,7 @@ import { noiseOutputs, noiseSetup, noiseSources } from "../model/noise";
 import { runningOn, type LiveMode } from "../sim/liveMode";
 import { runMain, lastRunWasSlow } from "../sim/runner";
 import { DEFAULT_TEMP, SWEEPABLE } from "../model/netlist";
-import { defaultAnalysis, type AnalysisConfig, type AnalysisKind } from "../model/types";
+import { noiseOf, toleranceOf, defaultAnalysis, type AnalysisConfig, type AnalysisKind, type NoiseSettings } from "../model/types";
 import { parseSpice } from "../model/units";
 import { isRandom, runCount, MAX_DIMS, MAX_RUNS, MAX_SWEEP, nearestE6, spiceNum, sweepableParams, sweepValues, TEMP_ID, TEMP_PART } from "../sim/sweep";
 import type { PartInstance } from "../model/types";
@@ -102,7 +102,7 @@ export function AnalysisPanel() {
   const custom = useStore((s) => s.netlistMode === "custom");
   const lesson = useStore((s) => s.lesson);
   const running = useStore(runningOn);
-  const noise = useStore((s) => s.noise);
+  const noise = useStore((s) => noiseOf(s.circuit));
   const upd = (fn: (d: AnalysisConfig) => void) =>
     commit((d) => {
       fn(d.analysis);
@@ -131,9 +131,9 @@ export function AnalysisPanel() {
             className={isOn(k) ? "on" : ""}
             title={k.hint}
             onClick={() => {
-              if (noise.on !== !!k.noise) set({ noise: { ...noise, on: !!k.noise } });
-              if (a.kind !== k.kind || k.kind === "dc")
+              if (a.kind !== k.kind || k.kind === "dc" || noise.on !== !!k.noise)
                 upd((d) => {
+                  if (noise.on !== !!k.noise) d.noise = { ...noise, on: !!k.noise };
                   d.kind = k.kind;
                   // a DC sweep still on its 0–5 V default follows the source being swept
                   if (k.kind === "dc") fitDcRange(d, parts);
@@ -220,18 +220,24 @@ export function AnalysisPanel() {
 /** The output to look at and the input its noise is referred to. */
 function NoiseFields() {
   const circuit = useStore((s) => s.circuit);
-  const noise = useStore((s) => s.noise);
-  const set = useStore((s) => s.set);
+  const noise = useStore((s) => noiseOf(s.circuit));
+  const commit = useStore((s) => s.commit);
+  const upd = (p: Partial<NoiseSettings>) => commit((d) => void (d.analysis.noise = { ...noise, ...p }));
   const nets = useMemo(() => extractNets(circuit), [circuit]);
   const setup = useMemo(() => noiseSetup(circuit, nets, noise), [circuit, nets, noise]);
   const outs = noiseOutputs(circuit, nets);
   const sources = noiseSources(circuit);
-  if (typeof setup === "string") return <p className="note span2">{setup}</p>;
+  // a problem with what it is measured from is put right in these fields
+  const base = typeof setup === "string" && noise.ref ? noiseSetup(circuit, nets, { ...noise, ref: "" }) : setup;
+  if (typeof base === "string") return <p className="note span2">{base}</p>;
+  const out = outs.find((o) => o.net === base.net)!;
+  const ref = outs.find((o) => o.name.toLowerCase() === noise.ref?.toLowerCase());
   return (
     <>
+      {typeof setup === "string" && <p className="note span2">{setup}</p>}
       <label className="afield">
         <span>Output</span>
-        <select className="input" aria-label="Noise output" value={setup.out} onChange={(e) => set({ noise: { ...noise, out: e.target.value } })}>
+        <select className="input" aria-label="Noise output" value={out.name} onChange={(e) => upd({ out: e.target.value })}>
           {outs.map((o) => (
             <option key={o.net} value={o.name}>
               {o.name}
@@ -240,8 +246,22 @@ function NoiseFields() {
         </select>
       </label>
       <label className="afield">
+        <span>Measured from</span>
+        <select className="input" aria-label="Noise measured from" value={ref?.name ?? noise.ref ?? ""} onChange={(e) => upd({ ref: e.target.value || undefined })}>
+          <option value="">Ground</option>
+          {noise.ref && !ref && <option value={noise.ref}>{noise.ref} (gone)</option>}
+          {outs
+            .filter((o) => o.net !== base.net || o === ref)
+            .map((o) => (
+              <option key={o.net} value={o.name}>
+                {o.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <label className="afield span2">
         <span>Input source</span>
-        <select className="input" aria-label="Noise input source" value={setup.source} onChange={(e) => set({ noise: { ...noise, source: e.target.value } })}>
+        <select className="input" aria-label="Noise input source" value={base.source} onChange={(e) => upd({ source: e.target.value })}>
           {sources.map((s) => (
             <option key={s.id} value={s.name}>
               {s.name}
@@ -420,10 +440,10 @@ function SweepSection() {
 
 /** Vary every part at once within its tolerance, over many runs. */
 function ToleranceSection() {
-  const tol = useStore((s) => s.tol);
-  const set = useStore((s) => s.set);
+  const tol = useStore((s) => toleranceOf(s.circuit));
+  const commit = useStore((s) => s.commit);
   const circuit = useStore((s) => s.circuit);
-  const upd = (p: Partial<typeof tol>) => set({ tol: { ...tol, ...p } });
+  const upd = (p: Partial<typeof tol>) => commit((d) => void (d.analysis.tol = { ...tol, ...p }));
   const n = toleranceParts(circuit, tol).length;
   const sweeping = !!circuit.analysis.sweep?.on && circuit.analysis.kind !== "op";
   return (

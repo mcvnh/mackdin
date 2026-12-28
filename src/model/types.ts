@@ -51,7 +51,38 @@ export interface AnalysisConfig {
    * runs (line voltage × load × temperature: a corner sweep).
    */
   sweep?: { on: boolean; part: string; param: string; values: string; more?: { part: string; param: string; values: string }[] };
+  /** with `on`, the AC analysis works out noise instead; absent until it is used */
+  noise?: NoiseSettings;
+  /** runs with every part off its value; absent until it is used */
+  tol?: ToleranceSettings;
 }
+
+/** A net or a source is kept by the name it is shown by; '' chooses the likeliest. */
+export interface NoiseSettings {
+  on: boolean;
+  out: string;
+  source: string;
+  /** a second net: noise is that of the voltage between the two. Absent or '' is ground. */
+  ref?: string;
+}
+
+export interface ToleranceSettings {
+  on: boolean;
+  /** ± per cent, as typed; empty or 0 holds that kind of part at its value */
+  R: string;
+  C: string;
+  L: string;
+  V: string;
+  runs: string;
+  /** every value in the range as likely, or a bell curve with the tolerance at 3 σ, cut off there */
+  spread: "uniform" | "normal";
+}
+
+/** The settings of a circuit that has none of its own. */
+export const NO_NOISE: NoiseSettings = { on: false, out: "", source: "" };
+export const DEFAULT_TOLERANCE: ToleranceSettings = { on: false, R: "5", C: "10", L: "20", V: "0", runs: "100", spread: "uniform" };
+export const noiseOf = (c: Pick<Circuit, "analysis">): NoiseSettings => c.analysis.noise ?? NO_NOISE;
+export const toleranceOf = (c: Pick<Circuit, "analysis">): ToleranceSettings => c.analysis.tol ?? DEFAULT_TOLERANCE;
 
 /** Longest circuit notes kept, in characters. */
 export const NOTES_MAX = 5000;

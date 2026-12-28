@@ -43,14 +43,23 @@ test("a blinker blinks on the board and draws on the scope, and pause holds both
   expect(errors).toEqual([]);
 });
 
-test("a fuse blows in its own time while running", async ({ page }) => {
+test("a fuse blows in its own time while running", async ({ page }, info) => {
+  // it failed once in Firefox with the lamps still lit, and never again: if it does, keep what the page said
+  const seen: string[] = [];
+  page.on("console", (m) => seen.push(`${m.type()}: ${m.text()}`));
+  page.on("pageerror", (e) => seen.push(`error: ${e.message}`));
   await run(page, "lamps-fuse");
   const lamps = page.locator('g.part[data-part="lamp"] .led-glow');
   await expect(lamps).toHaveCount(2);
   await flip(page, "switch");
   await expect(lamps).toHaveCount(3);
   await expect(page.locator(".toast")).toContainText("F1 blew");
-  await expect(lamps).toHaveCount(0);
+  await expect(lamps).toHaveCount(0).catch(async (e) => {
+    const t = [];
+    for (let k = 0; k < 5; k++, await page.waitForTimeout(300)) t.push(await clock(page).textContent());
+    await info.attach("what the page said", { body: [`clock: ${t.join(" | ")}`, `controls: ${await controls(page).innerText()}`, `toast: ${await page.locator(".toast").allInnerTexts()}`, ...seen].join("\n"), contentType: "text/plain" });
+    throw e;
+  });
   await expect(controls(page)).toBeVisible();
 });
 

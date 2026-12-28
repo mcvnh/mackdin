@@ -293,10 +293,11 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     // a tiny conductance from every node to ground keeps unconnected pins from making the matrix singular
     // (component pins are open ends too when a component's inside is simulated on its own)
     ...(nets.dangling.size || c.parts.some((p) => p.type === "port") ? [".options rshunt=1e12"] : []),
-    ...(temp ? [`.temp ${sv(temp)}`] : []),
+    // ngspice reads no suffix here: "-500m" would quietly run at 27 °C
+    ...(temp ? [`.temp ${Number.isFinite(parseSpice(temp)) ? Number(parseSpice(temp).toPrecision(12)) : sv(temp)}`] : []),
     ...(opts.saveCurrents && saves.length ? [`.save all ${saves.join(" ")}`] : []),
     ...(opts.analysis === "main" && c.analysis.kind === "tran" && !USER_METHOD.test(c.analysis.extra) ? [TRAN_METHOD] : []),
-    ...(opts.analysis === "main" ? [noise ? noiseLine(c.analysis, noise.net, spiceNames.get(noise.sourceId)!) : analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
+    ...(opts.analysis === "main" ? [noise ? noiseLine(c.analysis, noise, spiceNames.get(noise.sourceId)!) : analysisLine(c.analysis, dcSource)] : opts.analysis === "op" ? [".op"] : []),
     ...(opts.analysis === "main" && extra ? [extra] : []),
     // definitions are needed by every run (live, sweeps), not only the main analysis
     ...(opts.analysis !== "main" ? definitions(c.analysis.extra) : []),

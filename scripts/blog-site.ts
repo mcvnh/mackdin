@@ -18,7 +18,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import katex from "katex";
 import { Marked, type Token, type Tokens } from "marked";
-import { assetsPath, COVER, LEVELS, listPage, listUrl, pageCount, PER_PAGE, postPage, type Level, type PostPage } from "../worker/blogPages.ts";
+import { assetsPath, COVER, LEVELS, listPage, listUrl, matches, NO_FILTER, pageCount, PER_PAGE, postPage, type Filter, type Level, type PostPage } from "../worker/blogPages.ts";
 import { esc } from "../worker/pageParts.ts";
 import { helpUrls, plain, pngSize, slug as anchorOf } from "./help-site.ts";
 
@@ -293,12 +293,13 @@ const notice = (p: Post) => {
   return `<div class="draft"><strong>Local preview.</strong> ${lacks.length ? `Before it can be published:<ul>${lacks.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : "Reviewed and ready to publish."}</div>`;
 };
 
-/** The posts in blog/ as pages, for the dev server: address without the first slash → contents. */
-export function previewFiles(site: string, root?: string): Record<string, string | Uint8Array> {
+/** The posts in blog/ as pages, for the dev server: address without the first slash → contents. The list shows what `filter` finds. */
+export function previewFiles(site: string, root?: string, filter: Filter = NO_FILTER): Record<string, string | Uint8Array> {
   const posts = readPosts(root);
   const files: Record<string, string | Uint8Array> = {};
-  const pages = pageCount(posts.length);
-  for (let n = 1; n <= pages; n++) files[n === 1 ? "blog/index.html" : `${listUrl(n).slice(1)}.html`] = listPage(posts.slice((n - 1) * PER_PAGE, n * PER_PAGE), n, pages, site);
+  const found = posts.filter((p) => matches(filter, p.level, `${p.title} ${p.description} ${readFileSync(join(p.dir, "post.md"), "utf8")}`));
+  const pages = pageCount(found.length);
+  for (let n = 1; n <= pages; n++) files[n === 1 ? "blog/index.html" : `${listUrl(n).slice(1)}.html`] = listPage(found.slice((n - 1) * PER_PAGE, n * PER_PAGE), n, found.length, site, filter);
   posts.forEach((p, i) => {
     files[`blog/${p.slug}.html`] = postPage(p, posts[i - 1] ?? null, posts[i + 1] ?? null, site, notice(p));
     for (const name of p.pictures) files[`${assetsPath(p)}/${name}`] = readFileSync(join(p.dir, name));

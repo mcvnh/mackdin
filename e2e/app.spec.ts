@@ -1096,6 +1096,26 @@ test("the value that gives a wanted result is found, and put in", async ({ page 
   await page.getByLabel("Temperature").fill("50");
   await page.getByLabel("Temperature").press("Enter");
   await expect(found).toHaveCount(0);
+  await expect(page.getByText(/^It was .* in the last run\.$/)).toBeVisible();
+});
+
+test("a measured file: units, several runs and rows that can't be read", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByLabel("Measurements", { exact: true })).toContainText("Phase from in");
+  const run = (gain: number) => Array.from({ length: 200 }, (_, k) => `${(k * 5e-5).toExponential(4)}\t${(gain * Math.sin(k / 3)).toFixed(4)}`).join("\n");
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Import CSV", exact: true }).click();
+  await (await chooser).setFiles({ name: "steps.txt", mimeType: "text/plain", buffer: Buffer.from(`time\tCH1\nStep Information: R=1K  (Run: 1/2)\n${run(1)}\nStep Information: R=2K  (Run: 2/2)\noops\tx\n${run(2)}`) });
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Run in the file").selectOption("R=2K");
+  await expect(dialog).toContainText("200 rows");
+  await expect(dialog).toContainText("1 row among the data couldn't be read and is left out.");
+  await expect(dialog).toContainText("No unit was found for CH1 (read as V)");
+  await dialog.getByLabel("CH1 is in").selectOption("mV");
+  await expect(dialog).not.toContainText("No unit was found");
+  await dialog.getByRole("button", { name: "Compare" }).click();
+  await expect(page.getByLabel("Measurements", { exact: true })).toContainText(/measured (4|3\.9\d*) mV/);
 });
 
 test("a trace measured on the bench is lined up with the run and compared", async ({ page }) => {
@@ -1152,6 +1172,49 @@ test("an X-Y plot draws one signal against another, and reads a point", async ({
   const box = (await plot.locator("svg").boundingBox())!;
   await page.mouse.move(box.x + Number(px), box.y + Number(py));
   await expect(plot).toContainText(`where ${names[1]} = `);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Picture", exact: true }).click()]);
+  // the curve is on the picture, in its own colour
+  const rgb = await curve.evaluate((el) => getComputedStyle(el).stroke.match(/\d+/g)!.slice(0, 3).map(Number));
+  const src = `data:image/png;base64,${(await readFile(await file.path())).toString("base64")}`;
+  const [width, same] = await page.evaluate(async ([src, rgb]) => {
+    const img = new Image();
+    img.src = src as string;
+    await img.decode();
+    const c = Object.assign(document.createElement("canvas"), { width: img.width, height: img.height });
+    const g = c.getContext("2d")!;
+    g.drawImage(img, 0, 0);
+    // not the legend at the foot, which has the colour too
+    const d = g.getImageData(0, 0, img.width, img.height - 80).data;
+    let n = 0;
+    for (let k = 0; k < d.length; k += 4) if ((rgb as number[]).every((v, j) => Math.abs(d[k + j] - v) < 12)) n++;
+    return [img.width, n];
+  }, [src, rgb] as const);
+  expect(width).toBeGreaterThan(1200);
+  expect(same).toBeGreaterThan(500);
+});
+
+test("noise and tolerance settings are still there after a reload, and can be undone", async ({ page }) => {
+  await openExample(page, "opamp-inverting");
+  await page.getByRole("tab", { name: "Noise", exact: true }).click();
+  const from = page.getByLabel("Noise measured from");
+  await expect(from).toHaveValue("");
+  const other = (await from.locator("option").nth(1).getAttribute("value"))!;
+  await from.selectOption(other);
+  await page.getByText("Tolerances", { exact: true }).click();
+  await page.getByLabel("Resistors ±").fill("1");
+  await page.getByLabel("Resistors ±").press("Enter");
+  await page.waitForTimeout(1200);
+  await page.goto("/app");
+  await expect(page.getByRole("tab", { name: "Noise", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(from).toHaveValue(other);
+  await page.getByText("Tolerances", { exact: true }).click();
+  await expect(page.getByLabel("Resistors ±")).toHaveValue("1");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByLabel("Noise", { exact: true })).toContainText(`− ${other}`);
+  await from.selectOption("");
+  await expect(from).toHaveValue("");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(from).toHaveValue(other);
 });
 
 test("a logic circuit's truth table, with the shortest formula, sets the inputs from a row", async ({ page }) => {

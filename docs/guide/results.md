@@ -60,6 +60,8 @@ With both cursors placed, only the part between them is measured. A new run remo
 
 The power and ratings of parts are always judged once settled: over whole periods in the second half of the run, or over the last whole period when only one or two fit. Run at least three periods, so that start-up is left out.
 
+One rating is judged over the whole run, start-up included: an inductor's **Saturation current**. Even a short surge past it takes the core's inductance away. Enter it from the datasheet, and a warning names the peak. The simulation itself keeps the inductance constant, so past that point the real current is higher than the plot shows.
+
 ## See where the power goes
 
 After a **Transient** run, choose **Power** above the plot. After a **DC op** run, the same table is beside the voltages and currents.
@@ -130,7 +132,11 @@ The measured curve is dotted, in its signal's colour. The measurements show both
 
 - **Move by** lines the times up. An oscilloscope counts from its trigger and a run counts from 0, so this is worked out from the shape of the first signal. **Line up** works it out again after a change.
 - **Multiply by** corrects a probe. Enter 10 for a ×10 probe that the instrument wasn't told about.
-- For an AC run, a column can be a gain in dB, a gain as a ratio, or a phase.
+- **In** is the unit a column was read in. If the heading names none, MackDin says so: check it there.
+- For an AC run, a column can be a gain in dB, a gain as a ratio, or a phase. Without a phase, a loop gain shows its crossover but no margins.
+- If the wave fits only upside down, MackDin says so and leaves it where it was. Multiply by −1 to turn it.
+- A stepped export from LTspice holds several runs. Choose which one to compare.
+- A stretch without readings stays empty on the plot, and isn't compared.
 
 Change a part and run again: the measurement stays, until you choose **Release** or open another circuit. The file is read in your browser. It isn't uploaded, and it isn't saved with the circuit.
 

@@ -1,3 +1,4 @@
+import { noiseOf } from "../model/types";
 import { useMemo, useState } from "react";
 import { parseSpice } from "../model/units";
 import { getDef } from "../parts/library";
@@ -5,7 +6,7 @@ import type { PartInstance } from "../model/types";
 import { numbersOf } from "../results/numbers";
 import { show } from "../results/ToleranceView";
 import { isExpr } from "../results/exprTraces";
-import { runMain, seekSignature, seekValue, stopSeek, vectorLabels } from "../sim/runner";
+import { runMain, runSignature, seekSignature, seekValue, signalName, stopSeek, vectorLabels } from "../sim/runner";
 import { splitSwept, sweepableParams, TEMP_ID, TEMP_PART } from "../sim/sweep";
 import { useStore, type SeekAsk } from "../store/store";
 
@@ -14,9 +15,10 @@ export function SeekSection() {
   const circuit = useStore((s) => s.circuit);
   const r = useStore((s) => s.result);
   const nl = useStore((s) => s.resultNetlist);
+  const sig = useStore((s) => s.resultSig);
   const traces = useStore((s) => s.traces);
   const cursors = useStore((s) => s.plotCursors);
-  const noise = useStore((s) => s.noise.on);
+  const noise = useStore((s) => noiseOf(s.circuit).on);
   const ask = useStore((s) => s.seek);
   const last = useStore((s) => s.seekResult);
   const [open, setOpen] = useState(false);
@@ -42,7 +44,9 @@ export function SeekSection() {
     const out = (n: string) => (/\bv?out/i.test(labels[n] ?? n) ? 0 : 1);
     return names.sort((a, b) => shown(a) - shown(b) || out(a) - out(b));
   }, [r, ready, labels, traces]);
-  const signal = signals.includes(ask.signal) ? ask.signal : signals[0];
+  // chosen by name: an edit numbers the nets afresh
+  const name = (n: string) => signalName(n, labels);
+  const signal = signals.find((n) => name(n) === ask.signal) ?? signals[0];
   const numbers = useMemo(() => {
     const v = r?.vectors.find((q) => splitSwept(q.name).base === signal);
     return ready && v ? numbersOf(r!.kind, v, r!.x?.re, cursors) : [];
@@ -52,7 +56,9 @@ export function SeekSection() {
   const about = useMemo(() => (last && part && param ? seekSignature(circuit, part.id, param.key, cursors) : ""), [last, circuit, part?.id, param?.key, cursors]); // eslint-disable-line react-hooks/exhaustive-deps
   const res = last && last.sig === about ? last : null;
   const want = parseSpice(ask.want);
-  const upd = (p: Partial<SeekAsk>) => set({ seek: { part: part.id, param: param.key, signal: signal ?? "", measure: of?.label ?? "", want: ask.want, ...p }, seekResult: null });
+  const stale = useMemo(() => !!sig && sig !== runSignature(circuit, "schematic", ""), [sig, circuit]);
+  const swept = r?.vectors.map((v) => splitSwept(v.name)).find((v) => v.base === signal)?.run;
+  const upd = (p: Partial<SeekAsk>) => set({ seek: { part: part.id, param: param.key, signal: signal ? name(signal) : "", measure: of?.label ?? "", want: ask.want, ...p }, seekResult: null });
 
   const use = (value: string) => {
     const st = useStore.getState();
@@ -63,7 +69,6 @@ export function SeekSection() {
   };
   const busy = !!res && !res.end && !res.error;
   const unit = of?.unit ?? "";
-  const name = (n: string) => labels[n] ?? n.replace(/^expr:/, "");
 
   return (
     <details className="extra sweep" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -78,12 +83,12 @@ export function SeekSection() {
           onSubmit={(e) => {
             e.preventDefault();
             if (busy) return stopSeek();
-            if (Number.isFinite(want)) void seekValue({ part: part.id, param: param.key, signal, measure: of.label, want: ask.want }, want, unit);
+            if (Number.isFinite(want)) void seekValue({ part: part.id, param: param.key, signal: name(signal), measure: of.label, want: ask.want }, want, unit);
           }}
         >
           <Pick label="Change" name="Part to change" value={part.id} options={candidates.map((p) => [p.id, p.name])} onChange={(id) => upd({ part: id, param: sweepableParams(candidates.find((p) => p.id === id)!)[0].key })} />
           <Pick label="Value" name="Value to find" value={param.key} options={params.map((q) => [q.key, q.label])} onChange={(key) => upd({ param: key })} />
-          <Pick label="So that" name="Signal to reach the target" value={signal} options={signals.map((n) => [n, name(n)])} onChange={(n) => upd({ signal: n, measure: "" })} />
+          <Pick label="So that" name="Signal to reach the target" value={signal} options={signals.map((n) => [n, name(n)])} onChange={(n) => upd({ signal: name(n), measure: "" })} />
           <Pick label="has a" name="Measurement to reach the target" value={of.label} options={numbers.map((n) => [n.label, n.label])} onChange={(m) => upd({ measure: m })} />
           <label className="afield">
             <span>of</span>
@@ -96,7 +101,7 @@ export function SeekSection() {
             {busy ? "Stop" : "Find"}
           </button>
           <p className="muted small">
-            It is {show(of.value, unit)} now.{busy ? ` Looking… ${res.runs} run${res.runs === 1 ? "" : "s"}.` : ""}
+            {stale ? `It was ${show(of.value, unit)} in the last run.` : `It is ${show(of.value, unit)} ${swept ? `with ${swept}, in the sweep. The search uses the board's own values.` : "now."}`}{busy ? ` Looking… ${res.runs} run${res.runs === 1 ? "" : "s"}.` : ""}
           </p>
           {res?.error && <p className="small warn">{res.error}</p>}
           {res?.end && !res.end.found && (

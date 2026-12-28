@@ -155,6 +155,8 @@ The last four use the local database that `pnpm dev:api` serves. Add `--remote` 
 
 **A post can't be published if it breaks a rule, or if its text, pictures or circuits changed after it was approved** in `review.md`. Cloudflare keeps pages for 5 minutes, so a change can take that long to show. The circuit under a post runs in the embed view, at `/e/link#c=…`, with the whole circuit in the address.
 
+Readers can search the list and filter it by level: `/blog/?q=ripple&level=beginner`. A search finds the posts with every word in their title, description or text (`post.md`), hidden posts excepted. The local preview does the same.
+
 A folder in `blog/` is the only copy of a draft. Back it up if it matters to you.
 
 ## Commits

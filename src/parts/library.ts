@@ -142,7 +142,7 @@ const inductor: PartDef = {
   pins: H2,
   box: { x: -30, y: -6, w: 60, h: 12 },
   symbol: { paths: ["M-30 0H-20 A5 5 0 0 1 -10 0 A5 5 0 0 1 0 0 A5 5 0 0 1 10 0 A5 5 0 0 1 20 0 H30"] },
-  params: [p("L", "Inductance", "1m", "H"), p("rser", "Series resistance", "", "Ω"), p("irated", "Current rating", "", "A", { help: "RMS current it is rated for. Leave empty to skip the check." })],
+  params: [p("L", "Inductance", "1m", "H"), p("rser", "Series resistance", "", "Ω"), p("irated", "Current rating", "", "A", { help: "RMS current it is rated for. Leave empty to skip the check." }), p("isat", "Saturation current", "", "A", { help: "Peak current its core can take before it loses inductance. Leave empty to skip the check." })],
   summary: (v) => withUnit(v.L, "H"),
   spice: (i, n, c) => {
     const r = i.params.rser?.trim();

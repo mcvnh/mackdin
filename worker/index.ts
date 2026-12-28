@@ -18,7 +18,8 @@
  */
 import { handleAdmin } from "./admin";
 import { serveAsset } from "./assets";
-import { handleBlog } from "./blog";
+import { blogKey, handleBlog } from "./blog";
+import { LEVELS, listUrl, readFilter } from "./blogPages";
 import { forBrowser } from "./browserCache";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
@@ -43,9 +44,9 @@ const purgeCircuit = (edge: Cache, origin: string, id: string) =>
 const purgeShare = (edge: Cache, origin: string, id: string) =>
   Promise.all(["", "/meta", "/image"].map((s) => edge.delete(new Request(`${origin}/api/shares/${encodeURIComponent(id)}${s}`))));
 
-/** The list's later pages and the neighbours' links to it follow within BLOG_MAX_AGE. */
+/** The list's later pages, searches and the neighbours' links to it follow within BLOG_MAX_AGE. */
 const purgePost = (edge: Cache, origin: string, slug: string) =>
-  Promise.all(["/blog/", "/blog/sitemap.xml", `/blog/${encodeURIComponent(slug)}`].map((p) => edge.delete(new Request(origin + p))));
+  Promise.all(["/blog/", ...LEVELS.map((level) => listUrl(1, { q: "", level })), "/blog/sitemap.xml", `/blog/${encodeURIComponent(slug)}`].map((p) => edge.delete(new Request(origin + p))));
 
 const app = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -82,7 +83,7 @@ const app = {
         return forBrowser(res);
       };
 
-      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return cached(url.pathname, () => handleBlog(url.pathname, url.origin, db, images));
+      if (/^\/blog(?:\/|$)/.test(url.pathname) && (req.method === "GET" || req.method === "HEAD")) return cached(blogKey(url), () => handleBlog(url.pathname, url.origin, db, images, readFilter(url.searchParams)));
 
       // a share link's page: the app's index.html with this link's preview tags. The page itself is
       // never cached (it names the current build's files); the link's details are.

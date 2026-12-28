@@ -47,6 +47,7 @@ You get the exact value and the standard values on either side of it (E24 for re
 - The search covers a thousand times up and down from the present value, and takes the nearest answer. For another answer, start from a value closer to it.
 - It moves in steps, so it can miss a narrow peak. If it finds nothing, sweep the value to see the whole picture.
 - Place the cursors first to measure between them, or at cursor A.
+- A battery has values to find only when its **Type** is Custom.
 
 ## Vary every part within its tolerance
 
@@ -63,7 +64,7 @@ The band behind each curve holds every run. **Where the spread comes from** rank
 - Place both cursors to measure only between them. Cursor A alone adds the value at that point.
 - The same settings give the same runs, so you can compare a change.
 - Potentiometers, AC sources, values inside your own components, and values written as `{R}`, don't vary.
-- These settings belong to the open session. They aren't saved with the circuit.
+- These settings are saved with the circuit. The results aren't: run it again after opening it.
 
 ## Sweep the temperature
 

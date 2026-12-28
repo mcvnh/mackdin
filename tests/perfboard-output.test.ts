@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/io/examples";
+import { DEFAULT_TOLERANCE } from "../src/model/types";
 import { checkBoard } from "../src/perfboard/check";
 import { boardNetlist } from "../src/perfboard/parts";
 import { boardOf } from "../src/perfboard/place";
@@ -48,5 +49,7 @@ describe("what the simulation depends on", () => {
     expect(sameElectrics({ ...c, perfboard: board }, c)).toBe(true);
     expect(sameElectrics({ ...c, perfboard: board, parts: [...c.parts] }, c)).toBe(false);
     expect(sameElectrics({ ...c, wires: c.wires.slice(1) }, c)).toBe(false);
+    // settings kept in the circuit count too, also when they change together with the layout
+    expect(sameElectrics({ ...c, perfboard: board, analysis: { ...c.analysis, tol: { ...DEFAULT_TOLERANCE, on: true } } }, c)).toBe(false);
   });
 });

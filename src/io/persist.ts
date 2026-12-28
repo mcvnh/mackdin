@@ -1,6 +1,6 @@
 // the default import: Node, which builds the blog with this file (scripts/blog-site.ts), finds no named ones
 import lz from "lz-string";
-import { NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
+import { DEFAULT_TOLERANCE, NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
@@ -99,6 +99,9 @@ function parseAnalysis(data: unknown): AnalysisConfig {
     const s = obj(v);
     return { part: field(s.part), param: field(s.param), values: field(s.values) };
   };
+  const [noise, tol] = [obj(raw.noise), obj(raw.tol)];
+  const t = DEFAULT_TOLERANCE;
+  const ref = field(noise.ref, "", 100);
   return {
     kind: KINDS.find((k) => k === raw.kind) ?? d.kind,
     tran: { step: field(tran.step, d.tran.step), stop: field(tran.stop, d.tran.stop), start: field(tran.start, d.tran.start) },
@@ -108,6 +111,10 @@ function parseAnalysis(data: unknown): AnalysisConfig {
     ...(temp ? { temp } : {}),
     ...(raw.sweep && typeof raw.sweep === "object"
       ? { sweep: { on: obj(raw.sweep).on === true, ...dim(raw.sweep), ...(Array.isArray(obj(raw.sweep).more) ? { more: (obj(raw.sweep).more as unknown[]).slice(0, 20).map(dim) } : {}) } }
+      : {}),
+    ...(raw.noise && typeof raw.noise === "object" ? { noise: { on: noise.on === true, out: field(noise.out, "", 100), source: field(noise.source, "", 100), ...(ref ? { ref } : {}) } } : {}),
+    ...(raw.tol && typeof raw.tol === "object"
+      ? { tol: { on: tol.on === true, R: field(tol.R, t.R, 40), C: field(tol.C, t.C, 40), L: field(tol.L, t.L, 40), V: field(tol.V, t.V, 40), runs: field(tol.runs, t.runs, 40), spread: tol.spread === "normal" ? ("normal" as const) : t.spread } }
       : {}),
   };
 }

@@ -76,6 +76,8 @@ Wires that only cross aren't joined.
 | `dc` | `source` (a part's name), `start`, `stop`, `step` |
 | `extra` | Extra SPICE directives, as text |
 | `sweep` | Optional: `on`, `part` (an id), `param` (a key), `values`, and `more`, a list of further variables |
+| `noise` | Optional: `on` (with `kind` `ac`), `out` and `source` by name, and `ref`, a second net to measure from in place of ground |
+| `tol` | Optional tolerance runs: `on`, `R`, `C`, `L`, `V` (± per cent, as text), `runs`, and `spread` (`uniform` or `normal`) |
 
 Settings left out get their defaults.
 

@@ -346,7 +346,21 @@ const REVERSE_OK = 1;
 
 /** What a part is over, from its power, its current (RMS; a diode's average), its voltage and, over a run, its peak current. */
 export function overloadOf(p: PartInstance, power: number | undefined, i: number | undefined, v?: number, iPeak = i): Overload | null {
-  return mergeOverloads(ratingOverload(p, power, i, v), transistorOverload(p, i, iPeak));
+  return mergeOverloads(mergeOverloads(ratingOverload(p, power, i, v), transistorOverload(p, i, iPeak)), saturation(p, iPeak));
+}
+
+/** The current an inductor's core saturates at, when it is given. */
+export function saturationOf(p: PartInstance): number | null {
+  const i = p.type === "inductor" ? parseSpice(p.params.isat ?? "") : NaN;
+  return i > 0 ? i : null;
+}
+
+/** An inductor past its saturation current. The peak counts, however short: the core has no time to average. */
+function saturation(p: PartInstance, iPeak: number | undefined): Overload | null {
+  const max = saturationOf(p);
+  if (max === null || iPeak === undefined || !(Math.abs(iPeak) > max)) return null;
+  const actual = eng(Math.abs(iPeak), "A");
+  return { actual: `${actual} peak`, limit: `${eng(max, "A")} saturation current`, message: `${p.name}'s current reaches ${actual}, over its ${eng(max, "A")} saturation current: a real core loses inductance there and the current climbs much faster than shown, because the simulation keeps the inductance constant. Use an inductor with a higher saturation current, or lower the peak.` };
 }
 
 function ratingOverload(p: PartInstance, power: number | undefined, i: number | undefined, v?: number): Overload | null {
@@ -392,7 +406,7 @@ export function overloads(
 ): Map<string, Overload> {
   const out = new Map<string, Overload>();
   if (!live) return out;
-  const rated = c.parts.filter((p) => ratingOf(p) || stressesOf(p).length);
+  const rated = c.parts.filter((p) => ratingOf(p) || saturationOf(p) || stressesOf(p).length);
   if (!rated.length) return out;
   const nets = extractNets(c);
   for (const p of rated) {

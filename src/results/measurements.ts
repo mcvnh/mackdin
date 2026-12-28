@@ -169,21 +169,24 @@ const NOISE = 1e-5;
 const RELTOL = 1e-3;
 
 /** A waveform over time. */
-export function tranMeasures(t: number[], y: number[], unit: string): Measure[] {
+export function tranMeasures(t: number[], y: number[], unit: string, afterGap?: Set<number>): Measure[] {
   // a calculation may have no value at a moment: V/I is 0/0 while nothing flows
   const known = y.map((v, k) => (Number.isFinite(v) ? k : -1)).filter((k) => k >= 0 && k < t.length);
-  if (known.length < Math.min(t.length, y.length)) return tranMeasures(known.map((k) => t[k]), known.map((k) => y[k]), unit);
+  if (known.length < Math.min(t.length, y.length)) return tranMeasures(known.map((k) => t[k]), known.map((k) => y[k]), unit, new Set(known.flatMap((k, i) => (i && k - known[i - 1] > 1 ? [i] : []))));
   const n = Math.min(t.length, y.length);
   if (n < 3) return [];
   let min = Infinity;
   let max = -Infinity;
   let area = 0;
   let sq = 0;
+  let over = 0;
   for (let i = 0; i < n; i++) {
     min = Math.min(min, y[i]);
     max = Math.max(max, y[i]);
-    if (i) {
+    // where there is no value, there is nothing to average
+    if (i && !afterGap?.has(i)) {
       const dt = t[i] - t[i - 1];
+      over += dt;
       area += ((y[i] + y[i - 1]) / 2) * dt;
       sq += ((y[i] * y[i] + y[i - 1] * y[i - 1]) / 2) * dt;
     }
@@ -192,8 +195,8 @@ export function tranMeasures(t: number[], y: number[], unit: string): Measure[] 
   const out: Measure[] = [
     ["Min / max", `${eng(min, unit, 4)} / ${eng(max, unit, 4)}`],
     ["Peak-to-peak", eng(max - min, unit, 4)],
-    ["Average", eng(area / span, unit, 4)],
-    ["RMS", eng(Math.sqrt(sq / span), unit, 4)],
+    ["Average", eng(area / (over || 1), unit, 4)],
+    ["RMS", eng(Math.sqrt(sq / (over || 1)), unit, 4)],
   ];
   const pp = max - min;
   const level = Math.max(Math.abs(min), Math.abs(max));
@@ -335,6 +338,8 @@ function cycle(t: number[], y: number[], from: number): { hz: number; high: numb
  * then not all as far apart. Null when they don't keep in step, or there are too few cycles.
  */
 export function phaseAgainst(t: number[], y: number[], ref: number[]): { deg: number; delay: number | null } | null {
+  // a gap in what was measured
+  if (y.some((v) => !Number.isFinite(v)) || ref.some((v) => !Number.isFinite(v))) return null;
   const end = t[t.length - 1];
   const half = (t[0] + end) / 2;
   // a cycle or two in the last half may not have two crossings: look at the whole window then

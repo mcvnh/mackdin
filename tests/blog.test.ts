@@ -9,8 +9,8 @@ import { publishSql } from "../scripts/blog-sql";
 import { EXAMPLES } from "../src/io/examples";
 import { fromShareHash, shareUrl } from "../src/io/persist";
 import type { Circuit } from "../src/model/types";
-import { handleBlog } from "../worker/blog";
-import { assetsPath, LEVELS, PER_PAGE, type Level } from "../worker/blogPages";
+import { blogKey, handleBlog } from "../worker/blog";
+import { assetsPath, LEVELS, MAX_SEARCH, PER_PAGE, readFilter, type Level } from "../worker/blogPages";
 import type { DB, Stmt } from "../worker/circuits";
 import type { Bucket } from "../worker/shares";
 
@@ -89,7 +89,8 @@ function site() {
       return p;
     },
     async get(path: string) {
-      const res = await handleBlog(path, SITE, db, bucket);
+      const [address, query] = path.split("?");
+      const res = await handleBlog(address, SITE, db, bucket, readFilter(new URLSearchParams(query)));
       return { status: res.status, headers: res.headers, text: await res.text() };
     },
   };
@@ -205,6 +206,119 @@ it("Cloudflare keeps a page for 5 minutes, and a picture may be kept for good", 
   const p = s.publish("a-post");
   expect((await s.get("/blog/")).headers.get("cache-control")).toBe("public, max-age=300");
   expect((await s.get(`/${assetsPath(p)}/cover.png`)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+});
+
+describe("searching and filtering", () => {
+  const find = async (s: ReturnType<typeof site>, params: Record<string, string>) => s.get(`/blog/?${new URLSearchParams(params)}`);
+
+  function three() {
+    const s = site();
+    write("led", { date: "2026-01-03", edit: (md) => md.replace("Title of led", "Choose a resistor for an LED").replace("Opening.", "Don't exceed 100% of 20 mA, or 4.7 kΩ.") });
+    write("ripple", { date: "2026-01-02", level: "intermediate", edit: (md) => md.replace("What it teaches.", "Size a smoothing capacitor.") });
+    write("damping", { date: "2026-01-01", level: "advanced", edit: (md) => md.replace("Opening.", "A resistor damps the capacitor.") });
+    for (const slug of ["led", "ripple", "damping"]) s.publish(slug);
+    return s;
+  }
+
+  it("finds words in the title, description and text, whatever their case, and needs all of them", async () => {
+    const s = three();
+    const slugs = async (q: string) => listed((await find(s, { q })).text);
+    expect(await slugs("RESISTOR")).toEqual(["led", "damping"]);
+    expect(await slugs("smoothing")).toEqual(["ripple"]);
+    expect(await slugs("  capacitor   resistor ")).toEqual(["damping"]);
+    expect(await slugs("don\u2019t")).toEqual(["led"]);
+    expect(await slugs("4.7 kΩ")).toEqual(["led"]);
+    expect(await slugs("inductor")).toEqual([]);
+    expect(await slugs("")).toEqual(["led", "ripple", "damping"]);
+  });
+
+  it("shows one level, alone or in a search, and ignores a level that doesn't exist", async () => {
+    const s = three();
+    expect(listed((await find(s, { level: "intermediate" })).text)).toEqual(["ripple"]);
+    const both = (await find(s, { q: "resistor", level: "advanced" })).text;
+    expect(listed(both)).toEqual(["damping"]);
+    // each control keeps what the other one is set to
+    expect(both).toContain('<input type="hidden" name="level" value="advanced" />');
+    expect(both).toContain('<a href="/blog/?q=resistor&amp;level=advanced" aria-current="true">Advanced</a>');
+    expect(both).toContain('<a href="/blog/?q=resistor">All levels</a>');
+    expect(listed((await find(s, { level: "' or 1=1 --" })).text)).toHaveLength(3);
+  });
+
+  it("pages keep the filter, and count only what it finds", async () => {
+    const s = site();
+    for (let i = 1; i <= PER_PAGE + 1; i++) {
+      write(`post-${i}`, { date: `2026-01-0${i}` });
+      s.publish(`post-${i}`);
+    }
+    write("other", { level: "advanced" });
+    s.publish("other");
+    expect((await find(s, { level: "beginner", q: "title" })).text).toContain('<a rel="next" href="/blog/page/2?q=title&amp;level=beginner">');
+    expect(listed((await s.get("/blog/page/2?level=beginner")).text)).toEqual(["post-1"]);
+    expect((await s.get("/blog/page/2?level=advanced")).status).toBe(404);
+    for (const from of ["/blog?level=beginner", "/blog/page/1?level=beginner"]) expect((await s.get(from)).headers.get("location")).toBe(`${SITE}/blog/?level=beginner`);
+  });
+
+  it("says when nothing is found, and keeps searches out of search engines", async () => {
+    const s = three();
+    const { status, text } = await find(s, { q: "zzz", level: "beginner" });
+    expect(status).toBe(200);
+    expect(text).toContain("No beginner articles with “zzz”.");
+    expect(text).not.toContain("No articles yet");
+    expect(text).toContain('content="noindex"');
+    expect((await s.get("/blog/")).text).not.toContain("noindex");
+  });
+
+  it("never finds a hidden post, or text that readers don't see", async () => {
+    const s = three();
+    s.raw.exec(`update blog_posts set hidden = 1 where slug = 'ripple'`);
+    expect(listed((await find(s, { q: "smoothing" })).text)).toEqual([]);
+    expect(listed((await find(s, { level: "intermediate" })).text)).toEqual([]);
+    // review.md is kept with the post too
+    expect(listed((await find(s, { q: "verdict" })).text)).toEqual([]);
+  });
+
+  it("takes wildcards and SQL as plain text", async () => {
+    const s = three();
+    const slugs = async (q: string) => listed((await find(s, { q })).text);
+    expect(await slugs("100%")).toEqual(["led"]);
+    for (const q of ["%zz%", "l_d", "*", "') or 1=1 --", "'; drop table blog_posts; --", "x' union select content from blog_files --"]) expect(await slugs(q), q).toEqual([]);
+    expect(listed((await s.get("/blog/")).text)).toHaveLength(3);
+  });
+
+  it("shows what was typed as text, wherever it is on the page", async () => {
+    const s = three();
+    for (const q of [`"><script>alert(1)</script>`, `" autofocus onfocus="alert(1)`, "</title><img/src=x/onerror=alert(1)>"]) {
+      const { text } = await find(s, { q });
+      expect(text, q).not.toContain(q);
+      expect(text).not.toMatch(/<script>alert|<img\/src|" autofocus/);
+      expect(text).toContain(`value="${q.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")}"`);
+    }
+  });
+
+  it("cuts long searches without breaking a character", async () => {
+    const long = readFilter(new URLSearchParams({ q: "\u{1F4A1}".repeat(500) }));
+    expect([...long.q]).toHaveLength(MAX_SEARCH.length);
+    expect((await find(three(), { q: long.q + "\0\n" })).status).toBe(200);
+    expect(readFilter(new URLSearchParams({ q: "a b ".repeat(50) })).q.split(" ")).toHaveLength(MAX_SEARCH.words);
+  });
+
+  it("keeps one copy of answers that are the same, and separate ones of those that aren't", () => {
+    const key = (path: string) => blogKey(new URL(path, SITE));
+    for (const same of ["/blog/?utm_source=x", "/blog/?q=&level=", "/blog/?level=expert", "/blog/?q=%20"]) expect(key(same)).toBe("/blog/");
+    expect(key("/blog/?level=beginner&x=1&q=+led++driver+")).toBe("/blog/?q=led+driver&level=beginner");
+    expect(key("/blog/page/2?level=beginner")).toBe("/blog/page/2?level=beginner");
+    expect(key("/blog/a-post?q=led")).toBe("/blog/a-post");
+    expect(key("/blog/page/1")).not.toBe(key("/blog/"));
+    expect(new Set(["/blog/", "/blog/?q=a", "/blog/?q=b", "/blog/?level=advanced", "/blog/?q=a&level=advanced", "/blog/?q=a%26level%3Dadvanced"].map(key)).size).toBe(6);
+  });
+
+  it("the local preview filters the same way", () => {
+    write("led", { edit: (md) => md.replace("Opening.", "Forward voltage.") });
+    write("ripple", { level: "advanced" });
+    const list = (query: string) => listed(previewFiles(SITE, root, readFilter(new URLSearchParams(query)))["blog/index.html"] as string);
+    expect(list("q=FORWARD")).toEqual(["led"]);
+    expect(list("level=advanced")).toEqual(["ripple"]);
+  });
 });
 
 describe("the text", () => {

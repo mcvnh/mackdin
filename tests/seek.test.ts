@@ -37,6 +37,15 @@ describe("finding a value", () => {
     expect(await go(() => 3, 2, 1000)).toMatchObject({ found: false, why: "same" });
     expect(await go(() => NaN, 2, 1000)).toMatchObject({ found: false, why: "none" });
   });
+  it("a steep curve is no jump, and is followed to the target itself", async () => {
+    // a diode's current against its voltage: microamperes to amperes within half a volt
+    const s = await go((v) => 1e-12 * (Math.exp(v / 0.02585) - 1), 1e-5, 0.6);
+    expect(s.found).toBe(true);
+    expect((s as { got: number }).got / 1e-5).toBeCloseTo(1, 4);
+  });
+  it("a step near nothing isn't an answer for a small target", async () => {
+    expect(await go((v) => (v < 777 ? 0 : 5), 0.05, 1000)).toMatchObject({ found: false, why: "jumps" });
+  });
   it("a gap without a measurement doesn't hide an answer beyond it", async () => {
     const s = await go((v) => (v > 1500 && v < 4000 ? NaN : v), 8000, 1000);
     expect(s.value / 8000).toBeCloseTo(1, 4);
@@ -87,4 +96,12 @@ it("simulated: R for a 1 kHz corner, and the feedback of an LM317-style divider"
   d.c.analysis = { ...d.c.analysis, kind: "op" };
   const t = await find(d.c, "R2", "R", () => "v(out)", "Value", 3.3, 1e4);
   expect(t.value / ((3.3 / 8.7) * 1e4)).toBeCloseTo(1, 4);
+});
+
+it("temperatures near 0 °C reach the simulator as plain numbers", async () => {
+  for (const [temp, line] of [["-500m", ".temp -0.5"], ["-0.5", ".temp -0.5"], ["0.25", ".temp 0.25"], ["85", ".temp 85"]]) {
+    const b = new NetBuilder();
+    b.c.analysis.temp = temp;
+    expect(generateNetlist(b.c, mainOptions(b.c)).text.split("\n")).toContain(line);
+  }
 });
