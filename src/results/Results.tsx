@@ -22,6 +22,7 @@ import { timedTripMessage, tripsIn } from "../model/fuse";
 import { useTranOverloads } from "../sim/useTranStats";
 import { cursorWindow, windowSlice } from "./cursors";
 import { settledWindow } from "../sim/tranStats";
+import { PowerView } from "./PowerView";
 
 /** Phase folded into ±180°. */
 const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
@@ -375,6 +376,7 @@ function OpTable({ r }: { r: SimResult }) {
             ))}
           </tbody>
         </table>
+        <PowerView r={r} />
       </div>
     </div>
   );
@@ -504,8 +506,8 @@ function Charts({ r }: { r: SimResult }) {
   const xi = xInfo(r);
   const x = r.x?.re ?? [];
 
-  // the spectrum view is for transient runs; other runs show the overlay instead
-  const mode = plotMode === "spectrum" && r.kind !== "tran" ? "overlay" : plotMode;
+  // the spectrum and power views are for transient runs; other runs show the overlay instead
+  const mode = (plotMode === "spectrum" || plotMode === "power") && r.kind !== "tran" ? "overlay" : plotMode;
   const span = useMemo(() => (r.kind === "tran" && x.length > 1 ? spectrumSpan(x, acPeriod(circuit)) : null), [r, x, circuit]);
   const visibleNames = r.vectors.filter((v) => traces[v.name]?.visible).map((v) => v.name).join("\n");
   const spectra = useMemo(() => {
@@ -608,6 +610,8 @@ function Charts({ r }: { r: SimResult }) {
       : label(v.name).toLowerCase().includes(filter.toLowerCase()) || v.name.includes(filter.toLowerCase()),
   );
 
+  // the power table takes the place of the plot and of what is measured on it
+  const tableOnly = mode === "power" && !!nl;
   const swept = visible.some((v) => splitSwept(v.name).run);
 
   return (
@@ -653,6 +657,11 @@ function Charts({ r }: { r: SimResult }) {
                   Spectrum
                 </button>
               )}
+              {r.kind === "tran" && nl && (
+                <button className={mode === "power" ? "on" : ""} onClick={() => set({ plotMode: "power" })} title="The power each part supplies or takes, and the efficiency">
+                  Power
+                </button>
+              )}
             </div>
           )}
           {r.complex && (
@@ -675,12 +684,12 @@ function Charts({ r }: { r: SimResult }) {
               </div>
             </>
           )}
-          {(r.complex || r.kind === "tran") && mode !== "spectrum" && (
+          {(r.complex || r.kind === "tran") && !tableOnly && mode !== "spectrum" && (
             <button className={`btn small${measOn === "on" ? " on" : ""}`} aria-pressed={measOn === "on"} onClick={() => setMeasOn(measOn === "on" ? "off" : "on")} title="Show measurements for the plotted signals">
               Measure
             </button>
           )}
-          <span className="muted small hint">{mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
+          <span className="muted small hint">{tableOnly ? "" : mode === "spectrum" ? "Drag: zoom · Double-click: reset" : "Click: cursor A · Shift+click: cursor B · Drag: zoom · Double-click: reset"}</span>
           {/* always there (disabled with no cursors), so the buttons never move under the pointer */}
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
             Clear cursors
@@ -689,9 +698,15 @@ function Charts({ r }: { r: SimResult }) {
             Export CSV
           </button>
         </div>
-        {r.kind === "tran" && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
+        {r.kind === "tran" && !tableOnly && x.length > 1 && <PlaybackBar t0={x[0]} t1={x[x.length - 1]} />}
+        {tableOnly ? (
+          <div className="power-pane">
+            <PowerView r={r} />
+          </div>
+        ) : (
         <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
-        <div className={`chart-below${swept ? " swept" : ""}`}>
+        )}
+        {!tableOnly && <div className={`chart-below${swept ? " swept" : ""}`}>
           {mode !== "spectrum" && swept && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
           {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
             <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />
@@ -701,7 +716,7 @@ function Charts({ r }: { r: SimResult }) {
               <CursorTable r={r} cursors={cursors} visible={visible.map((v) => v.name)} label={label} color={color} derived={derived} xUnit={xi.unit} linear={magMode === "lin"} />
             </div>
           )}
-        </div>
+        </div>}
       </div>
     </div>
   );

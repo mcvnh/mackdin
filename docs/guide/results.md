@@ -9,7 +9,7 @@ After you [run an analysis](simulation.md#run-an-analysis), the **Results** tab 
 | 1 | **Filter signals** | Finds a signal by name |
 | 2 | **Add expression** | Plots a [calculation](#plot-a-calculation) |
 | 3 | Signal list | Tick a signal to plot it. Click its color to change it. ✎ names its net |
-| 4 | **Overlay**, **Stack**, **Spectrum** | One plot, one plot per signal, or the frequencies in the signal |
+| 4 | **Overlay**, **Stack**, **Spectrum**, **Power** | One plot, one plot per signal, the frequencies in the signal, or [where the power goes](#see-where-the-power-goes) |
 | 5 | **Measure** | Shows or hides the measurements |
 | 6 | **Export CSV** | Downloads the data for a spreadsheet |
 | 7 | **Play on schematic** and slider | [Replays the run](#play-a-run-on-the-schematic) |
@@ -57,6 +57,26 @@ With both cursors placed, only the part between them is measured. A new run remo
 > **Measure ripple correctly.** The start of a run usually includes the circuit powering up. Choose **Measure once settled** to leave that out. In the *Half-wave rectifier* example, the output's peak-to-peak value drops from 9.3 V to the true ripple, 1.5 V.
 
 The power and ratings of parts are always judged once settled: over whole periods in the second half of the run, or over the last whole period when only one or two fit. Run at least three periods, so that start-up is left out.
+
+## See where the power goes
+
+After a **Transient** run, choose **Power** above the plot. After a **DC op** run, the same table is beside the voltages and currents.
+
+Each part has a row with its current and power. The sources that supply the circuit come first, then the biggest users. For a DC run you also get the voltage across each two-pin part, so you can check that the power supplied equals the power taken.
+
+**To read the efficiency**, tick the parts that are your load. Lamps, motors, LEDs and a resistor named `RL` or `Rload` are ticked already.
+
+After a transient run, the figures are averages over the settled part of the run. Place both cursors to choose the time yourself.
+
+**For a transistor that switches**, the table also shows where it loses power:
+
+| Loss | When | To lower it |
+| --- | --- | --- |
+| **conducting** | Fully on | A transistor with a lower on-resistance |
+| **switching** | Between on and off, from 10 % to 10 % | A smaller gate resistor, or a lower frequency |
+| **gate** or **base** | Driving it | A transistor with less gate charge, or a lower frequency |
+
+The table doesn't list logic gates, which have no supply pins. When the powers don't add up, a line below says why: energy still being stored in a coil or capacitor, or a part that isn't measured.
 
 ## AC plots
 

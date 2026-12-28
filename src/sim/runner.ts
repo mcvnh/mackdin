@@ -4,29 +4,18 @@ import { EngineRestarted, simulate, warm } from "./client";
 import type { SimResult } from "./engine";
 import { fusesToBlow, tripMessage } from "../model/fuse";
 import { eng } from "../model/units";
-import { getDef, isUserType, motorNode, powerNode } from "../parts/library";
+import { getDef, motorNode, powerNode } from "../parts/library";
 import type { Circuit } from "../model/types";
 import { mergeRuns, splitSwept, sweepCombos, sweepLabel, sweepTarget, withValue } from "./sweep";
 import { opFromValues } from "./snapshot";
 import { keepCursors } from "../results/cursors";
 import { isAcZero } from "../results/data";
 import { isLoopGain, withLoopGains } from "./loopGain";
-import { packageOf } from "../model/power";
-import type { NetlistOptions } from "../model/netlist";
+import { mainOptions } from "./mainOptions";
 import { isSetupError, setupState, wiringHint } from "./simState";
 import { runningOn } from "./liveMode";
 import { followStore, setPaused, useRunning } from "./running";
 import { undefinedMessage, undefinedNames } from "../model/undefinedNames";
-
-/**
- * Options for the main run. A transient run measures each pin of the heat-limited multi-pin parts
- * (transistors, regulators, ICs), so their power over the run can be checked against the package.
- */
-export function mainOptions(c: Circuit): NetlistOptions {
-  return c.analysis.kind === "tran"
-    ? { analysis: "main", saveCurrents: true, pinCurrents: (p) => isUserType(p.type) || (getDef(p.type).pins.length > 2 && !!packageOf(p)) }
-    : { analysis: "main", saveCurrents: true };
-}
 
 /**
  * A transient that stops early ("timestep too small": a rectifier charging a big capacitor, a fast
@@ -71,6 +60,8 @@ export function runSignature(circuit: Circuit, mode: string, custom: string): st
   // the first line is the circuit's title
   return [...nl.errors, nl.text.slice(nl.text.indexOf("\n") + 1), ...(sweep ?? [])].join("\n");
 }
+
+export { mainOptions };
 
 let seq = 0;
 let liveSeq = 0;

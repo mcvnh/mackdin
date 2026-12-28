@@ -977,3 +977,20 @@ test("the Actions panel operates the parts on the board, by click and by key", a
   await page.getByRole("button", { name: "Actions", exact: true }).click();
   await expect(panel).toBeVisible();
 });
+
+test("the power table shows what supplies the circuit, what takes it and the efficiency", async ({ page }) => {
+  await openExample(page, "rectifier");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("group", { name: "Plot layout" }).getByRole("button", { name: /power/i }).click();
+  const table = page.getByRole("table", { name: "Power of each part" });
+  await expect(table.getByText(/^supplies .*W$/).first()).toBeVisible();
+  const boxes = table.getByRole("checkbox");
+  for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).uncheck();
+  await expect(page.getByText("tick your load")).toBeVisible();
+  await boxes.first().check();
+  await expect(page.locator(".power-sum")).toContainText(/Efficiency \d+\.\d %/);
+  // the same table is part of the operating point
+  await page.getByRole("tab", { name: "DC op" }).click();
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(table.getByRole("columnheader", { name: "Voltage" })).toBeVisible();
+});

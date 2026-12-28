@@ -16,6 +16,10 @@ import { splitSwept } from "./sweep";
 export interface PartStats {
   /** average power over the window (W, ≥ 0): what heats a resistor or a package */
   pAvg?: number;
+  /** the same with its sign: negative for a part that supplies the circuit */
+  pNet?: number;
+  /** a transistor that switches: where its power goes */
+  loss?: SwitchLoss;
   /** highest instantaneous power (W) */
   pPeak?: number;
   /** RMS current (A) */
@@ -35,6 +39,59 @@ export interface PartStats {
   vSecRms?: number;
   /** the range of each of the part's stress voltages (stressesOf), e.g. a diode's reverse voltage */
   stress?: StressRange[];
+}
+
+/** Average power in a switching transistor (W), by what it is doing at the time. */
+export interface SwitchLoss {
+  /** fully on: its on-resistance or saturation voltage (or its body diode) */
+  on: number;
+  /** on its way between on and off */
+  switching: number;
+  /** into the gate or base */
+  drive: number;
+}
+
+const SWITCHING = new Set(["nmos", "pmos", "npn", "pnp"]);
+
+/**
+ * Split a transistor's loss by its state: on while the voltage across it is under a tenth of what it
+ * blocks when off, off while its current is under a tenth of what it carries when on, and switching
+ * in between: the 10 % points datasheets time their switching energy with. Null unless it does
+ * switch: an amplifier or a series regulator spends its time in between.
+ */
+export function switchLoss(t: number[], v: (k: number) => number, i: (k: number) => number, drive: (k: number) => number, i0: number, i1: number): SwitchLoss | null {
+  const mid = (f: (k: number) => number, k: number) => Math.abs(f(k) + f(k - 1)) / 2;
+  let vRef = 0;
+  let iRef = 0;
+  for (let k = i0 + 1; k <= i1; k++) {
+    vRef = Math.max(vRef, mid(v, k));
+    iRef = Math.max(iRef, mid(i, k));
+  }
+  let out: SwitchLoss | null = null;
+  // the peaks can be a spike's (ringing, reverse recovery): the second pass goes by the usual levels
+  for (let pass = 0; pass < 2; pass++) {
+    if (!(vRef > 0) || !(iRef > 0)) return null;
+    const time = { on: 0, off: 0, between: 0 };
+    const energy = { on: 0, off: 0, between: 0, drive: 0 };
+    let iOn = 0;
+    let vOff = 0;
+    for (let k = i0 + 1; k <= i1; k++) {
+      const dt = t[k] - t[k - 1];
+      const state = mid(v, k) <= 0.1 * vRef ? "on" : mid(i, k) <= 0.1 * iRef ? "off" : "between";
+      time[state] += dt;
+      energy[state] += ((v(k) * i(k) + v(k - 1) * i(k - 1)) / 2) * dt;
+      energy.drive += ((drive(k) + drive(k - 1)) / 2) * dt;
+      if (state === "on") iOn += mid(i, k) * dt;
+      if (state === "off") vOff += mid(v, k) * dt;
+    }
+    const all = time.on + time.off + time.between;
+    if (time.on < 0.01 * all || time.off < 0.01 * all || time.between > 0.4 * all) return null;
+    vRef = vOff / time.off;
+    iRef = iOn / time.on;
+    // the output capacitance charges as the transistor turns off: that belongs to the edge
+    out = { on: energy.on / all, switching: (energy.between + energy.off) / all, drive: energy.drive / all };
+  }
+  return out;
 }
 
 export interface TranStats {
@@ -246,7 +303,13 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       // energy still being stored, which doesn't cancel until the circuit has settled
       const rs = seriesResistance(p);
       s.pAvg = rs !== undefined && iArr ? (iSq / dur) * rs : Math.abs(pInt / dur);
+      s.pNet = rs !== undefined && iArr ? s.pAvg : pInt / dur;
       s.pPeak = pPk;
+    }
+    if (SWITCHING.has(p.type) && pinVecs?.every(Boolean)) {
+      const [vd, vg, vs] = pins.map((n) => at(node(n)));
+      const loss = switchLoss(x, (k) => vd(k) - vs(k), (k) => pinVecs[0]![k], (k) => (vg(k) - vs(k)) * pinVecs[1]![k], i0, i1);
+      if (loss) s.loss = loss;
     }
     if (iArr) {
       s.iRms = Math.sqrt(iSq / dur);

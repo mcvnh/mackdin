@@ -4506,3 +4506,30 @@ textarea.note-input {
     line-height: 32px;
   }
 }
+
+/* the power of each part, and the efficiency */
+.power-pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 12px;
+}
+.power-view {
+  min-width: 0;
+  overflow-x: auto;
+}
+.power-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+.power-table td,
+.power-table th {
+  white-space: nowrap;
+}
+.power-table tr.on td {
+  background: var(--accent-soft);
+}
