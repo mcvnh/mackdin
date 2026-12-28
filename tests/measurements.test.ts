@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acMeasures, tranMeasures } from "../src/results/measurements";
+import { acMeasures, phaseAgainst, tranMeasures } from "../src/results/measurements";
 
 describe("plot measurements", () => {
   it("finds a first-order low-pass corner and its slope", () => {
@@ -71,5 +71,26 @@ describe("overshoot and rise time (EE-10)", () => {
     expect(ripple["Peak-to-peak"]).toMatch(/^5(\.0+)? mV/);
     expect(ripple.Frequency).toMatch(/^10(\.0+)? Hz/);
     expect(ripple.Overshoot ?? ripple["Rise 10–90 %"]).toBeUndefined();
+  });
+});
+
+describe("phase between two signals", () => {
+  const n = 4001;
+  const t = Array.from({ length: n }, (_, k) => (5e-3 * k) / (n - 1)); // 5 cycles of 1 kHz
+  const wave = (deg: number, f = 1000) => t.map((x) => 2 + 3 * Math.sin(2 * Math.PI * f * x + (deg * Math.PI) / 180));
+  it("gives the angle and the delay, behind or ahead", () => {
+    const p = phaseAgainst(t, wave(-45), wave(0), 1000, 1000)!;
+    expect(p.deg).toBeCloseTo(-45, 1);
+    expect(p.delay).toBeCloseTo(125e-6, 7);
+    expect(phaseAgainst(t, wave(30), wave(-10), 1000, 1000)!.deg).toBeCloseTo(40, 1);
+    expect(phaseAgainst(t, wave(170), wave(-170), 1000, 1000)!.deg).toBeCloseTo(-20, 1);
+  });
+  it("reads square waves by their edges", () => {
+    const sq = (late: number) => t.map((x) => ((((x - late) * 1000) % 1) + 1) % 1 < 0.5 ? 5 : 0);
+    expect(phaseAgainst(t, sq(100e-6), sq(0), 1000, 1000)!.delay).toBeCloseTo(100e-6, 6);
+  });
+  it("has no answer for two frequencies, or less than a cycle", () => {
+    expect(phaseAgainst(t, wave(0, 2000), wave(0), 2000, 1000)).toBeNull();
+    expect(phaseAgainst(t, wave(0), wave(0), 100, 100)).toBeNull();
   });
 });

@@ -1076,6 +1076,19 @@ test("a held run stays on the plot, and measurements say what they were", async 
   await expect(strip).not.toContainText("was");
 });
 
+test("the plot is saved as a picture, and two signals show their phase shift", async ({ page }) => {
+  await openExample(page, "bjt-amp");
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  // a common-emitter stage inverts
+  await expect(page.getByLabel("Measurements", { exact: true })).toContainText(/Phase from in -?1[78]\d\.\d°/);
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Picture", exact: true }).click()]);
+  expect(file.suggestedFilename()).toBe("common-emitter-amplifier-plot.png");
+  const png = await readFile(await file.path());
+  expect(png.subarray(1, 4).toString()).toBe("PNG");
+  // as wide as the plot, at twice its size
+  expect(png.readUInt32BE(16)).toBeGreaterThan(1200);
+});
+
 test("an op-amp on more than its datasheet's supply gets a warning", async ({ page }) => {
   await openExample(page, "slew-rate");
   // the comparison's LM741 swapped for a 5 V part, on the same supply

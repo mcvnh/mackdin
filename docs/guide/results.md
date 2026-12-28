@@ -86,6 +86,14 @@ AC runs have the current of every part with two pins. I(V1) of a source counts c
 
 **Example.** For 10 Ω, 1 mH and 1 µF in series, the lowest is 10 Ω at 5.03 kHz: the resonance.
 
+### Phase shift between two signals
+
+In a transient run, tick two signals of the same frequency and leave **Measure** on. The second one shows **Phase from** the first, such as *−45.0° (125 µs later)*. It uses the last half of the run, or of the part between the cursors.
+
+## Save the plot as a picture
+
+Choose **Picture** above the plot. You get a PNG of the plots as they are on screen, with the circuit's title and the signals' names. **Export CSV** gives the numbers instead.
+
 ## Compare with an earlier run
 
 1. Run the circuit, then choose **Hold** above the plot.

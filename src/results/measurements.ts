@@ -256,3 +256,44 @@ function overshoot(t: number[], y: number[]): { peak: number; settled: number } 
   }
   return near > 0 && close >= 0.8 * span ? { peak: y[k], settled } : null;
 }
+
+/**
+ * How far a waveform is behind (or ahead of) a reference of the same frequency: the angle between
+ * their fundamentals, over the last whole cycles in the window, where a start-up has died away most.
+ * Null when they don't share a frequency.
+ */
+export function phaseAgainst(t: number[], y: number[], ref: number[], hz: number, refHz: number): { deg: number; delay: number } | null {
+  if (!(hz > 0) || !(refHz > 0) || Math.abs(hz / refHz - 1) > 0.01) return null;
+  const T = 1 / refHz;
+  const end = t[t.length - 1];
+  const cycles = Math.max(1, Math.floor((end - t[0]) / T / 2));
+  const from = end - cycles * T;
+  if (from < t[0]) return null;
+  const angle = (ys: number[]) => {
+    const mean = area(t, ys, from, () => 1) / (cycles * T);
+    const flat = ys.map((v) => v - mean);
+    return Math.atan2(-area(t, flat, from, (x) => Math.sin(2 * Math.PI * refHz * x)), area(t, flat, from, (x) => Math.cos(2 * Math.PI * refHz * x)));
+  };
+  let deg = ((angle(y) - angle(ref)) * 180) / Math.PI;
+  deg -= 360 * Math.round(deg / 360);
+  return { deg, delay: (-deg / 360) * T };
+}
+
+/** The area under y(t)·w(t) from `from` to the end: y straight between its samples, cut finely enough for w. */
+function area(t: number[], y: number[], from: number, w: (t: number) => number): number {
+  let sum = 0;
+  const step = (t[t.length - 1] - from) / 2000;
+  for (let i = 1; i < t.length; i++) {
+    if (t[i] <= from) continue;
+    const [t0, t1] = [Math.max(from, t[i - 1]), t[i]];
+    const at = (x: number) => y[i - 1] + ((y[i] - y[i - 1]) * (x - t[i - 1])) / (t[i] - t[i - 1] || 1);
+    const n = Math.max(1, Math.ceil((t1 - t0) / step));
+    const h = (t1 - t0) / n;
+    // Simpson on each piece
+    for (let k = 0; k < n; k++) {
+      const a = t0 + k * h;
+      sum += (h / 6) * (at(a) * w(a) + 4 * at(a + h / 2) * w(a + h / 2) + at(a + h) * w(a + h));
+    }
+  }
+  return sum;
+}

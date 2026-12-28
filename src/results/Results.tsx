@@ -1,15 +1,16 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
 import { heldOn, heldSignal, hold } from "./held";
+import { plotPicture } from "./picture";
 import { NoiseView } from "./NoiseView";
 import { ToleranceView } from "./ToleranceView";
 import { band } from "../sim/tolerance";
 import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
-import { download, interp, isOhmic, magDb, magnitude, phaseDeg, toCSV, unitOf, xInfo } from "./data";
+import { download, downloadBlob, interp, isOhmic, magDb, magnitude, phaseDeg, toCSV, unitOf, xInfo } from "./data";
 import { eng } from "../model/units";
 import { NetlistEditor } from "../netlist/NetlistEditor";
 import { NotesView } from "./NotesView";
@@ -22,7 +23,7 @@ import { overloads } from "../model/power";
 import { extractNets } from "../model/nets";
 import { stuckOpamps } from "../model/opamp";
 import { acPeriod, spectrum, spectrumSpan } from "../model/measure";
-import { acMeasures, impedanceMeasures, loopMeasures, tranMeasures } from "./measurements";
+import { acMeasures, impedanceMeasures, loopMeasures, phaseAgainst, tranMeasures, type Measure } from "./measurements";
 import { isLoopGain } from "../sim/loopGain";
 import { timedTripMessage, tripsIn } from "../model/fuse";
 import { useTranOverloads } from "../sim/useTranStats";
@@ -598,6 +599,7 @@ function Charts({ r }: { r: SimResult }) {
       return values ? [{ ...s, key: `${s.key} held`, label: `${s.label} (held)`, values, band: null, held: true }, s] : [s];
     });
 
+  const plotsRef = useRef<HTMLDivElement>(null);
   let plots: React.ReactNode;
   if (!visible.length) {
     plots = <p className="muted pad">Select signals on the left to plot them.</p>;
@@ -666,6 +668,13 @@ function Charts({ r }: { r: SimResult }) {
   const tableOnly = mode === "power" && !!nl;
   const noiseTable = r.kind === "noise" && !!nl?.noise && x.length > 1;
   const swept = visible.some((v) => splitSwept(v.name).run);
+
+  const savePicture = async () => {
+    const host = plotsRef.current;
+    const png = host && (await plotPicture(host, circuit.title, visible.map((v) => ({ label: label(v.name), color: color(v.name) }))));
+    if (png) downloadBlob(`${circuit.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || r.kind}-plot.png`, png);
+    else useStore.getState().showToast("The picture couldn't be made.");
+  };
 
   return (
     <div className="charts">
@@ -764,6 +773,11 @@ function Charts({ r }: { r: SimResult }) {
           <button className="btn small" onClick={() => setCursors({})} disabled={cursors.a == null && cursors.b == null}>
             Clear cursors
           </button>
+          {!tableOnly && visible.length > 0 && (
+            <button className="btn small" onClick={savePicture} title="Download the plot as a PNG picture">
+              Picture
+            </button>
+          )}
           <button className="btn small" onClick={() => download(`${r.kind}-results.csv`, toCSV(r, allLabels), "text/csv")}>
             Export CSV
           </button>
@@ -775,7 +789,7 @@ function Charts({ r }: { r: SimResult }) {
           </div>
         ) : (
           <div className={noiseTable || tol ? "beside" : "alone"}>
-            <div className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
+            <div ref={plotsRef} className={`plots n${r.complex ? 2 : mode === "stack" ? Math.min(visible.length, 6) : 1}${r.complex ? " paired" : ""}`}>{plots}</div>
             {(noiseTable || tol) && (
               <div className="side">
                 {tol && <ToleranceView r={r} label={label} />}
@@ -912,10 +926,23 @@ function MeasureStrip({
   const rows = useMemo(() => {
     const [i0, i1] = windowSlice(x, gate);
     const xs = x.slice(i0, i1);
+    const hz = (m: Measure[]) => m.find(([k]) => k === "Frequency")?.[2] ?? NaN;
+    let first: { n: string; ys: number[]; hz: number } | null = null;
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)) };
+      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : withPhase(n, v.re.slice(i0, i1), tranMeasures(xs, v.re.slice(i0, i1), unitOf(v))) };
     });
+    // how far each signal is behind the first one that repeats
+    function withPhase(n: string, ys: number[], m: Measure[]): Measure[] {
+      if (r.kind !== "tran" || !(hz(m) > 0)) return m;
+      const ref = first;
+      if (!ref) {
+        first = { n, ys, hz: hz(m) };
+        return m;
+      }
+      const p = phaseAgainst(xs, ys, ref.ys, hz(m), ref.hz);
+      return p ? [...m, [`Phase from ${label(ref.n)}`, `${p.deg.toFixed(1)}° (${Math.abs(p.deg) < 0.05 ? "in step" : `${eng(Math.abs(p.delay), "s", 3)} ${p.delay > 0 ? "later" : "earlier"}`})`, p.deg, "°"]] : m;
+    }
     // the held run's own samples, over the same window
     function heldMeasures(n: string): Map<string, string> {
       const v = heldSignal(held, r, label(n));
