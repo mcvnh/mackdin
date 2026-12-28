@@ -53,6 +53,65 @@
         document.documentElement.dataset.theme = t;
       } catch (e) {}
     </script>
+    <script>
+      // While a release spreads, this page can name a script or stylesheet that the server asked for it
+      // doesn't have (worker/assets.ts). Wait a moment and load the page again, three times at most.
+      // It is here, not in the app, because the app itself can be what is missing.
+      (function () {
+        var KEY = "mackdin:reloads";
+        var missing = null;
+        addEventListener(
+          "error",
+          function (e) {
+            var el = e.target;
+            var url = el && (el.tagName === "SCRIPT" ? el.src : el.tagName === "LINK" && el.rel === "stylesheet" ? el.href : "");
+            if (missing || !url || url.indexOf(location.origin + "/assets/") !== 0) return;
+            missing = url;
+            var n = 3;
+            try {
+              n = Number(sessionStorage.getItem(KEY)) || 0;
+              sessionStorage.setItem(KEY, String(n + 1));
+            } catch (x) {
+              // without a count it could reload for ever
+              n = 3;
+            }
+            if (n >= 3) return void setTimeout(say, 500);
+            setTimeout(function () {
+              var again = function () {
+                location.reload();
+              };
+              // the browser may have kept a wrong answer under this name: replace it
+              fetch(url, { cache: "reload" }).then(again, again);
+            }, [1000, 3000, 8000][n]);
+          },
+          true,
+        );
+        addEventListener("load", function () {
+          try {
+            if (!missing) sessionStorage.removeItem(KEY);
+          } catch (x) {}
+        });
+        function say() {
+          try {
+            // the button starts a new set of tries
+            sessionStorage.removeItem(KEY);
+          } catch (x) {}
+          var box = document.createElement("div");
+          box.setAttribute("role", "alert");
+          box.style.cssText = "position:fixed;inset:0;z-index:9999;display:grid;place-content:center;justify-items:center;gap:16px;padding:24px;text-align:center;font:16px/1.5 system-ui,sans-serif;background:#fff;color:#1f2937";
+          var p = document.createElement("p");
+          p.textContent = "Part of MackDin didn\u2019t load. It may be updating: try again in a minute.";
+          var b = document.createElement("button");
+          b.textContent = "Reload";
+          b.style.cssText = "font:inherit;padding:8px 20px;border:0;border-radius:6px;background:#0f766e;color:#fff;cursor:pointer";
+          b.onclick = function () {
+            location.reload();
+          };
+          box.append(p, b);
+          document.body.append(box);
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
