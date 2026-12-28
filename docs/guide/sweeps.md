@@ -47,6 +47,7 @@ You get the exact value and the standard values on either side of it (E24 for re
 - The search covers a thousand times up and down from the present value, and takes the nearest answer. For another answer, start from a value closer to it.
 - It moves in steps, so it can miss a narrow peak. If it finds nothing, sweep the value to see the whole picture.
 - Place the cursors first to measure between them, or at cursor A.
+- A battery has values to find only when its **Type** is Custom.
 
 ## Vary every part within its tolerance
 

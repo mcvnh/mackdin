@@ -82,3 +82,21 @@ it("gives a sweep one trace per run", async () => {
   expect(got[0]).toBeCloseTo(0.5, 6);
   expect(got[1]).toBeCloseTo(0.75, 6);
 });
+
+it("a search after a rewiring reads the signal by its name, not by its net's old number", async () => {
+  const { EXAMPLES } = await import("../src/io/examples");
+  const c = EXAMPLES.find((e) => e.id === "rlc-bandpass")!.build();
+  const labels = async (d: Circuit) => runner.vectorLabels((await import("../src/model/netlist")).generateNetlist(d, (await import("../src/sim/mainOptions")).mainOptions(d)), d);
+  // the same circuit, its nets numbered in another order
+  const turned = { ...c, parts: [...c.parts].reverse(), wires: [...c.wires].reverse() };
+  const [before, after] = [await labels(c), await labels(turned)];
+  const [old] = Object.entries(before).find(([, l]) => l === "out")!;
+  expect(after[old]).not.toBe("out");
+  store.setState({ circuit: turned });
+  await runner.seekValue({ part: c.parts.find((p) => p.name === "R1")!.id, param: "R", signal: "out", measure: "Bandwidth", want: "500" }, 500, "Hz");
+  const end = store.getState().seekResult!.end!;
+  expect(end.found).toBe(true);
+  // 2π · 10 mH · 500 Hz = 31.4 Ω
+  expect(end.value).toBeGreaterThan(31);
+  expect(end.value).toBeLessThan(31.9);
+});

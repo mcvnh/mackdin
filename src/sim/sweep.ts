@@ -19,7 +19,7 @@ export const TEMP_PART: PartInstance = { id: TEMP_ID, type: TEMP_ID, name: "Temp
 const TEMP_PARAM: ParamDef = { key: "temp", label: "Ambient", default: "27", unit: "°C" };
 
 /** Parameters worth sweeping: numbers with a unit, and sliders (pot position, light level…). */
-export const sweepableParams = (part: PartInstance): ParamDef[] => part.id === TEMP_ID ? [TEMP_PARAM] : getDef(part.type).params.filter((q) => q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
+export const sweepableParams = (part: PartInstance): ParamDef[] => part.id === TEMP_ID ? [TEMP_PARAM] : getDef(part.type).params.filter((q) => !(part.type === "battery" && /^(V|rint)$/.test(q.key) && part.params.type !== "custom") && q.kind !== "select" && (q.kind === "range" || !!q.unit) && q.unit !== "°");
 
 /** A SPICE-style number: 2200 -> "2.2k", 1e6 -> "1Meg", 1e-6 -> "1u". */
 export const spiceNum = (v: number, digits = 3) => eng(v, "", digits).replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/M$/, "Meg");

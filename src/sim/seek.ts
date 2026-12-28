@@ -87,11 +87,16 @@ export async function seek(measure: (v: number) => Promise<number>, want: number
 
   let [a, b] = pair;
   const step = Math.abs(b.y - a.y);
-  const close = 1e-5 * Math.max(Math.abs(want), step);
+  // near to the target itself: a step from microamperes to amperes says nothing about 10 µA
+  const close = 1e-5 * (Math.abs(want) || step);
+  const curve = (y: number) => Math.log(Math.abs(y));
   const fine = 1e-6 * (r.log ? 1 : r.hi - r.lo);
-  for (let k = 0; k < 40 && Math.abs(b.u - a.u) > fine && Math.abs(nearest().y - want) > close; k++) {
+  for (let k = 0; k < 60 && Math.abs(b.u - a.u) > fine && Math.abs(nearest().y - want) > close; k++) {
     // where a straight line crosses it, kept off the ends; every third time the middle, which always gains
-    const t = k % 3 === 2 ? 0.5 : Math.min(0.95, Math.max(0.05, (want - a.y) / (b.y - a.y)));
+    // (on a log scale when they are decades apart, as a junction's currents are)
+    const steep = a.y * b.y > 0 && a.y * want > 0 && Math.abs(curve(b.y) - curve(a.y)) > 2;
+    const line = steep ? (curve(want) - curve(a.y)) / (curve(b.y) - curve(a.y)) : (want - a.y) / (b.y - a.y);
+    const t = k % 3 === 2 ? 0.5 : Math.min(0.95, Math.max(0.05, line));
     const p = await read(a.u + t * (b.u - a.u));
     if (!Number.isFinite(p.y)) return { found: false, why: "never", value: at(nearest().u), got: nearest().y };
     if (between(a, p)) b = p;
@@ -100,6 +105,6 @@ export async function seek(measure: (v: number) => Promise<number>, want: number
   // the last two are the closest around it, though at a step an earlier one can read the same
   const p = Math.abs(a.y - want) < Math.abs(b.y - want) ? a : b;
   // the value has settled, but the measurement is still well off on both sides: a step
-  if (Math.abs(p.y - want) > 0.02 * step && Math.abs(b.y - a.y) > 0.05 * step) return { found: false, why: "jumps", value: at(p.u), got: p.y };
+  if (Math.abs(p.y - want) > 0.01 * (Math.abs(want) || 2 * step) && Math.abs(b.y - a.y) > 0.05 * step) return { found: false, why: "jumps", value: at(p.u), got: p.y };
   return { found: true, value: at(p.u), got: p.y };
 }

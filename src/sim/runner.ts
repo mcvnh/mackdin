@@ -434,6 +434,9 @@ export function stopTolerance() {
 /** What the answers of a search depend on: everything but the value that was looked for. */
 export const seekSignature = (c: Circuit, part: string, param: string, cursors: CursorPair) => JSON.stringify([part, param, cursors, runSignature(withValue(c, part, param, "1"), "schematic", "")]);
 
+/** What a signal is called on screen: its label, or the expression itself. */
+export const signalName = (vector: string, labels: Record<string, string>) => labels[vector] ?? vector.replace(/^expr:/, "");
+
 let seekSeq = 0;
 /** Stop looking for a value. */
 export function stopSeek() {
@@ -466,7 +469,9 @@ export async function seekValue(ask: SeekAsk, want: number, unit: string) {
     if (!nl.errors.length) {
       const r = await simulateMain(nl, cv);
       if (r.ok && r.stoppedAt === undefined) {
-        const s = withExprs(r, exprs, nl, cv, vectorLabels(nl, cv)).result.vectors.find((q) => q.name === ask.signal);
+        // by the name it is shown by: an edit since the last run numbers the nets afresh
+        const labels = vectorLabels(nl, cv);
+        const s = withExprs(r, exprs, nl, cv, labels).result.vectors.find((q) => signalName(q.name, labels) === ask.signal);
         got = (s && numbersOf(r.kind, s, r.x?.re, cursors).find((n) => n.label === ask.measure)?.value) ?? NaN;
       }
     }
@@ -478,10 +483,16 @@ export async function seekValue(ask: SeekAsk, want: number, unit: string) {
   try {
     const end = await seek(measure, want, range);
     if (!end.found) return show(end);
-    const exact = param.kind === "range" || temp ? String(Number(end.value.toPrecision(4))) : spiceNum(end.value, 4);
+    const written = (digits: number) => (param.kind === "range" || temp ? String(Number(end.value.toPrecision(digits))) : spiceNum(end.value, digits));
+    let exact = written(4);
     const offers: SeekResult["offers"] = [];
     const standard = standardValues(end.value, param.unit ?? "");
-    if (!standard.some((v) => Math.abs(v / end.value - 1) < 1e-3)) offers.push({ value: exact, got: await measure(parseSpice(exact)), standard: false });
+    if (!standard.some((v) => Math.abs(v / end.value - 1) < 1e-3)) {
+      let got = await measure(parseSpice(exact));
+      // a steep curve asks for more digits
+      if (Math.abs(got - want) > 0.002 * Math.abs(want)) got = await measure(parseSpice((exact = written(7))));
+      offers.push({ value: exact, got, standard: false });
+    }
     for (const v of standard) offers.push({ value: spiceNum(v), got: await measure(v), standard: true });
     show(end, offers);
   } catch (e) {
