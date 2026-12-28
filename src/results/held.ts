@@ -36,3 +36,10 @@ export function heldOn(h: HeldRun, ys: number[], grid: number[]): number[] {
   const placed = up === grid ? out : out.reverse();
   return placed.map((y, k) => (grid[k] >= Math.min(lo, hi) - slack && grid[k] <= Math.max(lo, hi) + slack ? y : NaN));
 }
+
+/** A phase moved by whole turns to be nearest the new one, taken together: 179.8° against −179.3° is 0.9° apart. */
+export function sameTurn(held: number[], now: number[] | undefined): number[] {
+  const off = (now ?? []).flatMap((v, k) => (Number.isFinite(v - held[k]) ? [v - held[k]] : [])).sort((a, b) => a - b);
+  const turns = off.length ? Math.round(off[off.length >> 1] / 360) : 0;
+  return turns ? held.map((v) => v + 360 * turns) : held;
+}

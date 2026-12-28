@@ -79,19 +79,19 @@ describe("phase between two signals", () => {
   const t = Array.from({ length: n }, (_, k) => (5e-3 * k) / (n - 1)); // 5 cycles of 1 kHz
   const wave = (deg: number, f = 1000) => t.map((x) => 2 + 3 * Math.sin(2 * Math.PI * f * x + (deg * Math.PI) / 180));
   it("gives the angle and the delay, behind or ahead", () => {
-    const p = phaseAgainst(t, wave(-45), wave(0), 1000, 1000)!;
+    const p = phaseAgainst(t, wave(-45), wave(0))!;
     expect(p.deg).toBeCloseTo(-45, 1);
     expect(p.delay).toBeCloseTo(125e-6, 7);
-    expect(phaseAgainst(t, wave(30), wave(-10), 1000, 1000)!.deg).toBeCloseTo(40, 1);
-    expect(phaseAgainst(t, wave(170), wave(-170), 1000, 1000)!.deg).toBeCloseTo(-20, 1);
+    expect(phaseAgainst(t, wave(30), wave(-10))!.deg).toBeCloseTo(40, 1);
+    expect(phaseAgainst(t, wave(170), wave(-170))!.deg).toBeCloseTo(-20, 1);
   });
   it("reads square waves by their edges", () => {
     const sq = (late: number) => t.map((x) => ((((x - late) * 1000) % 1) + 1) % 1 < 0.5 ? 5 : 0);
-    expect(phaseAgainst(t, sq(100e-6), sq(0), 1000, 1000)!.delay).toBeCloseTo(100e-6, 6);
+    expect(phaseAgainst(t, sq(100e-6), sq(0))!.delay).toBeCloseTo(100e-6, 6);
   });
   it("has no answer for two frequencies, or less than a cycle", () => {
-    expect(phaseAgainst(t, wave(0, 2000), wave(0), 2000, 1000)).toBeNull();
-    expect(phaseAgainst(t, wave(0), wave(0), 100, 100)).toBeNull();
+    expect(phaseAgainst(t, wave(0, 2000), wave(0))).toBeNull();
+    expect(phaseAgainst(t, wave(0, 100), wave(0, 100))).toBeNull();
   });
 });
 
@@ -100,4 +100,90 @@ it("a calculation with no value at the start is measured over the rest", () => {
   const y = t.map((_, k) => (k === 0 ? NaN : k % 2 ? 20 : 10));
   const m = Object.fromEntries(tranMeasures(t, y, "Ω").map(([a, b]) => [a, b]));
   expect(m).toMatchObject({ "Min / max": "10 Ω / 20 Ω", "Peak-to-peak": "10 Ω", Average: "15 Ω" });
+});
+
+describe("the \u22123 dB corner", () => {
+  const sweep = (from: number, to: number, per = 50) => Array.from({ length: Math.round(Math.log10(to / from) * per) + 1 }, (_, k) => from * 10 ** (k / per));
+  const db = (re: number, im: number) => 10 * Math.log10(re * re + im * im);
+  /** a gain with a lower corner standing on a pedestal of 1, and an upper corner */
+  const shelf = (gain: number, f1: number, f2: number) => (f: number) => {
+    // 1 + (gain \u2212 1)\u00b7jx/(1 + jx), x = f/f1
+    const x = f / f1;
+    const re = 1 + ((gain - 1) * x * x) / (1 + x * x);
+    const im = ((gain - 1) * x) / (1 + x * x);
+    return db(re, im) - 10 * Math.log10(1 + (f / f2) ** 2);
+  };
+  const get = (f: number[], h: (x: number) => number) => Object.fromEntries(acMeasures(f, f.map(h)).map(([k, v, raw]) => [k, { v, raw }]));
+
+  it("is the passband's own for an amplifier on a pedestal, wherever the sweep starts and stops", () => {
+    for (const gain of [2, 3, 5, 9])
+      for (const from of [0.01, 0.1, 1])
+        for (const to of [1e7, 1e9]) {
+          const m = get(sweep(from, to), shelf(gain, 11, 2e5));
+          const upper = m["\u22123 dB"] ?? m["\u22123 dB corner"];
+          const last = upper.v.split(", ").at(-1)!;
+          expect(last, `gain ${gain}, ${from} to ${to}`).toMatch(/^(19\d(\.\d)?|20\d(\.\d)?) kHz$/);
+        }
+  });
+
+  it("is 3 dB under the top when the sweep starts on the way up", () => {
+    const h = (f: number) => -10 * Math.log10(1 + (10 / f) ** 2) - 10 * Math.log10(1 + (f / 2e4) ** 2);
+    const m = get(sweep(20, 1e7), h);
+    expect((m["\u22123 dB corner"] ?? m["\u22123 dB"]).raw! / 2e4).toBeCloseTo(1, 1);
+  });
+
+  it("a band-pass over a flat feedthrough keeps its own two", () => {
+    const h = (f: number) => {
+      const x = 5 * (f / 1000 - 1000 / f);
+      return 10 * Math.log10(1 / (1 + x * x) + 0.04) - 10 * Math.log10(1 + (f / 3e4) ** 2);
+    };
+    const m = get(sweep(10, 1e7, 200), h);
+    expect(m.Bandwidth.raw! / 200).toBeCloseTo(1, 0);
+  });
+
+  it("stays one quantity however tall the resonance, whose width has its own name", () => {
+    const f = sweep(100, 1e6, 400);
+    for (const q of [0.8, 1, 1.5, 5, 9.9, 10.1, 30]) {
+      const m = get(f, (x) => -10 * Math.log10((1 - (x / 5033) ** 2) ** 2 + (x / 5033 / q) ** 2));
+      const k = 1 - 1 / (2 * q * q);
+      expect(m["\u22123 dB corner"].raw! / (5033 * Math.sqrt(k + Math.sqrt(k * k + 10 ** 0.3 - 1))), `Q ${q}`).toBeCloseTo(1, 2);
+      if (q > 5) expect(m["Resonance width"].raw! / (5033 / q)).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("names a notch's crossings beside the corner", () => {
+    const h = (f: number) => {
+      const u = (f / 50 - 50 / f) * 5;
+      return 10 * Math.log10((u * u + 1e-6) / (1 + u * u)) - 10 * Math.log10(1 + (f / 2e4) ** 2);
+    };
+    const m = get(sweep(1, 1e6, 400), h);
+    expect(m["\u22123 dB corner"].raw! / 2e4).toBeCloseTo(1, 2);
+    expect(m["Also crosses \u22123 dB at"].v).toMatch(/^45\.\d+ Hz, 55\.\d+ Hz$/);
+  });
+});
+
+describe("phase of signals that aren't twins", () => {
+  const grid = (T: number, n = 20_001) => Array.from({ length: n }, (_, k) => (T * k) / (n - 1));
+  it("an RC low-pass shows its 45\u00b0 in five cycles, start-up and all", () => {
+    const t = grid(5e-3);
+    const w = 2 * Math.PI * 1000;
+    // the steady wave and the start-up that makes it begin at 0
+    const y = t.map((x) => Math.SQRT1_2 * (Math.sin(w * x - Math.PI / 4) + Math.SQRT1_2 * Math.exp(-w * x)));
+    const p = phaseAgainst(t, y, t.map((x) => Math.sin(w * x)))!;
+    expect(p.deg).toBeCloseTo(-45, 0);
+    expect(p.delay! * 1e6).toBeCloseTo(125, 0);
+  });
+  it("two frequencies close together have none", () => {
+    for (const [f, T] of [[1005, 1], [1005, 0.1], [1004, 1], [1020, 0.05]]) {
+      const t = grid(T, 100_001);
+      expect(phaseAgainst(t, t.map((x) => Math.sin(2 * Math.PI * f * x)), t.map((x) => Math.sin(2 * Math.PI * 1000 * x))), `${f} Hz`).toBeNull();
+    }
+  });
+  it("pulses of another width have an angle and no delay", () => {
+    const t = grid(5e-3);
+    const pulse = (duty: number) => t.map((x) => ((x * 1000 + 1e-9) % 1 < duty ? 5 : 0));
+    const p = phaseAgainst(t, pulse(0.6), pulse(0.2))!;
+    expect(p.deg).toBeCloseTo(-72, 0);
+    expect(p.delay).toBeNull();
+  });
 });

@@ -26,14 +26,28 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   // for a band-pass, the peak itself
   const lo = db[0];
   const hi = db[n - 1];
-  // a low- or high-pass may rise above its passband before it rolls off: its corner is still 3 dB
-  // under the passband, which is flat where the response ends. (More than 20 dB above it is a
-  // resonance to look at for itself.)
   const end = lo >= hi ? 0 : n - 1;
+  // which side of the end the rest of the response is on, and where it is last at a level on its way out
+  const out1 = end === 0 ? 1 : -1;
+  const reach = (from: number, step: 1 | -1, level: number) => {
+    for (let i = from + step; i >= 0 && i < n; i += step) if (db[i] < level) return step > 0 ? cross(f, db, i, level, true) : cross(f, db, i + 1, level, true);
+    return null;
+  };
+  // A low- or high-pass may rise above its passband before it rolls off: its corner is still 3 dB under
+  // the passband, which is flat where the response ends. What rises has to be a resonance: a narrow hump
+  // (a second-order one is at most 2.4 : 1 wide at half its height) that the roll-off follows at once.
+  // A wide one is the passband itself, above a gain of 1 or a feedthrough, and its ends are the corners.
   const octave = lo >= hi ? f.findIndex((v) => v >= 2 * f[0]) : f.findIndex((v) => v >= f[n - 1] / 2);
-  const flatEnd = octave > 0 && Math.abs(db[octave] - db[end]) < 1 && db[pk] - db[end] < 20;
-  const passes = Math.abs(lo - hi) > 6 && (flatEnd || db[end] >= db[pk] - 0.5);
-  const ref = passes || db[end] >= db[pk] - 0.5 ? db[end] : db[pk];
+  const flatEnd = octave > 0 && Math.abs(db[octave] - db[end]) < 0.5;
+  const hump = db[pk] - db[end];
+  const resonance = () => {
+    const level = db[pk] - Math.min(1, hump / 2);
+    const [a, b] = [reach(pk, -1, level), reach(pk, 1, level)];
+    const edge = reach(pk, out1, db[end] - 3);
+    return a !== null && b !== null && b / a < 4 && edge !== null && Math.max(edge / f[pk], f[pk] / edge) < 3.5;
+  };
+  const passes = Math.abs(lo - hi) > 6 && (hump <= 0.5 || (flatEnd && resonance()));
+  const ref = passes || hump <= 0.5 ? db[end] : db[pk];
   out.push(["Gain", `${(lo >= hi ? lo : hi).toFixed(2)} dB @ ${eng(lo >= hi ? f[0] : f[n - 1], "Hz", 3)}`, lo >= hi ? lo : hi, "dB"]);
   if (db[pk] > ref + 0.1 || (pk > 0 && pk < n - 1 && db[pk] > Math.max(lo, hi) + 0.1))
     out.push(["Peak", `${db[pk].toFixed(2)} dB @ ${eng(f[pk], "Hz", 4)}`, db[pk], "dB"]);
@@ -48,10 +62,20 @@ export function acMeasures(f: number[], db: number[]): Measure[] {
   }
   const level = ref - 3;
   const corners: number[] = [];
+  let besides: number[] = [];
   for (let i = 1; i < n; i++) if ((db[i - 1] - level) * (db[i] - level) < 0) corners.push(cross(f, db, i, level, true));
-  // the edge of the passband: one corner, whatever ripple or feedthrough crosses the level besides
-  if (passes && corners.length > 1) corners.splice(0, corners.length, lo >= hi ? corners[corners.length - 1] : corners[0]);
+  // the edge of the passband is one corner; a notch or ripple may cross the level besides
+  if (passes && corners.length > 1) {
+    const edge = corners.splice(lo >= hi ? corners.length - 1 : 0, 1)[0];
+    besides = corners.splice(0, corners.length, edge);
+  }
   if (corners.length) out.push([corners.length > 1 ? "−3 dB" : "−3 dB corner", corners.slice(0, 3).map((c) => eng(c, "Hz", 4)).join(", "), corners[0], "Hz"]);
+  if (besides.length) out.push(["Also crosses −3 dB at", besides.slice(0, 4).map((c) => eng(c, "Hz", 4)).join(", ")]);
+  // a tall resonance's own width, under its peak: another quantity than the corner, by another name
+  if (passes && hump > 3) {
+    const [a, b] = [reach(pk, -1, db[pk] - 3), reach(pk, 1, db[pk] - 3)];
+    if (a !== null && b !== null) out.push(["Resonance width", eng(b - a, "Hz", 3), b - a, "Hz"]);
+  }
   if (corners.length >= 2) {
     const bw = corners[1] - corners[0];
     out.push(["Bandwidth", eng(bw, "Hz", 3), bw, "Hz"]);
@@ -269,26 +293,70 @@ function overshoot(t: number[], y: number[]): { peak: number; settled: number } 
   return near > 0 && close >= 0.8 * span ? { peak: y[k], settled } : null;
 }
 
+/** A waveform's frequency and the share of the time it is high, from its upward crossings of its middle; NaN without two. */
+function cycle(t: number[], y: number[], from: number): { hz: number; high: number } {
+  const k0 = Math.max(0, t.findIndex((v) => v >= from));
+  let [min, max] = [Infinity, -Infinity];
+  for (let k = k0; k < y.length; k++) [min, max] = [Math.min(min, y[k]), Math.max(max, y[k])];
+  const mid = (min + max) / 2;
+  const ups: number[] = [];
+  // it counts again only after a real swing below, so ripple on the edge isn't a cycle
+  let armed = false;
+  let up = 0;
+  let down = 0;
+  for (let k = k0 + 1; k < y.length; k++) {
+    if (y[k] < mid - 0.1 * (max - min)) armed = true;
+    if (armed && y[k - 1] < mid && y[k] >= mid) {
+      ups.push(cross(t, y, k, mid, false));
+      armed = false;
+    }
+  }
+  if (ups.length < 2) return { hz: NaN, high: NaN };
+  for (let k = k0 + 1; k < y.length; k++) {
+    if (t[k] <= ups[0] || t[k] > ups[ups.length - 1]) continue;
+    if ((y[k] + y[k - 1]) / 2 >= mid) up += t[k] - t[k - 1];
+    else down += t[k] - t[k - 1];
+  }
+  return { hz: (ups.length - 1) / (ups[ups.length - 1] - ups[0]), high: up / (up + down) };
+}
+
 /**
  * How far a waveform is behind (or ahead of) a reference of the same frequency: the angle between
- * their fundamentals, over the last whole cycles in the window, where a start-up has died away most.
- * Null when they don't share a frequency.
+ * their fundamentals, over whole cycles in the last half of the window, where a start-up has mostly
+ * died away. `delay` is null when they aren't high for the same share of the time: their edges are
+ * then not all as far apart. Null when they don't keep in step, or there are too few cycles.
  */
-export function phaseAgainst(t: number[], y: number[], ref: number[], hz: number, refHz: number): { deg: number; delay: number } | null {
-  if (!(hz > 0) || !(refHz > 0) || Math.abs(hz / refHz - 1) > 0.01) return null;
-  const T = 1 / refHz;
+export function phaseAgainst(t: number[], y: number[], ref: number[]): { deg: number; delay: number | null } | null {
   const end = t[t.length - 1];
-  const cycles = Math.max(1, Math.floor((end - t[0]) / T / 2));
+  const half = (t[0] + end) / 2;
+  // a cycle or two in the last half may not have two crossings: look at the whole window then
+  const at = (ys: number[]) => {
+    const c = cycle(t, ys, half);
+    return c.hz > 0 ? { ...c, over: end - half } : { ...cycle(t, ys, t[0]), over: end - t[0] };
+  };
+  const [a, b] = [at(ref), at(y)];
+  // more than a twentieth of a cycle apart by the end: two frequencies, however close
+  if (!(a.hz > 0) || !(b.hz > 0) || Math.abs(a.hz - b.hz) * Math.max(a.over, b.over) > 0.05) return null;
+  const T = 1 / a.hz;
+  const cycles = Math.max(1, Math.floor((end - half) / T + 1e-6));
+  const angle = (ys: number[], from: number, to: number) => {
+    const last = t.findIndex((v) => v >= to - 1e-9 * T);
+    const [tt, yy] = last > 0 ? [t.slice(0, last + 1), ys.slice(0, last + 1)] : [t, ys];
+    const mean = area(tt, yy, from, () => 1) / (tt[tt.length - 1] - from);
+    const flat = yy.map((v) => v - mean);
+    return Math.atan2(-area(tt, flat, from, (x) => Math.sin(2 * Math.PI * a.hz * x)), area(tt, flat, from, (x) => Math.cos(2 * Math.PI * a.hz * x)));
+  };
+  const turn = (rad: number) => {
+    const deg = (rad * 180) / Math.PI;
+    return deg - 360 * Math.round(deg / 360);
+  };
+  const between = (from: number, to: number) => turn(angle(y, from, to) - angle(ref, from, to));
   const from = end - cycles * T;
   if (from < t[0]) return null;
-  const angle = (ys: number[]) => {
-    const mean = area(t, ys, from, () => 1) / (cycles * T);
-    const flat = ys.map((v) => v - mean);
-    return Math.atan2(-area(t, flat, from, (x) => Math.sin(2 * Math.PI * refHz * x)), area(t, flat, from, (x) => Math.cos(2 * Math.PI * refHz * x)));
-  };
-  let deg = ((angle(y) - angle(ref)) * 180) / Math.PI;
-  deg -= 360 * Math.round(deg / 360);
-  return { deg, delay: (-deg / 360) * T };
+  const deg = between(from, end);
+  // still moving: it has not settled, or the two drift
+  if (cycles >= 2 && Math.abs(turn(((between(from, from + T) - between(end - T, end)) * Math.PI) / 180)) > 10) return null;
+  return { deg, delay: Math.abs(a.high - b.high) < 0.03 ? (-deg / 360) * T : null };
 }
 
 /** The area under y(t)·w(t) from `from` to the end: y straight between its samples, cut finely enough for w. */

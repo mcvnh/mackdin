@@ -52,6 +52,8 @@ The first four plotted signals are measured.
 
 A figure appears only when it applies to the signal.
 
+The −3 dB corner is measured from the passband. For a filter that peaks before it rolls off, that is the flat part, not the top of the peak, and a tall peak has its own **Resonance width**. For an amplifier or a band-pass, it is the top.
+
 With both cursors placed, only the part between them is measured. A new run removes a cursor that lies outside it, and changing the analysis removes both.
 
 > **Measure ripple correctly.** The start of a run usually includes the circuit powering up. Choose **Measure once settled** to leave that out. In the *Half-wave rectifier* example, the output's peak-to-peak value drops from 9.3 V to the true ripple, 1.5 V.
@@ -82,13 +84,15 @@ The table doesn't list logic gates, which have no supply pins. When the powers d
 
 In an AC run, divide a voltage by a current: `V(in)/I(R1)`, where R1 carries all the current into the circuit. The plot shows ohms, on a scale of decades, and the measurements give the lowest and highest impedance with their frequencies.
 
-AC runs have the current of every part with two pins. I(V1) of a source counts current *into* its + pin, so the impedance it drives is `-V(in)/I(V1)`.
+AC runs have the current of every part with two pins, except current sources and voltmeters. I(V1) of a source counts current *into* its + pin, so the impedance it drives is `-V(in)/I(V1)`.
 
 **Example.** For 10 Ω, 1 mH and 1 µF in series, the lowest is 10 Ω at 5.03 kHz: the resonance.
 
 ### Phase shift between two signals
 
 In a transient run, tick two signals of the same frequency and leave **Measure** on. The second one shows **Phase from** the first, such as *−45.0° (125 µs later)*. It uses the last half of the run, or of the part between the cursors.
+
+The angle is between the fundamentals, the sine waves at the signals' own frequency. When one signal is high for longer than the other, its edges are not all late by the same time, so only the angle is shown. Nothing is shown while the angle is still changing: make the run longer.
 
 ## Plot one signal against another
 
@@ -141,12 +145,12 @@ The light on a photodiode, phototransistor or optocoupler adds the shot noise of
 
 For a circuit of logic gates, put a **Logic input** on each input and a **Logic probe** on each output. Run a *DC op* analysis and choose **Make truth table** above the results.
 
-- The app tries every combination of up to 6 inputs and reads each probe: 1, 0, or **?** when the level is in between.
+- The app tries every combination of up to 6 inputs and reads each probe: 1, 0, or **?** when the output has no level of its own. Nothing drives it, two outputs fight, or it depends on what came before.
 - Under the table is the shortest formula for each output, as a sum of products. `·` is AND, `+` is OR and a bar is NOT.
 - Choose a row to set the inputs on the board to it.
 - **Export CSV** saves the table.
 
-Flip-flops, latches, counters and the 555 remember their state, so a circuit with one of them has no truth table. Use a transient run instead.
+Flip-flops, latches, counters and the 555 remember their state, and so do gates that feed back to themselves. A circuit with one of them has no truth table. Use a transient run instead.
 
 ## Play a run on the schematic
 

@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
-import { heldOn, heldSignal, hold } from "./held";
+import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
 import { NoiseView } from "./NoiseView";
 import { ToleranceView } from "./ToleranceView";
@@ -593,7 +593,7 @@ function Charts({ r }: { r: SimResult }) {
       if (!v) continue;
       const y = !r.complex ? v.re : magMode === "dB" && !isOhmic(v) ? magDb(v) : magnitude(v);
       const ph = r.complex ? phaseDeg(v) : null;
-      out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: heldOn(held, phaseMode === "wrap" ? ph.map(wrapDeg) : ph, x) } : {}) });
+      out.set(name, { v, y: heldOn(held, y, x), ...(ph ? { phase: phaseMode === "wrap" ? heldOn(held, ph.map(wrapDeg), x) : sameTurn(heldOn(held, ph, x), derived.get(name)?.phase) } : {}) });
     }
     return out;
   }, [held, r, x, visibleNames, allLabels, magMode, phaseMode]);
@@ -689,7 +689,7 @@ function Charts({ r }: { r: SimResult }) {
 
   const savePicture = async () => {
     const host = plotsRef.current;
-    const png = host && (await plotPicture(host, circuit.title, visible.map((v) => ({ label: label(v.name), color: color(v.name) }))));
+    const png = host && (await plotPicture(host, circuit.title, visible.flatMap((v) => [{ label: label(v.name), color: color(v.name) }, ...(mode !== "spectrum" && heldVisible.has(v.name) ? [{ label: `${label(v.name)} (held, dotted)`, color: color(v.name) }] : [])])));
     if (png) downloadBlob(`${circuit.title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").toLowerCase() || r.kind}-plot.png`, png);
     else useStore.getState().showToast("The picture couldn't be made.");
   };
@@ -961,22 +961,24 @@ function MeasureStrip({
   const rows = useMemo(() => {
     const [i0, i1] = windowSlice(x, gate);
     const xs = x.slice(i0, i1);
-    const hz = (m: Measure[]) => m.find(([k]) => k === "Frequency")?.[2] ?? NaN;
-    let first: { n: string; ys: number[]; hz: number } | null = null;
+    const repeats = new Map(names.slice(0, 4).map((n) => [n, r.kind === "tran" && tranMeasures(xs, r.vectors.find((q) => q.name === n)!.re.slice(i0, i1), "").some(([k]) => k === "Frequency")]));
     return names.slice(0, 4).map((n) => {
       const v = r.vectors.find((q) => q.name === n)!;
-      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : withPhase(n, v.re.slice(i0, i1), tranMeasures(xs, v.re.slice(i0, i1), unitOf(v))) };
+      return { was: heldMeasures(n), n, m: isLoopGain(n) ? loopMeasures(xs, magDb(v).slice(i0, i1), phaseDeg(v).slice(i0, i1)) : r.complex && isOhmic(v) ? impedanceMeasures(xs, magnitude(v).slice(i0, i1), unitOf(v)) : r.complex ? acMeasures(xs, (derived.get(n)?.db ?? []).slice(i0, i1)) : [...tranMeasures(xs, v.re.slice(i0, i1), unitOf(v)), ...phase(n, (q) => r.vectors.find((w) => w.name === q), x)] };
     });
-    // how far each signal is behind the first one that repeats
-    function withPhase(n: string, ys: number[], m: Measure[]): Measure[] {
-      if (r.kind !== "tran" || !(hz(m) > 0)) return m;
-      const ref = first;
-      if (!ref) {
-        first = { n, ys, hz: hz(m) };
-        return m;
-      }
-      const p = phaseAgainst(xs, ys, ref.ys, hz(m), ref.hz);
-      return p ? [...m, [`Phase from ${label(ref.n)}`, `${p.deg.toFixed(1)}° (${Math.abs(p.deg) < 0.05 ? "in step" : `${eng(Math.abs(p.delay), "s", 3)} ${p.delay > 0 ? "later" : "earlier"}`})`, p.deg, "°"]] : m;
+    // how far a signal is behind the first one listed that repeats, in this run or in the held one
+    function phase(n: string, find: (n: string) => Vector | null | undefined, xs: number[]): Measure[] {
+      if (r.kind !== "tran") return [];
+      const [k0, k1] = windowSlice(xs, gate);
+      const t = xs.slice(k0, k1);
+      const refs = names.slice(0, 4);
+      const ref = refs.find((q) => repeats.get(q));
+      const [v, w] = [find(n), ref && find(ref)];
+      if (!ref || ref === n || !v || !w) return [];
+      const p = phaseAgainst(t, v.re.slice(k0, k1), w.re.slice(k0, k1));
+      if (!p) return [];
+      const when = Math.abs(p.deg) < 0.05 ? "in step" : p.delay === null ? "between the fundamentals" : `${eng(Math.abs(p.delay), "s", 3)} ${p.delay > 0 ? "later" : "earlier"}`;
+      return [[`Phase from ${label(ref)}`, `${p.deg.toFixed(1)}° (${when})`, p.deg, "°"]];
     }
     // the held run's own samples, over the same window
     function heldMeasures(n: string): Map<string, string> {
@@ -985,7 +987,7 @@ function MeasureStrip({
       const [h0, h1] = windowSlice(held.x, gate);
       const hx = held.x.slice(h0, h1);
       const cut = (ys: number[]) => ys.slice(h0, h1);
-      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : tranMeasures(hx, cut(v.re), unitOf(v));
+      const m = isLoopGain(n) ? loopMeasures(hx, cut(magDb(v)), cut(phaseDeg(v))) : r.complex && isOhmic(v) ? impedanceMeasures(hx, cut(magnitude(v)), unitOf(v)) : r.complex ? acMeasures(hx, cut(magDb(v))) : [...tranMeasures(hx, cut(v.re), unitOf(v)), ...phase(n, (q) => heldSignal(held, r, label(q)), held.x)];
       return new Map(m.map(([k, val]) => [k, val]));
     }
   }, [r, x, names, derived, held, gate?.[0], gate?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
