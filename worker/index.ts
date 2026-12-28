@@ -2,6 +2,7 @@
  * MackDin' Worker. Cloudflare serves the built app (dist/) as static files; only the addresses
  * below reach this code (see run_worker_first in wrangler.jsonc).
  *
+ *   /assets/*        the build's own files, only to say "not found" for a missing one (worker/assets.ts)
  *   /api/auth/*      sign in, sign out, session, delete account (Better Auth)
  *   /api/config      which sign-in methods this deployment offers, and its Google client ID (for Drive)
  *   /api/circuits*   the signed-in user's saved circuits (worker/circuits.ts)
@@ -16,6 +17,7 @@
  *                    picture in its tags, for link previews and search engines (worker/sharePage.ts)
  */
 import { handleAdmin } from "./admin";
+import { serveAsset } from "./assets";
 import { handleBlog } from "./blog";
 import { forBrowser } from "./browserCache";
 import { makeAuth, providers } from "./auth";
@@ -49,6 +51,8 @@ const app = {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
     try {
+      if (url.pathname.startsWith("/assets/") && env.ASSETS) return await serveAsset(req, env.ASSETS);
+
       // a Google client ID isn't secret: the browser needs it to ask for Google Drive access
       if (url.pathname === "/api/config") return json({ providers: providers(env), devLogin: env.DEV_LOGIN === "1", googleClientId: env.GOOGLE_CLIENT_ID ?? null, recaptchaSiteKey: env.RECAPTCHA_SITE_KEY ?? null });
 
