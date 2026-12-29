@@ -567,7 +567,12 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(pinCount, `${p.V}V supply`);
     case "battery":
       return header(pinCount, "Battery");
-    case "vsin":
+    case "vsin": {
+      // a transformer's or adapter's secondary, by its RMS voltage; anything else is a signal
+      const [amp, freq, offset] = [parseSpice(p.amp), parseSpice(p.freq), parseSpice(p.offset || "0")];
+      const feed = amp >= 5 && freq >= 45 && freq <= 65 && offset === 0;
+      return header(pinCount, feed ? `${+(amp / Math.SQRT2).toPrecision(2)}V AC supply` : "Signal input");
+    }
     case "vpulse":
     case "vpwl":
     case "vexp":
@@ -895,6 +900,17 @@ export function physicalNetlist(c: Circuit, opts: PhysicalOptions = {}): Physica
       const kind = comp.spec.units!.length === 4 ? "quad" : "dual";
       warn.set(`${and(comp.units)} share one ${kind} ${comp.value} as units ${and(comp.units.map((_, i) => "ABCD"[i]))}, placed as ${comp.ref}`, [comp.ref]);
     }
+  // an amplifier left with open inputs picks up noise, swings about and heats the package
+  for (const comp of comps) {
+    const spare = comp.spec.units?.slice(comp.units?.length ?? 1) ?? [];
+    if (!spare.length) continue;
+    const joins = spare.map(([minus, , out]) => `${minus} to ${out}`).join(", ");
+    const plus = spare.map((u) => u[1]).join(", ");
+    addWarn(
+      `Unused amplifier${spare.length > 1 ? "s" : ""} in the ${comp.value}: don't leave the inputs open. Join each − pin to its output (${joins}) and each + pin (${plus}) to a steady voltage inside its input range, such as half the supply`,
+      comp.ref,
+    );
+  }
   const warnings = [...warn].map(([msg, refs]) => `${msg}: ${refs.join(", ")}.`);
   if (!comps.length) warnings.unshift("Nothing to place: the circuit has no parts with a physical form.");
   const table: BomRow[] = comps.map((comp) => ({
