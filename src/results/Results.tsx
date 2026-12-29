@@ -3,7 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
-import { lazyPart } from "../ui/lazyPart";
+import { CodePanel } from "../ui/SideTabs";
 import { apart, withSpikes } from "./measured";
 import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
@@ -53,7 +53,8 @@ function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void]
 }
 
 export function BottomPanel() {
-  const hasBoard = useStore((s) => !!boardOf(s.circuit));
+  // elsewhere the code is in the right panel (src/ui/SideTabs.tsx)
+  const hasBoard = useStore((s) => !!s.embed && !!boardOf(s.circuit));
   const codeError = useProgram((s) => s.phase === "error");
   const asked = useStore((s) => s.bottomTab);
   // the board was deleted, or another circuit opened
@@ -98,7 +99,7 @@ export function BottomPanel() {
         <div className="tab-body">
           {tab === "plot" && <ResultsView />}
           {tab === "code" && (
-            <CodePanel className="code-panel" fallback={<div className="code-panel" />} />
+            <CodePanel />
           )}
           {tab === "netlist" && <NetlistEditor />}
           {tab === "log" && <LogView />}
@@ -108,9 +109,6 @@ export function BottomPanel() {
     </section>
   );
 }
-
-// the editor for Python, loaded for circuits with a board
-const CodePanel = lazyPart(() => import("../board/CodePanel"));
 
 function ResizeHandle() {
   const set = useStore((s) => s.set);

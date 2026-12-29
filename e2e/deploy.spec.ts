@@ -14,7 +14,7 @@ for (const [what, file] of [["script", /\/assets\/index-[^/]+\.js$/], ["styleshe
     await page.goto("/app?example=rc-lowpass#kept");
     await expect(page.locator('g.part[data-part="resistor"]')).toBeVisible();
     await expect(page.locator("body")).not.toHaveCSS("font-family", /^("?Times|serif)/);
-    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("mackdin:reloads"))).toBeNull();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("mackdin:reloads")).catch(() => "reloading")).toBeNull();
   });
 
 test("a file that stays missing ends in a message, not in reloading for ever", async ({ page }) => {

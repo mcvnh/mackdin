@@ -5,7 +5,7 @@ Put an ESP32 board in your circuit, write a program for it in MicroPython, and w
 ## Try it
 
 1. Open **Examples** and choose **ESP32: button and LED**.
-2. Double-click the board. Its program opens in the **Code** tab at the bottom.
+2. Double-click the board. Its program opens in the **Code** tab of the panel on the right. In an embedded circuit it opens below the schematic.
 3. Press **Run code**.
 4. Hold **SW1**, on the schematic or in the **Actions** list. The LED goes on, and the program prints `on` beside the code.
 

@@ -1,3 +1,4 @@
+import lz from "lz-string";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -217,4 +218,72 @@ test("the thermometer draws the sensor's temperature on the display", async ({ p
   const warm = await picture.getAttribute("d");
   await page.getByRole("slider", { name: "U3 temperature" }).fill("45");
   await expect(picture).not.toHaveAttribute("d", warm!);
+});
+
+test("the code is in the right panel, beside the results, and can be made wider", async ({ page }) => {
+  await page.goto("/app?example=esp32-button");
+  const side = page.getByRole("complementary", { name: "Properties and simulation" });
+  // the properties are longer than the panel: they scroll, and the schematic keeps its height
+  await expect(side.getByText("Simulation", { exact: true })).toBeAttached();
+  const spare = () => page.evaluate(() => {
+    const height = (q: string) => document.querySelector(q)!.getBoundingClientRect().height;
+    return [height(".stage") - height('[data-testid="canvas"]') - height(".status-bar"), height(".stage") - height(".side")].map(Math.round);
+  });
+  await expect.poll(spare).toEqual([0, 0]);
+  await open(page, "esp32-button", true);
+  await expect(side.getByRole("button", { name: "Run code" })).toBeVisible();
+  await run(page);
+  await expect(state(page)).toHaveText("Running");
+  // both at once, and nothing past the panel's edge
+  await expect(page.getByRole("region", { name: "Results" }).getByRole("tab", { name: "Code" })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Scope" })).toHaveAttribute("aria-selected", "true");
+  const box = async () => (await side.boundingBox())!;
+  const clear = (await side.getByRole("button", { name: "Clear" }).boundingBox())!;
+  const at = await box();
+  expect(clear.x + clear.width).toBeLessThanOrEqual(at.x + at.width);
+  await page.mouse.move(at.x + 3, at.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 80, at.y + 200, { steps: 4 });
+  await page.mouse.up();
+  expect((await box()).width).toBeGreaterThan(at.width + 60);
+  // the program goes on behind the properties, and the panel is as narrow as before
+  await side.getByRole("tab", { name: "Properties" }).click();
+  await expect(side.getByText("Simulation", { exact: true })).toBeVisible();
+  expect((await box()).width).toBeLessThan(at.width);
+  await side.getByRole("tab", { name: "Code" }).click();
+  await expect(state(page)).toHaveText("Running");
+  // a hidden panel comes back with the code
+  await page.getByRole("button", { name: "Properties and simulation panel" }).click();
+  await expect(side).toBeHidden();
+  await expect(async () => {
+    const b = (await page.locator('g.part[data-part="esp32"]').boundingBox())!;
+    await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(side).toBeVisible({ timeout: 1000 });
+  }).toPass();
+});
+
+test("a circuit without a board has no Code tab, and on a phone the code opens in the drawer", async ({ page }) => {
+  await page.goto("/app?example=rc-lowpass");
+  await expect(page.locator('g.part[data-part="resistor"]')).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Code" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, "esp32-blink");
+  const b = (await page.getByRole("complementary", { name: "Properties and simulation" }).boundingBox())!;
+  expect(b.x).toBeGreaterThanOrEqual(0);
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(page.getByRole("button", { name: "Run code" })).not.toBeInViewport();
+});
+
+test("an embedded circuit has no right panel: its code opens below", async ({ page }) => {
+  const circuit = { t: "Embedded board", p: [["esp32", "U1", 0, 0, 0, 0, { code: "print('hello from below')" }]], w: [] };
+  await page.goto(`/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}`);
+  const board = page.locator('g.part[data-part="esp32"]');
+  await expect(board).toBeVisible();
+  await expect(async () => {
+    const b = (await board.boundingBox())!;
+    await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
+    await expect(page.getByRole("region", { name: "Results" }).getByRole("tab", { name: "Code" })).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+  }).toPass();
+  await run(page);
+  await expect(output(page)).toContainText("hello from below");
 });

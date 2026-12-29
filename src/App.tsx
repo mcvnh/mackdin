@@ -29,6 +29,8 @@ import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { lazyPart } from "./ui/lazyPart";
+import { CodePanel, SideResize, SideTabs } from "./ui/SideTabs";
+import { boardOf } from "./parts/esp32";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { ActionsPanel } from "./ui/ActionsPanel";
 import { Landing } from "./ui/Landing";
@@ -393,8 +395,16 @@ function Editor() {
   const hideParts = useStore((s) => s.hideParts);
   const hideSide = useStore((s) => s.hideSide);
   const boardOpen = useBoard((s) => s.open);
+  const hasBoard = useStore((s) => !!boardOf(s.circuit));
+  const codeOpen = useStore((s) => s.sideTab === "code") && hasBoard;
+  const codeW = useStore((s) => s.codeW);
+  const closeSide = (
+    <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
+      ×
+    </button>
+  );
   return (
-    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}${hideParts ? " hide-parts" : ""}${hideSide ? " hide-side" : ""}${boardOpen ? " board-open" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px` }}>
+    <div className={`app${bottomOpen ? "" : " bottom-collapsed"}${drawer ? ` drawer-${drawer}` : ""}${chatOpen ? " chat-open" : ""}${viewing ? " viewing" : ""}${hideParts ? " hide-parts" : ""}${hideSide ? " hide-side" : ""}${boardOpen ? " board-open" : ""}${codeOpen ? " side-code" : ""}`} style={{ ["--bottom-h" as string]: `${bottomH}px`, ["--code-w" as string]: `${codeW}px` }}>
       <Header />
       {!viewing && !boardOpen && <PartsPanel />}
       <main className="stage">
@@ -441,16 +451,23 @@ function Editor() {
         </div>
       </main>
       <aside className="side" aria-label="Properties and simulation">
-        <button className="drawer-close mobile-only" aria-label="Close panel" onClick={() => set({ drawer: null })}>
-          ×
-        </button>
-        {boardOpen ? (
-          <BoardPanel />
+        {hasBoard && closeSide}
+        {codeOpen && <SideResize />}
+        {hasBoard && <SideTabs first={boardOpen ? "Board" : "Properties"} />}
+        {codeOpen ? (
+          <CodePanel />
         ) : (
-          <>
-            <Inspector />
-            <AnalysisPanel />
-          </>
+          <div className="side-body">
+            {!hasBoard && closeSide}
+            {boardOpen ? (
+              <BoardPanel />
+            ) : (
+              <>
+                <Inspector />
+                <AnalysisPanel />
+              </>
+            )}
+          </div>
         )}
       </aside>
       {chatOpen && <ChatPanel />}

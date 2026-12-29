@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
+import { openCode } from "../ui/SideTabs";
 import { useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
@@ -488,7 +489,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       st.select([part.id], [], false, { single: true });
       editNoteText();
     } else if (part?.type === ESP32 && tool.kind === "select") {
-      st.set({ bottomTab: "code", bottomOpen: true });
+      openCode();
     } else if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
     // inside a group: a double-click picks just this part
     else if (part && tool.kind === "select" && groupOf(st.circuit, part.id)) st.select([part.id], [], false, { single: true });
@@ -758,6 +759,7 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
 /** Open the selected note's text for editing, in the properties panel (or its drawer on a phone). */
 function editNoteText() {
   const st = useStore.getState();
+  st.set({ sideTab: "props" });
   if (window.matchMedia("(max-width: 900px)").matches) st.set({ drawer: "side" });
   else if (st.hideSide) st.set({ hideSide: false });
   // after React has shown the panel for the newly selected note

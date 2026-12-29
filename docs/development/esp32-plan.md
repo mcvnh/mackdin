@@ -143,7 +143,7 @@ Two traps found in the tests:
 
 ## Editor and console
 
-- **Code tab** in the bottom panel, next to Netlist. It appears when the circuit has a board; double-clicking the board opens it. It uses CodeMirror, as the netlist editor does, plus a Python language package (a new dependency).
+- **Code tab** in the right panel, next to Properties (planned for the bottom panel, and still there in embeds, which have no right panel). It appears when the circuit has a board; double-clicking the board opens it. It uses CodeMirror, as the netlist editor does, plus a Python language package (a new dependency).
 - **Run code / Stop** in the tab and beside the board. **Run code** switches live simulation to *Running* if needed. Buttons follow the icon rules of the bar they are in.
 - **Console** under the code for `print()` and errors. An error links to its line and marks it.
 - **State on the board:** running, stopped or error, with the on-board power light lit when powered.

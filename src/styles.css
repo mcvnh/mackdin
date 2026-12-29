@@ -158,8 +158,30 @@ kbd {
   grid-column: 3;
   background: var(--panel);
   border-left: 1px solid var(--border);
-  overflow-y: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
+  /* without it Safari lets the panel grow past its row, and the schematic shrinks */
+  overflow: hidden;
+}
+.side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.side-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 4;
+}
+.side-resize:hover {
+  background: color-mix(in srgb, var(--accent-2) 35%, transparent);
 }
 .resize-handle {
   position: absolute;
@@ -1411,6 +1433,36 @@ a.tbtn {
   }
   .console {
     border-left: 0;
+  }
+}
+/* the right panel is narrow: the output goes below the code, and the help text takes a line of its own */
+.side .code-split {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+}
+.side .console {
+  border-left: 0;
+}
+.side .code-panel .netlist-bar {
+  flex-wrap: wrap;
+}
+.side .code-panel .netlist-bar .muted {
+  flex: 1 0 100%;
+  white-space: normal;
+}
+@media (max-width: 900px) {
+  .app.side-code .side {
+    width: min(560px, 100vw);
+  }
+  .side-resize {
+    display: none;
+  }
+  /* at the end of the tabs' row */
+  .side > .drawer-close {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    margin: 0;
   }
 }
 .cm-tooltip-autocomplete {
@@ -3183,13 +3235,28 @@ label.inline {
 /* ---------- side panels hidden from the header ([ and ]) ---------- */
 /* wide screens only: on phones both panels are drawers already */
 @media (min-width: 901px) {
+  /* the code needs more room than the properties, but the schematic keeps close to half of it */
+  .app.side-code {
+    --side-w: min(var(--code-w), calc((100vw - var(--parts-w)) * 0.55));
+  }
+  .app.side-code.chat-open {
+    --side-w: min(var(--code-w), calc((100vw - var(--parts-w) - var(--chat-w)) * 0.55));
+  }
+  /* a program is long: it has the whole height, beside the results */
+  .app.side-code:not(.hide-side) .side {
+    grid-row: 2 / -1;
+  }
+  .app.side-code:not(.hide-side) .bottom {
+    grid-column: 1 / 3;
+  }
   .app.hide-parts {
     --parts-w: 0px;
   }
   .app.hide-parts .parts-panel {
     display: none;
   }
-  .app.hide-side {
+  .app.hide-side,
+  .app.side-code.hide-side {
     --side-w: 0px;
   }
   .app.hide-side .side {

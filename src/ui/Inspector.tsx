@@ -1,3 +1,4 @@
+import { openCode } from "./SideTabs";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { isUserType, getDef, transformerModel } from "../parts/library";
@@ -644,7 +645,7 @@ function PartInspector({ partId }: { partId: string }) {
     if (q.kind === "color") return <ColorField q={q} value={val} onPick={(v) => st.setParam(part.id, q.key, v, !!useStore.getState().gestureBase)} />;
     if (q.kind === "code")
       return (
-        <button className="btn small" onClick={() => st.set({ bottomTab: "code", bottomOpen: true })}>
+        <button className="btn small" onClick={openCode}>
           Open the code
         </button>
       );

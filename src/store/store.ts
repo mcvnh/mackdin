@@ -148,9 +148,13 @@ interface State {
   traces: Record<string, TraceStyle>;
   /** spectrum: amplitude against frequency (transient runs only) */
   plotMode: "overlay" | "stack" | "xy" | "spectrum" | "power";
+  /** code: only in the embed view, which has no right panel */
   bottomTab: "plot" | "netlist" | "log" | "notes" | "code";
   bottomOpen: boolean;
   bottomH: number;
+  /** What the right panel shows for a circuit with a programmable board, and how wide it is with the code. */
+  sideTab: "props" | "code";
+  codeW: number;
   /** Wide screens: the parts list (left) or the properties and simulation panel (right) is hidden. */
   hideParts: boolean;
   hideSide: boolean;
@@ -332,6 +336,8 @@ export const useStore = create<Store>()((set, get) => ({
   // them; a reload keeps how this tab had it (App.tsx saves it)
   bottomOpen: readSession(BOTTOM_OPEN_KEY) === "1",
   bottomH: Number(localStorage.getItem("mackdin:bottomH")) || 320,
+  sideTab: "props",
+  codeW: Number(localStorage.getItem("mackdin:codeW")) || 440,
   hideParts: readHidden("parts"),
   hideSide: readHidden("side"),
   drawer: null,
