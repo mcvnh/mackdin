@@ -97,7 +97,6 @@ A run that stops early is tried once more with looser settings. If that helped, 
 - A custom netlist isn't saved with the circuit.
 - An account holds 3 boards of up to 20 parts.
 - On a phone, parts of the shortcuts and PCB windows run off the right side. Swipe sideways inside them.
-- The *555 LED blinker* example always ends with **Done · check convergence**.
 
 ## Still stuck?
 
