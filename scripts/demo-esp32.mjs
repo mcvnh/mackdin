@@ -26,14 +26,15 @@ const browser = await chromium.launch();
 async function open(id, { look, code = true, setup } = {}) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, colorScheme: "light" });
   page.on("pageerror", (e) => console.error("page error:", e.message));
-  await page.addInitScript((hidden) => {
+  await page.addInitScript(() => {
     // the program's sandboxed frame has no storage
     if (window !== top) return;
     localStorage.setItem("mackdin:flow", "conventional");
     localStorage.setItem("mackdin:theme", "light");
-    // the circuit and its code get the room; the board needs its panel, for its buttons
-    localStorage.setItem("mackdin:hiddenPanels", hidden);
-  }, code ? "parts,side" : "parts");
+    // the circuit and its code, in the right panel, get the room
+    localStorage.setItem("mackdin:hiddenPanels", "parts");
+    localStorage.setItem("mackdin:codeW", "480");
+  });
   await page.goto(url);
   await page.getByTestId("canvas").waitFor();
   await page.evaluate(
@@ -52,7 +53,7 @@ async function open(id, { look, code = true, setup } = {}) {
       while (!useStore.getState().engineReady) await new Promise((r) => setTimeout(r, 100));
       const st = useStore.getState();
       st.loadCircuit(EXAMPLES.find((e) => e.id === id).build());
-      st.set({ bottomOpen: code, bottomTab: "code", bottomH: 250 });
+      st.set({ bottomOpen: false, sideTab: code ? "code" : "props" });
       await new Promise((r) => setTimeout(r, 700));
       fitView();
       if (look) {
@@ -78,8 +79,9 @@ async function open(id, { look, code = true, setup } = {}) {
       // the speed it is recorded at is of no interest
       style.textContent = '[data-testid="run-clock"] ~ *, .run-slow, .toast { visibility: hidden !important }';
       document.head.append(style);
+      // under the schematic: the output of the program is beside it
       const pill = document.createElement("div");
-      Object.assign(pill.style, { position: "fixed", left: "50%", bottom: "20px", transform: "translateX(-50%)", padding: "12px 28px", borderRadius: "999px", background: "rgba(15, 23, 42, 0.92)", color: "#fff", font: "600 25px/1.3 system-ui, -apple-system, sans-serif", boxShadow: "0 6px 24px rgba(0,0,0,0.25)", zIndex: 9999, whiteSpace: "nowrap" });
+      Object.assign(pill.style, { position: "fixed", left: code ? "400px" : "495px", bottom: "20px", transform: "translateX(-50%)", padding: "12px 28px", borderRadius: "999px", background: "rgba(15, 23, 42, 0.92)", color: "#fff", font: "600 25px/1.3 system-ui, -apple-system, sans-serif", boxShadow: "0 6px 24px rgba(0,0,0,0.25)", zIndex: 9999, whiteSpace: "nowrap" });
       const cursor = document.createElement("div");
       cursor.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" style="position:absolute;left:-3px;top:-2px;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))"><path d="M3 2l7.5 18 2.6-7.2L20.5 10z" fill="#fff" stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round"/></svg>';
       const ring = document.createElement("div");
@@ -137,13 +139,13 @@ const started = async (page) => {
 const scenes = [
   // 0 to 5 s: press Run code, then a button on the schematic
   async () => {
-    const page = await open("esp32-button", { look: { x: 345, y: 272, k: 1.75 } });
+    const page = await open("esp32-button", { look: { x: 345, y: 272, k: 1.55 } });
     const go = await middle(page.getByRole("button", { name: "Run code" }));
     const sw = await middle(page.locator('g.part[data-part="button_no"]'));
     const HOLD = [[84, 94], [114, 124]];
     await shoot(page, 0, 150, {
       caption: (f) => (f < 44 ? "Put an ESP32 in your circuit and write MicroPython" : f < 78 ? "Press Run code: it runs right in your browser" : "Press a button here, and your code sees it"),
-      pointer: (f) => (f < 44 ? between({ x: 700, y: 330 }, go, ease(share(f, 18, 40))) : between(go, sw, ease(share(f, 56, 78)))),
+      pointer: (f) => (f < 44 ? between({ x: 560, y: 330 }, go, ease(share(f, 18, 40))) : between(go, sw, ease(share(f, 56, 78)))),
       presses: [42, ...HOLD.map(([a]) => a)],
       at: async (f) => {
         if (f === 44) await started(page);
@@ -154,7 +156,7 @@ const scenes = [
   },
   // 5 to 9 s: a sensor and a display
   async () => {
-    const page = await open("esp32-thermometer", { look: { x: 400, y: 98, k: 1.75 }, setup: started });
+    const page = await open("esp32-thermometer", { look: { x: 385, y: 138, k: 1.3 }, setup: started });
     await page.waitForFunction(() => document.querySelector('[data-testid="oled"]')?.getAttribute("d"), null, { timeout: 60_000 });
     await shoot(page, 150, 120, {
       caption: () => "Read a sensor and draw on a display, over I2C",
@@ -164,7 +166,7 @@ const scenes = [
   },
   // 9 to 12.5 s: PWM and a motor
   async () => {
-    const page = await open("esp32-fan", { look: { x: 505, y: 225, k: 1.45 }, setup: started });
+    const page = await open("esp32-fan", { look: { x: 484, y: 225, k: 0.93 }, setup: started });
     await shoot(page, 270, 105, {
       caption: () => "Drive a motor with PWM, simulated by a real SPICE engine",
       at: (f) => page.evaluate((v) => demo.patch("potentiometer", { pos: v }), String(Math.round(25 + 70 * ease(share(f, 8, 80))))),
