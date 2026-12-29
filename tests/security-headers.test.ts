@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +19,19 @@ describe("protective headers", () => {
     const all = /^\/\*\n((?: {2}.+\n)+)/m.exec(readFileSync("public/_headers", "utf8"))![1];
     const inFile = Object.fromEntries(all.trim().split("\n").map((l) => [l.trim().split(": ")[0], l.trim().split(": ").slice(1).join(": ")]));
     expect(inFile).toEqual(SECURITY_HEADERS);
+  });
+
+  it("the sandbox for programs may load and send nothing, and its script is the one the policy names", () => {
+    const page = readFileSync("public/python-frame.html", "utf8");
+    const policy = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(page)![1];
+    const script = /<script>([^]*?)<\/script>/.exec(page)![1];
+    expect(policy).toContain(`'sha256-${createHash("sha256").update(script).digest("base64")}'`);
+    const rules = Object.fromEntries(policy.split("; ").map((r) => [r.split(" ")[0], r.split(" ").slice(1)]));
+    expect(rules["default-src"]).toEqual(["'none'"]);
+    // blobs are the page's own: nothing here names a place on the network
+    for (const [name, from] of Object.entries(rules)) for (const f of from) expect(f, name).toMatch(/^('none'|'wasm-unsafe-eval'|blob:|'sha256-.+')$/);
+    const headers = readFileSync("public/_headers", "utf8");
+    for (const path of ["/python-frame", "/python-frame.html"]) expect(headers).toContain(`\n${path}\n  ! Content-Security-Policy\n  Content-Security-Policy: ${policy}\n`);
   });
 
   it("are on the Worker's own answers", async () => {

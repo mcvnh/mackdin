@@ -2,6 +2,7 @@
 import { CircuitBuilder } from "../src/io/examples";
 import type { Circuit } from "../src/model/types";
 import { getDef } from "../src/parts/library";
+import { BOARD_PINS } from "../src/parts/esp32";
 
 export class NetBuilder {
   b = new CircuitBuilder("test");
@@ -21,4 +22,13 @@ export class NetBuilder {
   get c(): Circuit {
     return this.b.c;
   }
+}
+
+/** A board with some pins on named nets, by GPIO number or name. */
+export function withBoard(pins: Record<string, string>, params: Record<string, string> = {}, more?: (b: NetBuilder) => void): { c: Circuit; id: string } {
+  const b = new NetBuilder();
+  const nets = BOARD_PINS.map((q) => pins[q.name] ?? "");
+  const id = b.part("esp32", nets, params, "U1");
+  more?.(b);
+  return { c: b.c, id };
 }

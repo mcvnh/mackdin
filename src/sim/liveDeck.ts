@@ -291,6 +291,9 @@ function elements(text: string): { el: string; a: string; b: string }[] {
 /** The names a part's elements are built from: its own, and its name with the letter SPICE needs in front. */
 const elementNames = (nl: NetlistResult, p: PartInstance) => [nl.spiceNames.get(p.id), spiceName(p, "")].map((n) => n?.toLowerCase() ?? "");
 
+/** Nodes inside an ESP32 board's regulator (src/parts/esp32.ts): "bu1_reg_x". */
+const BOARD_REG = /^b.+_reg_[a-z]$/;
+
 /** The part's insides start afresh: it was replaced, reset or switched (a new fuse is a cold one). */
 const renewed = (a: PartInstance, b: PartInstance) => a.type !== b.type || a.params.state !== b.params.state;
 
@@ -349,6 +352,7 @@ export function carryOver(from: Moment, nl: NetlistResult, circuit: Circuit): Ca
     }
     return undefined;
   };
+  const edited = deckSignature(from.nl) !== deckSignature(nl);
   const nets = new Set([...from.nl.nets.netPoints.keys()].map((n) => n.toLowerCase()));
   for (const [vec, v] of from.values) {
     const m = /^([vi])\((.+)\)$/.exec(vec);
@@ -356,6 +360,8 @@ export function carryOver(from: Moment, nl: NetlistResult, circuit: Circuit): Ca
     const [, kind, n] = m;
     if (kind === "v") {
       if (nets.has(n) || /^ocp\d+$/.test(n) || n.includes("#")) continue;
+      // a board's regulator finds its own state: with another supply on its output the old one makes no sense
+      if (edited && BOARD_REG.test(n)) continue;
       const to = inside(n);
       if (to) nodes.set(to, v);
     } else if (n.startsWith("l")) {
@@ -365,7 +371,6 @@ export function carryOver(from: Moment, nl: NetlistResult, circuit: Circuit): Ca
   }
 
   // 3. a capacitor keeps its charge, wherever it is wired now; a new one is empty, and a new coil carries nothing
-  const edited = deckSignature(from.nl) !== deckSignature(nl);
   const charges = new Map<string, number>();
   const before = new Map(elements(from.nl.text).map((e) => [e.el, e]));
   const old = new Map([...before.keys()].map((el) => [inside(el) ?? "", before.get(el)!]));
@@ -374,7 +379,7 @@ export function carryOver(from: Moment, nl: NetlistResult, circuit: Circuit): Ca
   for (const e of edited ? all : []) {
     const was = old.get(e.el);
     if (e.el.startsWith("l") && !was && !inductors.has(e.el)) inductors.set(e.el, 0);
-    if (!e.el.startsWith("c")) continue;
+    if (!e.el.startsWith("c") || BOARD_REG.test(e.el.slice(1))) continue;
     if (!was) {
       if (!preset.has(e.el)) charges.set(e.el, 0);
       continue;

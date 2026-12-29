@@ -1,0 +1,477 @@
+/** Programs on the simulated ESP32 board, with the real MicroPython and the real ngspice. */
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { BoardHost, type HostEvent, type Port } from "../src/board/host";
+import { QuickSession } from "../src/board/quickSession";
+import type { Circuit } from "../src/model/types";
+import { type NetBuilder, withBoard } from "./build";
+
+const runtime = new Function(`${readFileSync("src/board/pyRuntime.js", "utf8")}\nreturn pythonRuntime`)() as (o: object) => Promise<void>;
+const machine = readFileSync("src/board/machine.py", "utf8");
+const engine = new QuickSession();
+
+const python = (code: string, port: MessagePort) =>
+  runtime({ load: () => import(/* @vite-ignore */ resolve("src/board/micropython.mjs")), wasm: resolve("src/board/micropython.wasm"), machine, code, port });
+
+/** Runs a program to its end, as fast as it goes. `during` sees every event and may act on the host. */
+async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHost) => void, step = 5e-5, until?: number) {
+  const out: string[] = [];
+  const events: HostEvent[] = [];
+  const t: number[] = [];
+  const wave = new Map<string, number[]>();
+  let names: string[] = [];
+  let done!: () => void;
+  const over = new Promise<void>((r) => (done = r));
+  const host = new BoardHost(
+    engine,
+    (e) => {
+      events.push(e);
+      if (e.type === "out") out.push(...e.lines);
+      if (e.type === "chunk") {
+        names = e.names ?? names;
+        t.push(...e.t);
+        names.forEach((n, k) => wave.set(n, [...(wave.get(n) ?? []), ...e.data[k]]));
+      }
+      during?.(e, host);
+      if ((until ? ["done", "failed"] : ["over", "cut", "failed"]).includes(e.type)) done();
+    },
+    "free",
+    until,
+  );
+  const loop = host.start(c, step, 1, 1);
+  const { port1, port2 } = new MessageChannel();
+  while (!events.some((e) => e.type === "took" || e.type === "failed" || e.type === "notready")) await new Promise((r) => setTimeout(r, 2));
+  host.attach(port1 as unknown as Port);
+  void python(code, port2);
+  await over;
+  // what the program did last still has to happen
+  await new Promise((r) => setTimeout(r, 30));
+  host.stop();
+  await loop;
+  port2.close();
+  const last = events.find((e) => e.type === "over" || e.type === "cut" || e.type === "failed") ?? { type: "over", error: null };
+  return { out, events, t, v: (net: string) => wave.get(`v(${net})`)!, error: last.type === "over" ? last.error : JSON.stringify(last) };
+}
+
+/** Moments a waveform goes up through `at`. */
+function rises(t: number[], v: number[], at = 1.65) {
+  const out: number[] = [];
+  for (let k = 1; k < v.length; k++) if (v[k - 1] < at && v[k] >= at) out.push(t[k - 1] + ((at - v[k - 1]) / (v[k] - v[k - 1])) * (t[k] - t[k - 1]));
+  return out;
+}
+const R = (b: NetBuilder, a: string, z: string, r: string) => void b.part("resistor", [a, z], { R: r });
+const load = (b: NetBuilder) => R(b, "x", "0", "1k");
+
+it("the committed MicroPython is what its script made", () => {
+  const sha = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");
+  const made = JSON.parse(readFileSync("src/board/micropython.json", "utf8"));
+  const { patch, variant, mjs, wasm } = made;
+  const now = { patch: sha("scripts/micropython/collect-while-paused.patch"), variant: sha("scripts/micropython/variant/mpconfigvariant.mk"), mjs: sha("src/board/micropython.mjs"), wasm: sha("src/board/micropython.wasm") };
+  expect({ patch, variant, mjs, wasm }, "run scripts/build-micropython.mjs").toEqual(now);
+});
+
+describe("pins and time", () => {
+  it("blinks at the right moments, through functions and loops", async () => {
+    const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+    const r = await run(c, "from machine import Pin\nimport time\nled = Pin(2, Pin.OUT)\ndef blink(n):\n  for i in range(n):\n    led.on(); time.sleep(0.05)\n    led.off(); time.sleep(0.05)\nblink(4)\nprint('done at', time.ticks_ms())\n");
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["done at 400"]);
+    const up = rises(r.t, r.v("x"));
+    expect(up).toHaveLength(4);
+    for (let k = 1; k < 4; k++) expect(up[k] - up[k - 1]).toBeCloseTo(0.1, 4);
+    expect(Math.max(...r.v("x"))).toBeCloseTo((3.3 * 1000) / 1030, 3);
+  });
+
+  it("an analog reading controls a pin with the period the maths gives", async () => {
+    const { c } = withBoard({ GND: "0", "2": "d", "34": "x" }, {}, (b) => {
+      R(b, "d", "x", "10k");
+      b.part("capacitor", ["x", "0"], { C: "1u" });
+    });
+    const code = "from machine import Pin, ADC\nimport time\nout = Pin(2, Pin.OUT)\na = ADC(Pin(34), atten=ADC.ATTN_11DB)\nfor i in range(300):\n  v = a.read() * 3.3 / 4095\n  if v > 2: out.off()\n  elif v < 1: out.on()\n  time.sleep_ms(1)\n";
+    const r = await run(c, code);
+    expect(r.error).toBeNull();
+    const up = rises(r.t, r.v("d"));
+    // the same program worked out by hand: 30 Ω + 10 kΩ into 1 µF
+    const tau = 10030e-6;
+    const exact: number[] = [];
+    let [x, d, t] = [0, 0, 0];
+    const go = (dt: number) => ((x = d + (x - d) * Math.exp(-dt / tau)), (t += dt));
+    for (let i = 0; i < 300; i++) {
+      go(10e-6);
+      const v = (Math.round((x / 3.3) * 4095) * 3.3) / 4095;
+      const was = d;
+      if (v > 2) d = 0;
+      else if (v < 1) d = 3.3;
+      if (d && !was) exact.push(t);
+      go((v > 2 || v < 1 ? 1e-6 : 0) + 1e-3);
+    }
+    const period = (a: number[]) => (a.at(-1)! - a[1]) / (a.length - 2);
+    expect(up.length).toBe(exact.length);
+    expect(period(up) * 1e3).toBeCloseTo(period(exact) * 1e3, 1);
+  });
+
+  it("clocks a counter, and reads back every one of 20 pulses", async () => {
+    const { c } = withBoard({ GND: "0", "2": "ck", "32": "q0", "33": "q1", "25": "q2", "26": "q3" }, {}, (b) => void b.part("counter4", ["ck", "", "0", "q0", "q1", "q2", "q3", ""], { vdd: "3.3" }));
+    const r = await run(c, "from machine import Pin\nimport time\nck = Pin(2, Pin.OUT)\nq = [Pin(n, Pin.IN) for n in (32,33,25,26)]\ngot=[]\nfor i in range(20):\n  ck.on(); time.sleep_us(500); ck.off(); time.sleep_us(500)\n  got.append(sum(p.value()<<k for k,p in enumerate(q)))\nprint(got)");
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual([`[${Array.from({ length: 20 }, (_, i) => (i + 1) % 16).join(", ")}]`]);
+  }, 60_000);
+
+  it("reads pull-ups, pull-downs, open drains and pins with nothing on them", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x", "5": "y" }, {}, (b) => {
+      R(b, "x", "0", "1Meg");
+      R(b, "y", "z", "1");
+      b.part("vdc", ["w", "0"], { V: "3.3" });
+      R(b, "w", "z", "10k");
+    });
+    const r = await run(c, "from machine import Pin\nfrom time import sleep_ms\np = Pin(4, Pin.IN, Pin.PULL_UP); print(p.value())\np = Pin(4, Pin.IN, Pin.PULL_DOWN); print(p.value())\nd = Pin(5, Pin.OPEN_DRAIN, value=1); print(d())\nd(0); print(d.value())\nprint(Pin(18, Pin.IN, Pin.PULL_UP).value(), Pin(19).value())\n");
+    expect(r.error).toBeNull();
+    expect(r.out.filter((l) => !l.startsWith("Note"))).toEqual(["1", "0", "1", "0", "1 0"]);
+    expect(r.events.find((e) => e.type === "note")).toMatchObject({ text: expect.stringMatching(/GPIO 19 isn't connected/) });
+  });
+
+  it("every pin mode gives the voltage worked out by hand", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, (b) => R(b, "x", "0", "10k"));
+    const code = "from machine import Pin\nfrom time import sleep_ms\nfor m, p, v in ((Pin.OUT,None,1),(Pin.OUT,None,0),(Pin.IN,Pin.PULL_UP,0),(Pin.IN,Pin.PULL_DOWN,0),(Pin.OPEN_DRAIN,Pin.PULL_UP,1),(Pin.OPEN_DRAIN,Pin.PULL_UP,0)):\n  Pin(4, m, p, value=v); sleep_ms(10)\n";
+    const r = await run(c, code);
+    const at = (s: number) => r.v("x")[r.t.findIndex((t) => t > s)];
+    const pulled = (3.3 * 10) / 55;
+    const want = [(3.3 * 10e3) / 10030, 0, pulled, 0, pulled, 0];
+    want.forEach((v, k) => expect(at(0.005 + 0.01 * k), `mode ${k}`).toBeCloseTo(v, 3));
+  });
+});
+
+describe("PWM", () => {
+  it("has the frequency and duty asked for, and changes without a false pulse", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, load);
+    const r = await run(c, "from machine import Pin, PWM\nimport time\np = PWM(Pin(4), freq=1000, duty=256)\ntime.sleep_ms(20)\np.duty_u16(49152)\ntime.sleep_ms(20)\np.freq(500)\ntime.sleep_ms(20)\nprint(p.freq(), p.duty())\np.deinit()\ntime.sleep_ms(5)");
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["500 768"]);
+    const v = r.v("x");
+    const high = (a: number, b: number) => {
+      let s = 0;
+      for (let k = 1; k < r.t.length; k++) if (r.t[k] > a && r.t[k] <= b && v[k] + v[k - 1] > 3.3) s += r.t[k] - Math.max(a, r.t[k - 1]);
+      return s / (b - a);
+    };
+    expect(high(0.002, 0.018)).toBeCloseTo(0.25, 2);
+    expect(high(0.022, 0.038)).toBeCloseTo(0.75, 2);
+    expect(high(0.044, 0.058)).toBeCloseTo(0.75, 2);
+    expect(high(0.061, 0.064)).toBe(0);
+    expect(rises(r.t, v).filter((t) => t < 0.0199)).toHaveLength(20);
+    expect(Math.max(...v)).toBeLessThan(3.3);
+  });
+
+  it("a new duty waits for the next period, and the same one again changes nothing", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, load);
+    const r = await run(c, "from machine import Pin, PWM\nimport time\np = PWM(Pin(4), freq=100, duty_u16=16384)\nfor i in range(20):\n  p.duty_u16(16384); time.sleep_ms(3)\np.duty_u16(32768); time.sleep_ms(40)\np.duty_u16(0); time.sleep_ms(30)\np.duty_u16(65535); time.sleep_ms(25)\np.duty_u16(32768); time.sleep_ms(22)");
+    expect(r.error).toBeNull();
+    const v = r.v("x");
+    const up = rises(r.t, v);
+    const down = rises(r.t, v.map((q) => -q), -1.65);
+    // high for: 2.5 ms six or seven times, then 5 ms, then on without a break, then 5 ms again
+    const widths = down.map((d, k) => Math.round((d - up[k]) * 1e4) / 10);
+    expect(widths.slice(0, 6)).toEqual([2.5, 2.5, 2.5, 2.5, 2.5, 2.5]);
+    expect(new Set(widths)).toEqual(new Set([2.5, 5, widths.find((w) => w > 20)]));
+    for (let k = 1; k < up.length; k++) expect(((up[k] - up[0]) * 100) % 1 < 0.01 || ((up[k] - up[0]) * 100) % 1 > 0.99, `rise ${k} on the beat`).toBe(true);
+  });
+
+  it("keeps its beat when a slow one becomes fast", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, load);
+    const r = await run(c, "from machine import Pin, PWM\nimport time\np = PWM(Pin(4), freq=100, duty=512)\ntime.sleep_ms(12)\np.freq(2000)\ntime.sleep_ms(15)");
+    const up = rises(r.t, r.v("x")).slice(2);
+    expect(up.length).toBeGreaterThanOrEqual(29);
+    for (let k = 1; k < up.length; k++) expect(Math.abs((up[k] - up[k - 1]) * 1e6 - 500), `edge ${k}`).toBeLessThan(6); // ngspice puts one in several up to 5 µs late
+  });
+});
+
+describe("mistakes in a program", () => {
+  const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+  it.each([
+    ["x = 1\ny = [][3]", /line 2.*IndexError/s],
+    ["def f(:\n  pass", /line 1.*SyntaxError/s],
+    ["from machine import Pin\nPin(6)", /line 2[^]*GPIO 6 is wired to the board's flash memory/],
+    ["from machine import Pin\nPin(34, Pin.OUT)", /GPIO 34 can only be an input/],
+    ["from machine import Pin\nPin(34, Pin.IN, Pin.PULL_UP)", /no pull-up/],
+    ["from machine import Pin\nPin(24)", /no GPIO 24/],
+    ["from machine import ADC\nADC(5)", /GPIO 5 has no analog input/],
+    ["from machine import PWM, Pin\nPWM(Pin(4), freq=100000)", /over 20 kHz/],
+    ["import network", /ImportError[^]*The module network isn't simulated/],
+    ["from machine import UART", /machine\.UART isn't simulated/],
+    ["import machine\nmachine.SPI(1)", /machine\.SPI isn't simulated/],
+    ["from machine import Pin\nPin(4).irq(None)", /Pin\.irq isn't simulated/],
+    ["def f(n):\n  return f(n + 1)\nf(0)", /recursion depth|calls itself too many times/],
+    ["a = []\nwhile True: a.append(bytearray(100000))", /MemoryError|too much memory|stopped/],
+    ["import js\njs.noSuchThing.x()", /AttributeError/],
+  ])("%j is explained", async (code, why) => {
+    const r = await run(c, code);
+    expect(r.error).toMatch(why);
+    expect(r.error).not.toMatch(/machine_py|<stdin>|_hw/);
+  });
+
+  it("an error can be caught, and one after a pause still names its line", async () => {
+    const r = await run(c, "import time\ndef g(n):\n  for i in range(n):\n    time.sleep_ms(1); yield i\ntry:\n  try: time.sleep_ms(2); 1/0\n  finally: time.sleep_ms(1); print('fin')\nexcept ZeroDivisionError as e: print(e)\nprint(sum(g(5)), sorted([3,1,2], key=lambda x: (time.sleep_us(50), -x)[1]))\ntime.sleep_ms(1)\nraise ValueError('here')");
+    expect(r.out).toEqual(["fin", "divide by zero", "10 [3, 2, 1]"]);
+    expect(r.error).toMatch(/line 11[^]*ValueError: here/);
+  });
+});
+
+describe("while a program runs", () => {
+  it("an edit reaches it: a button pressed on the schematic", async () => {
+    const { c } = withBoard({ GND: "0", "4": "btn", "2": "x" }, {}, (b) => {
+      load(b);
+      b.part("button_no", ["btn", "0"], {}, "SW1");
+    });
+    const pressed = { ...c, parts: c.parts.map((p) => (p.name === "SW1" ? { ...p, params: { ...p.params, pressed: "yes" } } : p)) };
+    let sent = false;
+    const r = await run(
+      c,
+      "from machine import Pin\nimport time\nb = Pin(4, Pin.IN, Pin.PULL_UP)\nled = Pin(2, Pin.OUT)\nprint('ready')\nwhile b.value(): time.sleep_ms(1)\nled.on()\nprint('pressed')\ntime.sleep_ms(5)",
+      (e, h) => {
+        if (e.type !== "out" || sent) return;
+        sent = true;
+        h.edit(pressed, 5e-5, 1, 2);
+      },
+    );
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["ready", "pressed"]);
+    expect(r.events.filter((e) => e.type === "took").map((e) => e.type === "took" && e.epoch)).toEqual([1, 2]);
+    expect(r.v("x").at(-1)).toBeGreaterThan(3);
+  });
+
+  it("the pins keep their state through an edit, and a PWM keeps its beat", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x", "2": "y" }, {}, (b) => {
+      load(b);
+      R(b, "y", "0", "10k");
+    });
+    const other = { ...c, parts: c.parts.map((p) => (p.params.R === "10k" ? { ...p, params: { ...p.params, R: "5k" } } : p)) };
+    let sent = false;
+    const r = await run(c, "from machine import Pin, PWM\nimport time\nPin(2, Pin.OUT, value=1)\nPWM(Pin(4), freq=1000, duty=512)\ntime.sleep_ms(10)\nprint('now')\ntime.sleep_ms(1)\ntime.sleep_ms(10)", (e, h) => {
+      if (e.type !== "out" || sent) return;
+      sent = true;
+      h.edit(other, 5e-5, 1, 2);
+    });
+    expect(r.error).toBeNull();
+    const up = rises(r.t, r.v("x"));
+    for (let k = 1; k < up.length; k++) expect(up[k] - up[k - 1]).toBeCloseTo(0.001, 5);
+    expect(Math.min(...r.v("y").slice(r.t.findIndex((t) => t > 0.001)))).toBeGreaterThan(3.2);
+  });
+
+  it("goes on when the simulator has to take a stretch up again", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, (b) => {
+      load(b);
+      b.part("inductor", ["x", "y"], { L: "10m" });
+      R(b, "y", "0", "100");
+    });
+    const advance = engine.advance.bind(engine);
+    let n = 0;
+    engine.advance = async (to) => {
+      if (++n === 20) throw new Error("made up");
+      return advance(to);
+    };
+    const r = await run(c, "from machine import Pin, PWM\nimport time\nPWM(Pin(4), freq=1000)\nfor i in range(40): time.sleep_ms(1)\nprint('end')");
+    engine.advance = advance;
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["end"]);
+    expect(rises(r.t, r.v("x")).length).toBeGreaterThanOrEqual(39);
+  });
+
+  it("is stopped when it sends what it never could", async () => {
+    const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+    const events: HostEvent[] = [];
+    const host = new BoardHost(engine, (e) => void events.push(e), "free");
+    const loop = host.start(c, 5e-5, 1, 1);
+    while (!events.length) await new Promise((r) => setTimeout(r, 2));
+    const { port1, port2 } = new MessageChannel();
+    host.attach(port1 as unknown as Port);
+    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, out: [], mem: 0 });
+    while (!events.some((e) => e.type === "cut")) await new Promise((r) => setTimeout(r, 2));
+    host.stop();
+    await loop;
+    port2.close();
+  });
+});
+
+describe("memory", () => {
+  const board = () => withBoard({ GND: "0", "2": "x" }, {}, load).c;
+  const HEAD = "import time, gc\nfrom machine import Pin\np = Pin(2, Pin.OUT)\n";
+
+  it("comes back while a program runs", async () => {
+    const mem: number[] = [];
+    // 40 MB of garbage, in a loop that never ends by itself
+    const { out, error } = await run(board(), `${HEAD}for i in range(2000):\n    junk = [bytes(200) for _ in range(100)]\n    p.value(i & 1)\n    if i % 500 == 499: print(gc.mem_alloc())`);
+    mem.push(...out.map(Number));
+    expect(error).toBeNull();
+    expect(mem).toHaveLength(4);
+    expect(Math.max(...mem)).toBeLessThan(200_000);
+  });
+
+  it("never takes what the program still holds, wherever it holds it", async () => {
+    const code = `${HEAD}
+def churn():
+    junk = [str(i) * 20 for i in range(60)]
+    p.toggle()
+    return len(junk)
+
+class Node:
+    def __init__(self, n, next): self.n, self.next = n, next
+
+def gen(tag):
+    own = [tag + str(i) for i in range(20)]
+    for i in range(200):
+        churn()
+        yield own[i % 20]
+
+def deep(n, text):
+    here = {n: text + str(n)}
+    churn()
+    below = deep(n - 1, text + "x") if n else 0
+    churn()
+    assert here[n] == text + str(n)
+    return below + 1
+
+def closure():
+    kept = [bytearray(b"kept") for _ in range(30)]
+    def f():
+        churn()
+        return all(k == b"kept" for k in kept)
+    return f
+
+chain = None
+for i in range(300): chain = Node(i, chain)
+fs = [closure() for _ in range(5)]
+gs = [gen(t) for t in "abc"]
+for i in range(200):
+    a, b, c = (next(g) for g in gs)
+    assert (a, b, c) == ("a" + str(i % 20), "b" + str(i % 20), "c" + str(i % 20)), (a, b, c)
+    assert fs[i % 5]()
+    assert sorted([str(x) + str(churn()) for x in range(5)])[4] == "460"
+    try:
+        churn(); raise ValueError("no " + str(i))
+    except ValueError as e:
+        churn(); assert e.args[0] == "no " + str(i)
+    finally:
+        churn()
+assert deep(20, "t") == 21
+n, k = chain, 299
+while n:
+    assert n.n == k
+    n, k = n.next, k - 1
+print("intact", k)`;
+    const { out, error } = await run(board(), code);
+    expect(error).toBeNull();
+    expect(out.at(-1)).toBe("intact -1");
+  }, 60_000);
+
+  it("a __del__ that tries to wait does no harm", async () => {
+    const { out, error } = await run(board(), `${HEAD}class A:\n    def __del__(self): time.sleep_ms(1)\nfor i in range(400):\n    a = [A() for _ in range(20)]\n    p.toggle()\nprint("fine")`);
+    expect(error).toBeNull();
+    expect(out.at(-1)).toBe("fine");
+  });
+});
+
+describe("a recording", () => {
+  const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+  const HEAD = "import time\nfrom machine import Pin\np = Pin(2, Pin.OUT)\n";
+
+  it("ends at its moment, though the program goes on for ever", async () => {
+    const { t, v, events } = await run(c, `${HEAD}while True:\n    p.toggle(); time.sleep_ms(10)`, undefined, 5e-4, 0.105);
+    expect(t.at(-1)).toBeCloseTo(0.105, 6);
+    const x = v("x");
+    expect(x.filter((q, k) => k && q > 1.65 !== x[k - 1] > 1.65)).toHaveLength(11);
+    expect(events.at(-1)?.type).toBe("done");
+  });
+
+  it("goes on to its moment when the program is over, and ends a loop that only polls", async () => {
+    const short = await run(c, `${HEAD}p.on()`, undefined, 5e-4, 0.05);
+    expect(short.t.at(-1)).toBeCloseTo(0.05, 6);
+    expect(short.v("x").at(-1)).toBeGreaterThan(3);
+    const polls = await run(c, `${HEAD}while p.value() < 2: pass`, undefined, 5e-4, 0.3);
+    expect(polls.t.at(-1)).toBeCloseTo(0.3, 6);
+  });
+});
+
+describe("I2C", () => {
+  const bus = (more: (b: NetBuilder) => void = () => {}, oledParams = {}) =>
+    withBoard({ GND: "0", "3V3": "v", "22": "scl", "21": "sda" }, {}, (b) => {
+      b.part("oled", ["0", "v", "scl", "sda"], oledParams);
+      b.part("lm75", ["0", "v", "scl", "sda"], { temp: "-12.5" });
+      more(b);
+    }).c;
+  const HEAD = "from machine import I2C, Pin\ni2c = I2C(0, scl=Pin(22), sda=Pin(21))\n";
+  const screens = (events: HostEvent[]) => events.flatMap((e) => (e.type === "screen" ? [e.screen] : []));
+
+  it("finds both modules, reads the temperature, and takes the time the bits take", async () => {
+    const { out, error } = await run(bus(), `${HEAD}import time\nprint([hex(a) for a in i2c.scan()])\nt = time.ticks_us()\nh, l = i2c.readfrom_mem(0x48, 0, 2)\nd = time.ticks_diff(time.ticks_us(), t)\nr = (h << 8 | l) >> 5\nprint((r - 2048 if r > 1023 else r) * 0.125)\nprint(d)`);
+    expect(error).toBeNull();
+    expect(out.slice(0, 2)).toEqual(["['0x3c', '0x48']", "-12.5"]);
+    // 5 bytes of 9 bits at 400 kHz are 112.5 µs
+    expect(Number(out[2])).toBeGreaterThan(112);
+    expect(Number(out[2])).toBeLessThan(140);
+  });
+
+  it("draws on the display, upright", async () => {
+    const { events, error } = await run(bus(), `${HEAD}from ssd1306 import SSD1306_I2C\no = SSD1306_I2C(128, 64, i2c)\no.pixel(0, 0, 1); o.fill_rect(120, 62, 8, 2, 1)\no.show()`);
+    expect(error).toBeNull();
+    const s = screens(events).at(-1)!;
+    expect(s.on).toBe(true);
+    const lit = [...s.bits].flatMap((v, k) => Array.from({ length: 8 }, (_, i) => ((v << i) & 0x80 ? [(k % 16) * 8 + i, k >> 4] : null)).filter((q) => q !== null));
+    expect(lit).toHaveLength(17);
+    expect(lit[0]).toEqual([0, 0]);
+    expect(lit.at(-1)).toEqual([127, 63]);
+  });
+
+  it("nothing answers without power, with swapped wires or at another address, and it says why", async () => {
+    const ask = `${HEAD}i2c.writeto(0x3C, b"\\x00\\xaf")`;
+    const dead = withBoard({ GND: "0", "22": "scl", "21": "sda" }, {}, (b) => {
+      b.part("oled", ["0", "v", "scl", "sda"]);
+      R(b, "v", "0", "1k");
+      R(b, "scl", "p", "4.7k");
+      R(b, "sda", "p", "4.7k");
+      b.part("vdc", ["p", "0"], { V: "3.3" });
+    }).c;
+    const off = await run(dead, ask);
+    expect(off.error).toMatch(/OSError/);
+    expect(JSON.stringify(off.events)).toMatch(/needs 3\.3 V on VCC/);
+    const swapped = await run(bus(), ask.replace("scl=Pin(22), sda=Pin(21)", "scl=Pin(21), sda=Pin(22)"));
+    expect(swapped.error).toMatch(/ENODEV/);
+    expect(JSON.stringify(swapped.events)).toMatch(/SCL and SDA are swapped/);
+    expect((await run(bus(undefined, { addr: "0x3D" }), ask)).error).toMatch(/nothing answers at I2C address 0x3c/);
+    const stuck = await run(bus((b) => R(b, "sda", "0", "100")), ask);
+    expect(stuck.error).toMatch(/ETIMEDOUT/);
+  });
+});
+
+describe("the board's supply", () => {
+  const HIGH = "from machine import Pin\nimport time\nPin(23, Pin.OUT, value=1)\n";
+  const fed = (V: string, usb: string, pin = "3V3") =>
+    withBoard({ GND: "0", [pin]: "s", "23": "x" }, { usb }, (b) => {
+      b.part("vdc", ["s", "0"], { V });
+      R(b, "x", "0", "1k");
+    }).c;
+
+  it.each([["no"], ["yes"]])("goes on when the voltage on 3V3 is raised while it runs (USB: %s)", async (usb) => {
+    for (const [from, to] of [["3.0", "3.7"], ["3.3", "4.2"], ["3.3", "5"]]) {
+      const c = fed(from, usb);
+      const more = structuredClone(c);
+      more.parts.find((p) => p.type === "vdc")!.params.V = to;
+      let sent = false;
+      const r = await run(c, `${HIGH}for i in range(100): time.sleep_ms(5)\nprint("on")`, (e, h) => {
+        if (e.type !== "chunk" || sent) return;
+        sent = true;
+        h.edit(more, 5e-5, 1, 2);
+      });
+      expect([r.error, r.out], `${from} to ${to}`).toEqual([null, ["on"]]);
+      expect(sent).toBe(true);
+      expect(r.v("s").at(-1)).toBeCloseTo(Number(to), 2);
+    }
+  });
+
+  it("a high pin gives what the supply does", async () => {
+    for (const V of [3.3, 3, 2.7]) {
+      const r = await run(fed(String(V), "no"), `${HIGH}time.sleep_ms(5)`);
+      expect(r.v("x").at(-1)).toBeCloseTo((V * 1000) / 1030, 1);
+    }
+  });
+});

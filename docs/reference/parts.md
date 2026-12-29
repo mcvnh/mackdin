@@ -2,18 +2,18 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 100 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 103 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 14
 - [Switches](#switches): 10
 - [Sources](#sources): 12
-- [Sensors](#sensors): 4
+- [Sensors](#sensors): 5
 - [Semiconductors](#semiconductors): 16
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
-- [ICs](#ics): 5
+- [ICs](#ics): 7
 - [Logic](#logic): 20
 - [Probes & wiring](#probes--wiring): 10
 
@@ -541,6 +541,17 @@ NPN transistor whose base current comes from light instead of a base lead, so it
 | Light level | `light` | `50` | % | Slider, 0 to 100. 0 % ≈ 0.1 lux (dark), 50 % ≈ 100 lux (indoors), 100 % ≈ 100,000 lux (sunlight) |
 | Collector current at 1000 lux | `at1k` | `1m` | A |  |
 
+### Temperature sensor (LM75A, I2C)
+
+A digital temperature sensor on a small module, read by an ESP32 board over I2C. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. Its register 0 holds the temperature in steps of 0.125 °C. Drag the temperature slider while the program runs. The module has its own 10 kΩ pull-ups. The bus is simulated message by message: its wires stay high, so you won't see clock pulses on a scope.
+
+**Type** `lm75` · **Pins** `GND`, `VCC`, `SCL`, `SDA`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Temperature | `temp` | `25` | °C | Slider, -40 to 125 |
+| I2C address | `addr` | `0x48` |  | One of `0x48`, `0x49`, `0x4A`, `0x4B`, `0x4C`, `0x4D`, `0x4E`, `0x4F` |
+
 ## Semiconductors
 
 ### Diode
@@ -816,6 +827,27 @@ A voltage or current set by a formula you type, re-evaluated at every moment: no
 The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a high THR (above 2/3 of VCC) sets it low and turns on DIS, which discharges the timing capacitor. RESET low forces the output low (here it is pulled up internally, so you can leave it open). Run a transient analysis to see it oscillate; in an astable, f ≈ 1.44 / ((R1 + 2·R2)·C).
 
 **Type** `ne555` · **Pins** `GND`, `TRIG`, `OUT`, `RESET`, `CTRL`, `THR`, `DIS`, `VCC`
+
+### ESP32 board (DevKitC)
+
+An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, time and print(). Wi-Fi, Bluetooth, SPI, interrupts and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
+
+**Type** `esp32` · **Pins** `3V3`, `EN`, `36`, `39`, `34`, `35`, `32`, `33`, `25`, `26`, `27`, `14`, `12`, `GND`, `13`, `D2`, `D3`, `CMD`, `5V`, `GND2`, `23`, `22`, `1`, `3`, `21`, `GND3`, `19`, `18`, `5`, `17`, `16`, `4`, `0`, `2`, `15`, `D1`, `D0`, `CLK`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Program | `code` | a program that blinks GPIO 2 |  |  |
+| USB power | `usb` | `yes` |  | One of `yes` (Plugged in (feeds 5V and 3V3)), `no` (Not plugged in) |
+
+### OLED display 128×64 (SSD1306, I2C)
+
+A small display that an ESP32 board writes text and pictures on over I2C. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. In the code, SSD1306_I2C from the module ssd1306 draws on it. The module has its own 4.7 kΩ pull-ups. The picture shows while a program runs. The bus is simulated message by message: its wires stay high, so you won't see clock pulses on a scope.
+
+**Type** `oled` · **Pins** `GND`, `VCC`, `SCL`, `SDA`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| I2C address | `addr` | `0x3C` |  | One of `0x3C`, `0x3D` |
 
 ### Voltage regulator (78xx)
 

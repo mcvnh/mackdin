@@ -636,7 +636,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(22);
+  await expect(options).toHaveCount(27);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();
@@ -1005,8 +1005,8 @@ test("an expression stays on the plot when the circuit changes, until it is remo
   const row = page.locator("li.trace").filter({ hasText: `= ${hint}` });
   await expect(row.getByRole("checkbox")).toBeChecked();
   // the same circuit at another temperature is another run
-  await page.getByLabel("Temperature").fill("60");
-  await page.getByLabel("Temperature").press("Enter");
+  await page.getByRole("textbox", { name: "Temperature" }).fill("60");
+  await page.getByRole("textbox", { name: "Temperature" }).press("Enter");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.locator(".pill-done")).toBeVisible();
   await expect(row.getByRole("checkbox")).toBeChecked();
@@ -1093,8 +1093,8 @@ test("the value that gives a wanted result is found, and put in", async ({ page 
   await page.getByRole("button", { name: "Use 33", exact: true }).click();
   await expect(page.locator('g.part[data-part="resistor"]', { hasText: "R1" })).toContainText("33Ω");
   // another change to the board, and the answers no longer hold
-  await page.getByLabel("Temperature").fill("50");
-  await page.getByLabel("Temperature").press("Enter");
+  await page.getByRole("textbox", { name: "Temperature" }).fill("50");
+  await page.getByRole("textbox", { name: "Temperature" }).press("Enter");
   await expect(found).toHaveCount(0);
   await expect(page.getByText(/^It was .* in the last run\.$/)).toBeVisible();
 });

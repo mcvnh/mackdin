@@ -1,3 +1,4 @@
+import { GND_PINS, GPIO_PINS, PIN_3V3 } from "../parts/esp32";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { routeWire } from "../editor/router";
 import { ecmExample } from "./ecmExample";
@@ -71,6 +72,114 @@ export class CircuitBuilder {
     return this;
   }
 }
+
+// ---------- programs of the ESP32 examples ----------
+
+const gpio = (n: number) => GPIO_PINS.get(n)!;
+const GND_LEFT = GND_PINS[0];
+
+const BLINK = `from machine import Pin
+import time
+
+led = Pin(2, Pin.OUT)
+
+while True:
+    led.on()
+    time.sleep(0.5)
+    led.off()
+    time.sleep(0.5)
+`;
+
+const BUTTON = `from machine import Pin
+import time
+
+# the button connects GPIO 4 to ground: pressed reads 0
+button = Pin(4, Pin.IN, Pin.PULL_UP)
+led = Pin(2, Pin.OUT)
+
+lit = False
+was = 1
+
+while True:
+    now = button.value()
+    if now != was:
+        was = now
+        if now == 0:
+            lit = not lit
+            led.value(lit)
+            print("on" if lit else "off")
+        time.sleep_ms(20)  # let the contacts stop bouncing
+    time.sleep_ms(5)
+`;
+
+const NIGHT = `from machine import Pin, ADC
+import time
+
+sensor = ADC(Pin(34), atten=ADC.ATTN_11DB)  # reads up to 3.3 V
+led = Pin(2, Pin.OUT)
+
+DARK = 1200   # below this the LED goes on
+LIGHT = 1600  # above this it goes off again
+
+was = None
+
+while True:
+    level = sensor.read()  # 0 to 4095
+    if level < DARK:
+        led.on()
+    elif level > LIGHT:
+        led.off()
+    if was is None or abs(level - was) > 100:
+        was = level
+        print("light:", level)
+    time.sleep_ms(100)
+`;
+
+const THERMOMETER = `from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+import time
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+print("found:", [hex(a) for a in i2c.scan()])
+
+oled = SSD1306_I2C(128, 64, i2c)
+
+def temperature():
+    high, low = i2c.readfrom_mem(0x48, 0, 2)
+    raw = (high << 8 | low) >> 5
+    if raw >= 1024:  # below zero
+        raw -= 2048
+    return raw * 0.125
+
+while True:
+    t = temperature()
+    oled.fill(0)
+    oled.text("Temperature", 0, 0)
+    oled.text("%.1f C" % t, 0, 20)
+    # a bar from 0 to 50 degrees
+    oled.rect(0, 44, 128, 14, 1)
+    oled.fill_rect(2, 46, int(max(0, min(50, t)) / 50 * 124), 10, 1)
+    oled.show()
+    time.sleep_ms(200)
+`;
+
+const FAN = `from machine import Pin, ADC, PWM
+import time
+
+knob = ADC(Pin(34), atten=ADC.ATTN_11DB)
+fan = PWM(Pin(18), freq=100, duty=0)
+
+was = -100
+
+while True:
+    level = knob.read_u16()  # 0 to 65535
+    fan.duty_u16(level)
+    percent = level * 100 // 65535
+    if abs(percent - was) >= 5:
+        was = percent
+        print("fan:", percent, "%")
+    time.sleep_ms(50)
+`;
 
 export interface Example {
   id: string;
@@ -731,6 +840,101 @@ export const EXAMPLES: Example[] = [
       b.add("vprobe", 370, 190, { name: "out" });
       b.add("vprobe", 180, 190, { name: "in" });
       return b.analysis({ kind: "dc", dc: { source: "Vin", start: "0", stop: "5", step: "0.02" } }).c;
+    },
+  },
+  {
+    id: "esp32-blink",
+    title: "ESP32: blink an LED",
+    blurb: "The first program for any board: MicroPython switches GPIO 2 on and off, and an LED on it blinks once a second. Press Run code in the Code tab, then change the times and run it again.",
+    build() {
+      const b = new CircuitBuilder("ESP32: blink an LED");
+      const u = b.add("esp32", 240, 220, { params: { code: BLINK } });
+      const r = b.add("resistor", 380, 270, { params: { R: "330" } });
+      const led = b.add("led", 450, 320, { rot: 1 });
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 450, 380), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-button",
+    title: "ESP32: button and LED",
+    blurb: "A button that a program reads. Each press of SW1 turns the LED on or off. The program turns on GPIO 4's pull-up, so the button needs no resistor, and waits 20 ms after each change because a real button bounces.",
+    build() {
+      const b = new CircuitBuilder("ESP32: button and LED");
+      const u = b.add("esp32", 240, 220, { params: { code: BUTTON } });
+      const sw = b.add("button_no", 420, 200, { name: "SW1" });
+      const r = b.add("resistor", 380, 270, { params: { R: "330" } });
+      const led = b.add("led", 450, 320, { rot: 1 });
+      b.wire([u, gpio(4)], { x: 340, y: 250 }).wire({ x: 340, y: 250 }, [sw, 0]).wire([sw, 1], [b.add("ground", 510, 250), 0]);
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 450, 380), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-night-light",
+    title: "ESP32: night light",
+    blurb: "A light sensor and a 10 kΩ resistor give the ESP32 a voltage that falls as it gets dark. The program reads it ten times a second and lights the LED below one limit, and puts it out above another. Select the LDR and drag its light slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: night light");
+      const u = b.add("esp32", 340, 220, { params: { code: NIGHT } });
+      const ldr = b.add("ldr", 160, 140, { rot: 1, name: "LDR1", params: { light: "50" } });
+      const low = b.add("resistor", 160, 240, { rot: 1, params: { R: "10k" } });
+      const r = b.add("resistor", 480, 270, { params: { R: "330" } });
+      const led = b.add("led", 550, 320, { rot: 1, params: { color: "yellow" } });
+      b.wire([ldr, 0], { x: 160, y: 70 }).wire({ x: 160, y: 70 }, [u, PIN_3V3]);
+      b.wire([ldr, 1], [low, 0]).wire([ldr, 1], [u, gpio(34)]).wire([low, 1], [b.add("ground", 160, 310), 0]);
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 550, 380), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 240, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-fan",
+    title: "ESP32: fan speed with PWM",
+    blurb: "A potentiometer sets the speed of a 12 V fan. The program reads it and puts a 100 Hz PWM signal on GPIO 18, and a logic-level MOSFET switches the motor with it: a pin gives 3.3 V and 40 mA at most, far too little for a motor. D1 carries the motor's current while the MOSFET is off, and Rs with Cs calm the ringing after it.",
+    build() {
+      const b = new CircuitBuilder("ESP32: fan speed with PWM");
+      const u = b.add("esp32", 340, 270, { params: { code: FAN } });
+      const pot = b.add("potentiometer", 140, 200, { rot: 3, mirror: true, name: "RV1", params: { R: "10k" } });
+      const rg = b.add("resistor", 490, 260, { name: "Rg", params: { R: "220" } });
+      const rpd = b.add("resistor", 550, 320, { rot: 1, name: "Rpd", params: { R: "10k" } });
+      const q = b.add("nmos", 610, 260, { params: { model: "IRLZ44N" } });
+      const m = b.add("motor", 620, 150, { params: { tl: "15m" } });
+      const d = b.add("diode", 700, 150, { rot: 3, params: { model: "D1N5819" } });
+      const rs = b.add("resistor", 780, 140, { rot: 1, name: "Rs", params: { R: "47" } });
+      const cs = b.add("capacitor", 780, 220, { rot: 1, name: "Cs", params: { C: "1u" } });
+      const v = b.add("vdc", 880, 180, { name: "V1", params: { V: "12" } });
+      b.wire([pot, 1], { x: 140, y: 110 }).wire({ x: 140, y: 110 }, [u, PIN_3V3]).wire([pot, 0], [b.add("ground", 140, 280), 0]).wire([pot, 2], [u, gpio(34)]);
+      b.wire([u, gpio(18)], [rg, 0]).wire([rg, 1], [q, 1]).wire([rpd, 0], { x: 550, y: 260 }).wire([rpd, 1], [b.add("ground", 550, 370), 0]);
+      b.wire([q, 2], [b.add("ground", 620, 330), 0]).wire([m, 1], [q, 0]).wire([d, 0], [m, 1]).wire([d, 1], [m, 0]);
+      b.wire([rs, 1], [cs, 0]).wire([rs, 0], [d, 1]).wire([cs, 1], [d, 0]);
+      b.wire([v, 0], [rs, 0]).wire([v, 1], [b.add("ground", 880, 280), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-thermometer",
+    title: "ESP32: thermometer with a display",
+    blurb: "A temperature sensor and an OLED display share two wires, SCL and SDA: an I2C bus. The program asks the sensor for the temperature five times a second and draws it on the display, as a number and as a bar. Select U3 and drag its temperature slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: thermometer with a display");
+      const u = b.add("esp32", 240, 220, { params: { code: THERMOMETER } });
+      const oled = b.add("oled", 420, 30);
+      const lm = b.add("lm75", 580, 40, { params: { temp: "23.5" } });
+      // GND, VCC, SCL, SDA on both
+      b.wire([u, gpio(22)], [oled, 2]).wire([u, gpio(21)], [oled, 3]);
+      b.wire({ x: 430, y: 150 }, [lm, 2]).wire({ x: 450, y: 180 }, [lm, 3]);
+      for (const m of [oled, lm]) {
+        const [g, v] = [b.pin([m, 0]), b.pin([m, 1])];
+        b.wire([m, 0], [b.add("ground", g.x, g.y + 20), 0]);
+        b.add("label", v.x, v.y, { rot: 1, params: { net: "3V3" } });
+      }
+      b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
     },
   },
 ];

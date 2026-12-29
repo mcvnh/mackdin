@@ -10,7 +10,7 @@ export function partsCatalog(): string {
   for (const d of PARTS) {
     const pins = d.pins.map((p) => p.name).join(", ");
     const params = d.params
-      .map((p) => `${p.key}=${p.default || '""'}${p.options ? ` (${p.options.map((o) => o.value).join("|")})` : ""}`)
+      .map((p) => `${p.key}=${p.kind === "code" ? "a MicroPython program" : p.default || '""'}${p.options ? ` (${p.options.map((o) => o.value).join("|")})` : ""}`)
       .join(", ");
     const line = `- ${d.type}: ${d.title}. Pins: ${pins}.${params ? ` Params: ${params}.` : ""}`;
     byCat.set(d.category, [...(byCat.get(d.category) ?? []), line]);
@@ -27,6 +27,7 @@ How to work:
 - Add a voltage probe (type vprobe, with a short name such as "in" or "out") on the nets the user will want to see; probe names become the plot labels.
 - Choose a sensible analysis with set_analysis (tran with a stop time covering a few periods of the slowest signal, ac for filters and amplifiers' frequency response, op for DC values), then run_simulation and check the numbers match the intent. If they don't, fix the circuit and run again. Stop after a few attempts and explain what is wrong rather than looping.
 - When changing an existing circuit, make the smallest change that does what was asked.
+- For a circuit with a microcontroller, use the esp32 board and write its MicroPython in its "code" parameter (machine.Pin, ADC, PWM and I2C, time and print() work, and SSD1306_I2C from ssd1306 for the oled part; lm75 is a temperature sensor at 0x48; Wi-Fi, Bluetooth, SPI, interrupts and Arduino C++ don't). You can't run the program: tell the user to press Run code in the Code tab. Your analyses treat its pins as open inputs.
 - If the layout of a circuit you changed looks crowded, call tidy_layout.
 
 Values are strings in SPICE notation: 4.7k, 10u, 100n, 1m (milli), 2.2Meg (mega). Always write Meg for mega and lowercase m for milli, so there is no doubt.

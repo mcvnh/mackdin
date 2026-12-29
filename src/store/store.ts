@@ -11,6 +11,7 @@ import { pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
+import { boardOf, ESP32 } from "../parts/esp32";
 import type { LiveMode } from "../sim/liveMode";
 import type { NetlistResult } from "../model/netlist";
 import { fingerprint } from "../io/library";
@@ -147,7 +148,7 @@ interface State {
   traces: Record<string, TraceStyle>;
   /** spectrum: amplitude against frequency (transient runs only) */
   plotMode: "overlay" | "stack" | "xy" | "spectrum" | "power";
-  bottomTab: "plot" | "netlist" | "log" | "notes";
+  bottomTab: "plot" | "netlist" | "log" | "notes" | "code";
   bottomOpen: boolean;
   bottomH: number;
   /** Wide screens: the parts list (left) or the properties and simulation panel (right) is hidden. */
@@ -239,6 +240,7 @@ export { joinMessage, LOST_CONNECTION, pinPositions, reattachWires };
 
 export type Store = State & Actions;
 
+const ONE_BOARD = "A circuit can have one programmable board.";
 const HISTORY_LIMIT = 200;
 
 /** Plot colours: twelve hues far enough apart to tell apart on a crowded overlay (currents are also dashed). */
@@ -507,6 +509,11 @@ export const useStore = create<Store>()((set, get) => ({
 
   addPart(type, at, rot = 0, mirror = false, params) {
     const def = getDef(type);
+    if (type === ESP32 && boardOf(get().circuit)) {
+      set({ tool: { kind: "select" } });
+      get().showToast(ONE_BOARD);
+      return "";
+    }
     const id = uid("p");
     get().commit((d) => {
       d.parts.push({ id, type, name: nextName(d as Circuit, type), x: snap(at.x), y: snap(at.y), rot, mirror, params: { ...defaultParams(def), ...params } });
@@ -659,8 +666,14 @@ export const useStore = create<Store>()((set, get) => ({
     get().deleteSelection();
   },
   paste() {
-    const { clipboard, circuit } = get();
+    const { circuit } = get();
+    let { clipboard } = get();
     if (!clipboard) return;
+    const second = !!boardOf(circuit) && clipboard.parts.some((p) => p.type === ESP32);
+    // the rest of what was copied can still come
+    if (second) clipboard = { ...clipboard, parts: clipboard.parts.filter((p) => p.type !== ESP32) };
+    if (second && !get().viewing) get().showToast(ONE_BOARD);
+    if (!clipboard.parts.length && !clipboard.wires.length) return;
     const off = pasteOffset(circuit, clipboard);
     const by = (q: Pt): Pt => ({ x: q.x + off.x, y: q.y + off.y });
     const partIds: string[] = [];

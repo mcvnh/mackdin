@@ -10,6 +10,12 @@ WebAssembly build of ngspice and its JavaScript wrapper.
 Licence: MIT. Copyright (c) Danial Chitnis.
 Source: https://github.com/eelab-dev/EEcircuit-engine
 
+## MicroPython
+Runs the programs of the ESP32 board. `src/board/micropython.wasm` and `micropython.mjs` are built from its source
+(`scripts/build-micropython.mjs`), with a small patch and Binaryen's "asyncify" pass so that a program can pause.
+Licence: MIT. Copyright (c) 2013-2026 Damien P. George and others.
+Source: https://github.com/micropython/micropython
+
 ## KaTeX
 Sets the formulas in blog posts. The site serves its styles and fonts.
 Licence: MIT. Copyright (c) 2013-2020 Khan Academy and other contributors.

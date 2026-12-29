@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
 import { isUserType, getDef, transformerModel } from "../parts/library";
+import { ESP32 } from "../parts/esp32";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
@@ -9,7 +10,7 @@ import { hexColor, NOTE_MAX } from "../parts/note";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
-import { dissipation, isRegulator, mergeOverloads, overloadOf, packageOf, partVoltage, ratedByAverage, ratingOf, stressesOf, stressOverload, stressValues, T_AIR, T_JUNCTION, THETA_JA, type StressRange } from "../model/power";
+import { dissipation, isRegulator, boardOverload, mergeOverloads, overloadOf, packageOf, partVoltage, ratedByAverage, ratingOf, stressesOf, stressOverload, stressValues, T_AIR, T_JUNCTION, THETA_JA, type StressRange } from "../model/power";
 import { ComponentSection, UserPartActions } from "./ComponentDialog";
 import { exportImage } from "../io/image";
 import { hasTransistorState, transistorState } from "../model/transistor";
@@ -299,7 +300,7 @@ function SharedParams({ partIds }: { partIds: string[] }) {
   const sel = parts.filter((p) => partIds.includes(p.id) && getDef(p.type).params.length);
   if (sel.length < 2) return null;
   const defs = sel.map((p) => getDef(p.type).params);
-  const shared = defs[0].filter((q) => q.kind !== "range" && defs.every((ps) => ps.some((o) => o.key === q.key && (o.unit ?? "") === (q.unit ?? "") && o.kind === q.kind)));
+  const shared = defs[0].filter((q) => q.kind !== "range" && q.kind !== "code" && defs.every((ps) => ps.some((o) => o.key === q.key && (o.unit ?? "") === (q.unit ?? "") && o.kind === q.kind)));
   if (!shared.length) return null;
   const types = new Set(sel.map((p) => p.type));
   return (
@@ -626,7 +627,7 @@ function PartInspector({ partId }: { partId: string }) {
   const ps = stats?.parts.get(part.id);
   // the run's verdict (average power once settled) outranks one instant or the t = 0 operating point
   const tranOver = stats ? (tranOverloads(st.circuit, stats).get(part.id) ?? null) : null;
-  const over = tranOver ?? (st.live && !play ? mergeOverloads(overloadOf(part, power, i, partVoltage(pinNets, op?.nodeV)), stressOverload(part, stressValues(part, pinNets, op?.nodeV))) : null);
+  const over = tranOver ?? (st.live && !play ? mergeOverloads(mergeOverloads(overloadOf(part, power, i, partVoltage(pinNets, op?.nodeV)), stressOverload(part, stressValues(part, pinNets, op?.nodeV))), boardOverload(part, op?.pinI?.[part.id])) : null);
 
   const field = (q: ParamDef) => {
     const val = part.params[q.key] ?? q.default;
@@ -641,6 +642,12 @@ function PartInspector({ partId }: { partId: string }) {
         </select>
       );
     if (q.kind === "color") return <ColorField q={q} value={val} onPick={(v) => st.setParam(part.id, q.key, v, !!useStore.getState().gestureBase)} />;
+    if (q.kind === "code")
+      return (
+        <button className="btn small" onClick={() => st.set({ bottomTab: "code", bottomOpen: true })}>
+          Open the code
+        </button>
+      );
     if (q.kind === "multiline") return <CommitTextarea label={q.label} value={val} onCommit={(v) => st.setParam(part.id, q.key, v.slice(0, NOTE_MAX))} />;
     if (q.kind === "range")
       return (
@@ -744,13 +751,13 @@ function PartInspector({ partId }: { partId: string }) {
           )}
         </dl>
       )}
-      {ps && (ps.pAvg !== undefined || ps.iRms !== undefined) && stats && (
+      {ps && ((ps.pAvg !== undefined && part.type !== ESP32) || ps.iRms !== undefined) && stats && (
         <dl className="kv live-vals tran-vals" aria-label={stats.basis === "running" ? "Over the last stretch of the running simulation" : "Over the transient run"}>
           <dt className="kv-head" title="Plot cursors A and B set the window; without them, the whole periods in the second half of the run, or its last whole period">
             {stats.basis === "running" ? "Running" : "Transient"}, {windowText(stats)}
           </dt>
           <dd />
-          {ps.pAvg !== undefined && (
+          {ps.pAvg !== undefined && part.type !== ESP32 && (
             <>
               <dt>Power avg</dt>
               <dd>

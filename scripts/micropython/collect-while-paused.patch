@@ -1,0 +1,38 @@
+MackDin: free memory while a program is paused.
+
+The WebAssembly port can't see what a running call holds in WebAssembly's own variables, so it collects
+garbage only between calls from JavaScript. A program that runs for ever is one such call. While Binaryen's
+"asyncify" has it paused, though, all those variables are in memory, so it is safe to collect then.
+
+diff --git a/ports/webassembly/main.c b/ports/webassembly/main.c
+index 670d404..f0e7a50 100644
+--- a/ports/webassembly/main.c
++++ b/ports/webassembly/main.c
+@@ -33,6 +33,7 @@
+ #include "py/compile.h"
+ #include "py/runtime.h"
+ #include "py/repl.h"
++#include <emscripten/stack.h>
+ #include "py/gc.h"
+ #include "py/mperrno.h"
+ #include "extmod/vfs.h"
+@@ -207,6 +208,19 @@ static void gc_collect_top_level(mp_obj_t root_obj) {
+     }
+ }
+ 
++// What a paused program holds is in a..a_end (asyncify's copy of its variables) and on the C stack from sp up.
++int mp_js_collect_paused(void **a, void **a_end, void **sp) {
++    if (!gc_collect_pending) {
++        return 0;
++    }
++    gc_collect_pending = false;
++    gc_collect_start();
++    gc_collect_root(a, a_end - a);
++    gc_collect_root(sp, (void **)emscripten_stack_get_base() - sp);
++    gc_collect_end();
++    return 1;
++}
++
+ #else
+ 
+ static void gc_scan_func(void *begin, void *end) {

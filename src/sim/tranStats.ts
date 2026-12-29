@@ -7,7 +7,8 @@ import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
-import { isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
+import { boardOverload, isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
+import { BOARD_PINS, ESP32, PIN_MAX_A } from "../parts/esp32";
 import { eng, parseSpice } from "../model/units";
 import { getDef } from "../parts/library";
 import { cursorWindow } from "../results/cursors";
@@ -32,6 +33,8 @@ export interface PartStats {
   iAvg?: number;
   /** the current at each pin, in pin order, for parts whose pins were all measured (A); `avg` without its sign */
   pins?: { rms: number; peak: number; avg: number }[];
+  /** a board: the current in each pin (A), or more when it was over the limit for longer than a brief spike */
+  boardPins?: number[];
   /** highest and lowest voltage from the first pin to the second */
   vMax?: number;
   vMin?: number;
@@ -179,10 +182,37 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
         if (!q) return r;
         return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}), ...(r.highFor !== undefined ? { highFor: Math.max(r.highFor, q.highFor ?? 0) } : {}) };
       });
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0), avg: Math.max(q.avg, prev.pins?.[k]?.avg ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), boardPins: st.boardPins?.map((q, k) => (Math.abs(q) > Math.abs(prev.boardPins?.[k] ?? 0) ? q : prev.boardPins![k])), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0), avg: Math.max(q.avg, prev.pins?.[k]?.avg ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
+}
+
+const meanOf = (x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: number) => {
+  let sum = 0;
+  for (let k = i0 + 1; k <= i1; k++) sum += ((i[k] + i[k - 1]) / 2) * (x[k] - x[k - 1]);
+  return sum / (x[i1] - x[i0] || 1);
+};
+
+/** Charging a MOSFET's gate takes a pin over its limit for a moment, which does no harm: only what lasts counts (s). */
+const SPIKE = 20e-6;
+
+/** RMS current, or the average of a stretch over a pin's limit when one lasts longer than a spike. */
+export function heldCurrent(x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: number): number {
+  let sq = 0;
+  let worst = 0;
+  let from = -1;
+  for (let k = i0; k <= i1; k++) {
+    if (k > i0) sq += ((i[k] ** 2 + i[k - 1] ** 2) / 2) * (x[k] - x[k - 1]);
+    const over = Math.abs(i[k]) > PIN_MAX_A;
+    if (over && from < 0) from = k;
+    if (from >= 0 && (!over || k === i1)) {
+      const to = over ? k : k - 1;
+      if (x[to] - x[from] > SPIKE) worst = Math.max(worst, Math.abs(meanOf(x, i, from, to)));
+      from = -1;
+    }
+  }
+  return Math.max(worst, Math.sqrt(sq / (x[i1] - x[i0] || 1)));
 }
 
 /** The resistance that turns a coil's or a capacitor's current into heat (Ω), or undefined for other parts. */
@@ -221,7 +251,8 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     const def = getDef(p.type);
     const iv = nl.currents.get(p.id);
     const iArr = iv ? byName.get(iv) : undefined;
-    const pinVecs = nl.pinVectors.get(p.id)?.map((v) => byName.get(v));
+    // a pin with nothing on it ("") carries nothing
+    const pinVecs = nl.pinVectors.get(p.id)?.map((v) => (v ? byName.get(v) : x.map(() => 0)));
     const twoPin = pins.length === 2 && def.pins.length === 2;
     const va = at(node(pins[0]));
     const vb = pins.length > 1 ? at(node(pins[1])) : zero;
@@ -283,6 +314,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       });
     }
     const dur = x[i1] - x[i0] || 1;
+    if (p.type === ESP32 && pinVecs?.every(Boolean)) s.boardPins = pinVecs.map((i, k) => (BOARD_PINS[k].gpio === undefined ? meanOf(x, i!, i0, i1) : heldCurrent(x, i!, i0, i1)));
     if (isRegulator(p) && pinVecs?.every(Boolean)) {
       // pins IN, OUT, GND/ADJ; a pin current is positive flowing into the part
       const [vi, vo, vg] = pins.map((n) => at(node(n)));
@@ -366,7 +398,7 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     if (!st) continue;
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
-    const o = mergeOverloads(ratingOf(p) || saturationOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iMost?.i ?? st.iPeak) : null, st.stress ? stressOverload(p, st.stress) : null);
+    const o = mergeOverloads(ratingOf(p) || saturationOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iMost?.i ?? st.iPeak) : null, mergeOverloads(st.stress ? stressOverload(p, st.stress) : null, boardOverload(p, st.boardPins)));
     const surge = st.iMost && (st.iMost.t < s.t0 || st.iMost.t > s.t1) && st.iMost.i > (saturationOf(p) ?? Infinity) ? ` The peak is at ${eng(st.iMost.t, "s", 3)}.` : "";
     if (o) out.set(p.id, { ...o, message: `${o.message}${surge} (${s.basis === "running" ? "Running" : "Transient run"}, ${windowText(s)}.)` });
   }

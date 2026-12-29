@@ -29,6 +29,7 @@ The app is complete without the Worker. If `/api/config` doesn't answer, everyth
 | `src/editor/` | The SVG canvas, hit testing, wire router, current animation |
 | `src/perfboard/` | The perfboard and breadboard layouts: hole positions, checks, placement, routing, wire lists, heat warnings, their view and print. Loaded when first opened |
 | `src/sim/` | Engine wrapper, its Web Worker, the runner, sweeps, playback |
+| `src/board/` | The ESP32 board's program: the sandbox with MicroPython, its link to the simulation, the Code tab |
 | `src/results/` | Plots, measurements, expressions, CSV |
 | `src/netlist/` | The netlist editor |
 | `src/lessons/` | The guided lessons: their text, and how each task is recognised as done |
@@ -82,6 +83,37 @@ An edit, and a run whose samples take too much memory, both start a new netlist 
 - **After reading new samples, go back with `setplot $livep`.** `setplot previous` lands on the constants.
 
 `tests/live-run.test.ts` restarts every example halfway and compares it with a run that wasn't interrupted.
+
+### Programs on a board
+
+When someone presses **Run code**, the simulation moves to a worker of its own, so circuits without a board keep the path above.
+
+```text
+page                       board worker                  sandboxed frame
+running.ts, client.ts <->  host.ts, quickSession.ts <->  worker: pyRuntime.js, machine.py
+Code tab, console          LiveRun and ngspice           MicroPython
+```
+
+| File in `src/board/` | What |
+| --- | --- |
+| `client.ts` | The page's side: starts both workers, keeps a copy of the samples, has a watchdog |
+| `host.ts` | Keeps program and circuit at the same moment: changes pins, simulates to the time asked for, answers |
+| `pins.ts` | The state of each pin, and the `alter` commands for it |
+| `protocol.ts` | The messages from the sandbox, and the checks on them |
+| `i2c.ts` | The I2C bus, message by message, and the modules on it |
+| `quickSession.ts` | An ngspice that is woken by an ordinary call, because the usual wait costs up to 25 ms in Firefox |
+| `pyRuntime.js`, `machine.py` | What runs in the sandbox. Neither can import anything: they are sent there as text |
+| `micropython.wasm` | MicroPython, built from source with two changes: it can pause anywhere, and frees memory while paused. `scripts/build-micropython.mjs` makes it and `micropython.mjs` |
+
+Python stops whenever it needs time to pass or a voltage. While it stands still, edits and clicks reach the circuit. While it works, simulated time stands still. Some of it is easy to break:
+
+- **The program may be anyone's.** It runs only in `public/python-frame.html`, a frame with no origin and a policy without network access. Everything it sends goes through `parseAsk`. Never build a netlist or a command from its text.
+- **A steady pin is a sine with no swing**, not a pulse or a DC value. ngspice ignores the DC value of a source that has pulsed. And it looks for a source's next edge only after the last one it knew of, so a slow pulse makes it step over the edges of the next PWM. `PinBank.corner()` covers the period after a change.
+- **Every stop costs ngspice extra steps**, so slices of a slow circuit must not get too short.
+- **A run that starts again has other vectors.** Never join samples across `Chunk.index`.
+- **The call that pauses Python takes no arguments.** MicroPython's glue writes over decimal arguments, and resuming reads them again.
+
+`tests/board-python.test.ts` runs real programs against the real ngspice, and `e2e/board.spec.ts` does it in three browsers.
 
 ### Working with ngspice
 

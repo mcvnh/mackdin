@@ -203,7 +203,7 @@ describe("current flow along wires", () => {
     const r = await runNetlist(nl.text);
     expect(r.ok).toBe(true);
     const pinI: Record<string, number[]> = {};
-    for (const [pid, vecs] of nl.pinVectors) pinI[pid] = vecs.map((v) => r.vectors.find((x) => x.name === v)!.re[0]);
+    for (const [pid, vecs] of nl.pinVectors) pinI[pid] = vecs.map((v) => (v ? r.vectors.find((x) => x.name === v)!.re[0] : 0)); // a board's loose pins have no vector
     return { c, nl, pinI, flows: wireFlows(c, nl.nets, pinI) };
   };
 

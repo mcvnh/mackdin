@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
@@ -17,6 +17,8 @@ import { NetlistEditor } from "../netlist/NetlistEditor";
 import { NotesView } from "./NotesView";
 import { LiveScope } from "./LiveScope";
 import { runningOn } from "../sim/liveMode";
+import { boardOf } from "../parts/esp32";
+import { useProgram } from "../board/program";
 import { useRunning } from "../sim/running";
 import type { SimResult, Vector } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
@@ -50,7 +52,11 @@ function usePref<T extends string>(key: string, initial: T): [T, (v: T) => void]
 }
 
 export function BottomPanel() {
-  const tab = useStore((s) => s.bottomTab);
+  const hasBoard = useStore((s) => !!boardOf(s.circuit));
+  const codeError = useProgram((s) => s.phase === "error");
+  const asked = useStore((s) => s.bottomTab);
+  // the board was deleted, or another circuit opened
+  const tab = asked === "code" && !hasBoard ? "plot" : asked;
   const set = useStore((s) => s.set);
   const open = useStore((s) => s.bottomOpen);
   const status = useStore((s) => s.status);
@@ -66,9 +72,10 @@ export function BottomPanel() {
     <section className={`bottom${open ? "" : " collapsed"}`} aria-label="Results">
       {open && <ResizeHandle />}
       <div className="tabs" role="tablist">
-        {(["plot", "netlist", "log", "notes"] as const).map((t) => (
+        {(["plot", ...(hasBoard ? (["code"] as const) : []), "netlist", "log", "notes"] as const).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab${tab === t ? " active" : ""}`} onClick={() => set({ bottomTab: t, bottomOpen: true })}>
-            {t === "plot" ? (scope ? "Scope" : "Results") : t === "netlist" ? "Netlist" : t === "log" ? "Log" : "Notes"}
+            {t === "plot" ? (scope ? "Scope" : "Results") : t === "code" ? "Code" : t === "netlist" ? "Netlist" : t === "log" ? "Log" : "Notes"}
+            {t === "code" && codeError && <span className="dot-err" aria-label="has errors" />}
             {t === "notes" && hasNotes && tab !== "notes" && <span className="dot-note" aria-label="has notes" />}
             {t === "log" && simError && <span className="dot-err" aria-label="has errors" />}
             {t === "log" && !simError && warned && <span className="dot-warn" aria-label="has warnings" />}
@@ -89,6 +96,11 @@ export function BottomPanel() {
       {open && (
         <div className="tab-body">
           {tab === "plot" && <ResultsView />}
+          {tab === "code" && (
+            <Suspense fallback={<div className="code-panel" />}>
+              <CodePanel />
+            </Suspense>
+          )}
           {tab === "netlist" && <NetlistEditor />}
           {tab === "log" && <LogView />}
           {tab === "notes" && <NotesView />}
@@ -97,6 +109,9 @@ export function BottomPanel() {
     </section>
   );
 }
+
+// the editor for Python, loaded for circuits with a board
+const CodePanel = lazy(() => import("../board/CodePanel"));
 
 function ResizeHandle() {
   const set = useStore((s) => s.set);

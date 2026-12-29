@@ -26,6 +26,18 @@
 /e/*
   X-Robots-Tag: noindex
 
+# The sandbox for programs on a simulated board: it has no use for this site or any other, so it gets
+# neither. The same policy is in the page itself (public/python-frame.html).
+/python-frame
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex
+/python-frame.html
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
+  X-Robots-Tag: noindex
+
 # The owner's dashboard: never listed, never shown inside another page.
 /admin
   X-Robots-Tag: noindex

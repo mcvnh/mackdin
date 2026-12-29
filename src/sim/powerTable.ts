@@ -67,7 +67,7 @@ export function powerTable(r: SimResult, nl: NetlistResult, c: Circuit, win?: { 
     for (const p of parts) {
       const nets = nl.nets.pinNets.get(p.id)!;
       const vs = nets.map(volt);
-      const pins = nl.pinVectors.get(p.id)?.map((v) => at.get(v));
+      const pins = nl.pinVectors.get(p.id)?.map((v) => (v ? at.get(v) : 0));
       const own = at.get(nl.currents.get(p.id) ?? "");
       const i = nets.length === 2 ? (pins?.[0] ?? own) : undefined;
       if (vs.some((v) => v === undefined)) continue;

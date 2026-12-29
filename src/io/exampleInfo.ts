@@ -3,7 +3,7 @@
  * Keyed by Example.id; the short `blurb` in examples.ts stays the one-line summary.
  */
 
-export const EXAMPLE_GROUPS = ["Basics", "Switching and loads", "Sensors", "ICs", "Op-amps", "Logic and transistors"] as const;
+export const EXAMPLE_GROUPS = ["Basics", "Switching and loads", "Sensors", "ICs", "Op-amps", "Logic and transistors", "Programmable board"] as const;
 export type ExampleGroup = (typeof EXAMPLE_GROUPS)[number];
 
 export interface ExampleInfo {
@@ -290,6 +290,67 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
     tryIt: [
       "Plot the supply current: it only flows near the switching point.",
       "Change the transistor models to move the threshold.",
+    ],
+  },
+  "esp32-blink": {
+    group: "Programmable board",
+    details: [
+      "The program sets GPIO 2 to 3.3 V, waits half a second, sets it to 0 V and waits again. The LED needs its 330 Ω resistor: it limits the current to about 4 mA, and a pin can give 40 mA at most.",
+      "The simulated board keeps to the same clock as the circuit, so a second of sleep in the program is a second in the simulation.",
+    ],
+    tryIt: [
+      "Change the two sleep times, then press Run code again.",
+      "Add print(\"on\") after led.on() and watch the output.",
+      "Open the Scope tab and probe GPIO 2.",
+    ],
+  },
+  "esp32-button": {
+    group: "Programmable board",
+    details: [
+      "With nothing pressed, the pull-up inside the ESP32 holds GPIO 4 at 3.3 V and the program reads 1. The button connects the pin to ground, so pressed reads 0.",
+      "The program remembers the last reading and acts only when it changes from 1 to 0. Without that, holding the button would switch the LED on and off hundreds of times a second.",
+    ],
+    tryIt: [
+      "Hold SW1 down: the LED changes once.",
+      "Take out Pin.PULL_UP and run it again: the pin then floats, and the button does nothing useful.",
+      "Make the LED light only while the button is held.",
+    ],
+  },
+  "esp32-night-light": {
+    group: "Programmable board",
+    details: [
+      "The light sensor's resistance rises in the dark, so the voltage at GPIO 34 falls. The ADC turns 0 to 3.3 V into a number from 0 to 4095.",
+      "Two limits instead of one keep the LED from flickering at dusk, when the reading wanders around a single limit.",
+    ],
+    tryIt: [
+      "Drag the light slider down until the LED lights, then up again: it goes out at a brighter level.",
+      "Set DARK and LIGHT to the same number.",
+      "Use PWM to make the LED brighter as it gets darker.",
+    ],
+  },
+  "esp32-thermometer": {
+    group: "Programmable board",
+    details: [
+      "Every module on an I2C bus has an address: 0x3C for the display and 0x48 for the sensor. The board calls one of them, and only that one answers.",
+      "The sensor gives the temperature in eleven bits, in steps of 0.125 °C, with the sign in the highest one.",
+      "Each module pulls both wires up to 3.3 V through resistors of its own. An I2C bus needs those: no chip on it ever drives a wire high.",
+    ],
+    tryIt: [
+      "Drag the temperature below zero.",
+      "Give U3 another address: the program stops, because nothing answers at 0x48.",
+      "Swap SCL and SDA in the code and read what it prints.",
+    ],
+  },
+  "esp32-fan": {
+    group: "Programmable board",
+    details: [
+      "PWM switches the motor fully on and off a hundred times a second. Its inertia smooths that out, so it turns faster the longer it is on in each period. Between the pulses its current flows on through D1.",
+      "Rpd holds the gate low while the pin floats, as it does until the program sets it up. Without it the MOSFET could switch the motor on by itself.",
+    ],
+    tryIt: [
+      "Drag RV1's slider and watch the motor's speed. Below about a tenth it stands still: the pulses are too short to get the blades moving.",
+      "Set the frequency to 1000. The motor's current gets smoother, but the simulation then runs slower than real time.",
+      "Remove Rs and look at the MOSFET's drain voltage: it rings each time the motor's current reaches zero.",
     ],
   },
 };

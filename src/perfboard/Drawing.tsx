@@ -146,6 +146,16 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
           )}
         </>
       );
+    case "board":
+      return (
+        <>
+          <rect x={x1} y={y1 + 2.4} width={w} height={h - 2.4} rx={0.2} fill={pick("#1f2933")} {...line} />
+          <rect x={cx - 3.55} y={y1} width={7.1} height={2.5} fill={pick("#111827")} {...line} />
+          <path d={`M${cx - 2.9} ${y1 + 2}V${y1 + 0.6}H${cx - 1.7}V${y1 + 1.6}H${cx - 0.5}V${y1 + 0.6}H${cx + 0.7}V${y1 + 1.6}H${cx + 1.9}V${y1 + 0.6}H${cx + 2.9}`} fill="none" stroke={faint ? INK : "#d6b25e"} strokeWidth={0.18} />
+          <rect x={cx - 3.55} y={y1 + 2.5} width={7.1} height={7} rx={0.1} fill={pick("#c3cad3")} {...line} />
+          <rect x={cx - 1.5} y={y2 - 2} width={3} height={2.3} fill={pick("#b6bec9")} {...line} />
+        </>
+      );
     case "to92":
       return <path d={`M${x1 + 0.12} ${y2}H${x2 - 0.12}A${w / 2} ${h * 0.75} 0 1 0 ${x1 + 0.12} ${y2}Z`} fill={pick("#2b2f36")} {...line} />;
     case "to220":
@@ -173,7 +183,7 @@ function Body({ p, faint }: { p: Placed; faint: boolean }) {
 }
 
 /** On the dark bodies a label needs light text. */
-const DARK = new Set(["dip", "to92", "to220", "header", "radial", "trimmer", "display"]);
+const DARK = new Set(["dip", "to92", "to220", "header", "radial", "trimmer", "display", "board"]);
 
 const Part = memo(function Part({ p, faint, halo }: { p: Placed; faint: boolean; halo: string }) {
   const turn = { x: 0, y: 0, rot: p.place.rot };

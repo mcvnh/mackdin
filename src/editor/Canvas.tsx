@@ -17,6 +17,9 @@ import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteColors, noteLines } from "../parts/
 import { usePlayback } from "../sim/playback";
 import { showsRunning } from "../sim/liveMode";
 import { useRunning } from "../sim/running";
+import { useProgram, useScreens, type ProgramPhase } from "../board/program";
+import { ESP32 } from "../parts/esp32";
+import { OLED, SCREEN } from "../parts/i2c";
 import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
 import { LED_COLORS } from "../parts/models";
@@ -484,6 +487,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     if (part?.type === "note" && tool.kind === "select") {
       st.select([part.id], [], false, { single: true });
       editNoteText();
+    } else if (part?.type === ESP32 && tool.kind === "select") {
+      st.set({ bottomTab: "code", bottomOpen: true });
     } else if (part && getDef(part.type).toggle) st.toggleSwitch(part.id);
     // inside a group: a double-click picks just this part
     else if (part && tool.kind === "select" && groupOf(st.circuit, part.id)) st.select([part.id], [], false, { single: true });
@@ -925,6 +930,9 @@ interface PartViewProps {
   dangling?: Set<string>;
 }
 
+/** Bright enough to draw. */
+const glows = (g: PartViewProps["glow"]) => (g?.level ?? 0) > 0.005;
+
 /** The same drawing: brightness within a step the eye can't see, a speed that rounds to the same text. */
 function sameLook(a: PartViewProps, b: PartViewProps): boolean {
   return (
@@ -938,9 +946,51 @@ function sameLook(a: PartViewProps, b: PartViewProps): boolean {
     a.dangling === b.dangling &&
     a.glow?.color === b.glow?.color &&
     Math.abs((a.glow?.level ?? 0) - (b.glow?.level ?? 0)) < 0.01 &&
+    glows(a.glow) === glows(b.glow) &&
     (a.rpm === undefined) === (b.rpm === undefined) &&
     Math.abs((a.rpm ?? 0) - (b.rpm ?? 0)) < 0.5 &&
     (a.reading === b.reading || a.reading?.join("|") === b.reading?.join("|"))
+  );
+}
+
+const BOARD_STATE: Record<ProgramPhase, string> = { off: "", loading: "starting…", running: "running", held: "in reset", over: "finished", error: "error" };
+
+/** On a board: its power light, and what its program is doing. */
+function BoardState({ part, at }: { part: PartInstance; at: Pt }) {
+  const phase = useProgram((s) => s.phase);
+  const live = useStore((s) => s.live);
+  const on = live && phase !== "held" && (part.params.usb !== "no" || phase === "running" || phase === "over");
+  return (
+    <g className="board-state">
+      <circle cx={at.x} cy={at.y - 24} r={2.6} className={on ? "power-on" : "power-off"} />
+      {BOARD_STATE[phase] && (
+        <text x={at.x} y={at.y + 26} textAnchor="middle" className={`board-${phase}`}>
+          {BOARD_STATE[phase]}
+        </text>
+      )}
+    </g>
+  );
+}
+
+/** The picture on a display: a rectangle for each run of lit pixels in a row. */
+function OledPicture({ part }: { part: PartInstance }) {
+  const screen = useScreens((s) => s[part.id]);
+  const d = useMemo(() => {
+    if (!screen?.on) return "";
+    const out: string[] = [];
+    for (let y = 0; y < 64; y++)
+      for (let x = 0; x < 128; x++) {
+        const from = x;
+        while (x < 128 && (screen.bits[y * 16 + (x >> 3)] << (x & 7)) & 0x80) x++;
+        if (x > from) out.push(`M${from} ${y}h${x - from}v1h${from - x}z`);
+      }
+    return out.join("");
+  }, [screen]);
+  return (
+    <>
+      <rect x={SCREEN.x - 2} y={SCREEN.y - 2} width={SCREEN.w + 4} height={SCREEN.h + 4} className="oled-glass" />
+      <path d={d} className="oled-pixels" data-testid="oled" transform={`translate(${SCREEN.x} ${SCREEN.y}) scale(${SCREEN.w / 128} ${SCREEN.h / 64})`} />
+    </>
   );
 }
 
@@ -962,7 +1012,8 @@ export const PartView = memo(function PartView({
   const b = partBox(part);
   const symParams = energized || lit ? { ...part.params, ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
-  const horizontal = b.x2 - b.x1 >= b.y2 - b.y1;
+  // a board has pins down both sides: its name goes above it too
+  const horizontal = b.x2 - b.x1 >= b.y2 - b.y1 || part.type === ESP32;
   const summary =
     rpm !== undefined
       ? part.type === "wiper_motor"
@@ -1008,7 +1059,7 @@ export const PartView = memo(function PartView({
 
   return (
     <g className={`part${selected ? " selected" : ""}`} data-part={part.type}>
-      {glow && glow.level > 0.005 && (
+      {glow && glows(glow) && (
         <circle cx={center.x} cy={center.y} r={16} fill={glow.color} opacity={Math.min(0.85, 0.15 + glow.level * 0.7)} className="led-glow" />
       )}
       {overload && <rect x={b.x1 - 6} y={b.y1 - 6} width={b.x2 - b.x1 + 12} height={b.y2 - b.y1 + 12} rx={5} className="overload-box" />}
@@ -1016,6 +1067,12 @@ export const PartView = memo(function PartView({
       <g transform={transform} style={probeColor ? { color: probeColor } : undefined} className={probeColor ? "probe-colored" : undefined}>
         <SymbolShapes type={part.type} params={symParams} rot={part.rot} mirror={part.mirror} />
       </g>
+      {part.type === ESP32 && <BoardState part={part} at={center} />}
+      {part.type === OLED && (
+        <g transform={`translate(${part.x} ${part.y}) rotate(${part.rot * 90})`}>
+          <OledPicture part={part} />
+        </g>
+      )}
       {labelEl}
       {reading && <MeterDisplay lines={reading} box={b} horizontal={horizontal} above={readingAbove} />}
       {showName &&

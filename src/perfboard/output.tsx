@@ -54,6 +54,8 @@ function leads(p: Placed, b: Perfboard): string {
     const at = (n: number) => pads.filter((q) => q.n === String(n)).map((q) => `, pin ${n} in ${name(q)}`).join("");
     return `pin 1 (by the notch) in ${name(pads[0])}${at(pads.length / 2)}${at(pads.length)}`;
   }
+  // too many pins to list: the ends of its rows fix it
+  if (shape.look === "board") return [["1", "3V3"], ["19", "5V"], ["38", "GND"]].map(([n, what]) => `${what} in ${name(pads.find((q) => q.n === n)!)}`).join(", ");
   const seen = new Set<string>();
   const each = pads
     .filter((q) => !seen.has(q.n) && seen.add(q.n))
@@ -78,12 +80,13 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
       return Array.from({ length: 41 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 40, y: a.y + ((b.y - a.y) * i) / 40 })).some((q) => q.x > r.x1 && q.x < r.x2 && q.y > r.y1 && q.y < r.y2);
     });
   const mm = (n: number) => `${Math.round(n * PITCH)} mm`;
-  const jumpers = board.links
-    .filter((l) => l.kind === "jumper")
-    .map((l): Step => {
+  const raised = (l: BoardLink) => covers(l).some((p) => p.shape.raised);
+  const wires = board.links.filter((l) => l.kind === "jumper");
+  const steps = (ls: BoardLink[]) =>
+    ls.map((l): Step => {
       const [a, b] = l.points;
       const under = covers(l).map((p) => p.part.ref);
-      return { id: `${own}j${name(a)}${name(b)}`, what: `Wire ${name(a)} – ${name(b)}`, how: `${check.colors.get(l.id)}, insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes ${bread ? "over" : "under"} ${under.join(", ")}` : ""}` };
+      return { id: `${own}j${name(a)}${name(b)}`, what: `Wire ${name(a)} – ${name(b)}`, how: `${check.colors.get(l.id)}, insulated, ${mm(Math.hypot(a.x - b.x, a.y - b.y))}${under.length ? `, passes ${bread && !raised(l) ? "over" : "under"} ${under.join(", ")}` : ""}` };
     });
   const parts = [...check.placed]
     .sort((a, b) => a.shape.height - b.shape.height || a.part.ref.localeCompare(b.part.ref, undefined, { numeric: true }))
@@ -94,6 +97,7 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
         p.shape.look === "display" && "the decimal point is at pin 5",
         p.shape.adapter && "on a breakout board",
         p.shape.drill && (bread ? "its pins are too thick for a breadboard: solder thin wires to them" : `drill its holes to ${p.shape.drill} mm`),
+        p.shape.raised && "its antenna end is the one with the zigzag. Wires can pass under it: put those in first",
         p.shape.unknown && "no shape is known for its footprint: check it",
       ].filter(Boolean);
       return { id: `${own}p${p.key}@${name(p.pads[0])}.${p.place.rot}.${p.place.span ?? ""}`, what: `${p.part.ref} ${p.part.value}`, how: [leads(p, board), ...extra].join("; ") };
@@ -106,11 +110,12 @@ export function buildSteps(board: Perfboard, check: BoardCheck): { title: string
     });
   const groups = bread
     ? [
+        { title: "Wires under a board: put these in first", steps: steps(wires.filter(raised)) },
         { title: "Parts, lowest first", steps: parts },
-        { title: "Jumper wires", steps: jumpers },
+        { title: "Jumper wires", steps: steps(wires.filter((l) => !raised(l))) },
       ]
     : [
-        { title: "Wire jumpers, component side", steps: jumpers },
+        { title: "Wire jumpers, component side", steps: steps(wires) },
         { title: "Parts, lowest first", steps: parts },
         { title: "Traces, solder side", steps: traces },
       ];

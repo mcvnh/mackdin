@@ -1,3 +1,5 @@
+import { BOARD_PADS, ESP32 } from "../parts/esp32";
+import { LM75, OLED } from "../parts/i2c";
 import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { componentOf } from "../parts/user";
@@ -389,6 +391,8 @@ export const W_CAPACITOR_BIG = "Over 10 µF is more than a small ceramic holds, 
 export const W_2N2222 = "In a plastic TO-92 case it is sold as the PN2222A, drawn here (E-B-C). A P2N2222A has collector and emitter swapped, and the metal 2N2222 has its pins in a triangle";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
+const W_MODULE = "Modules come with their pins in different orders: check yours against GND, VCC, SCL, SDA. Its board is larger than the pin header shown";
+export const W_BOARD = "The board's footprint comes from Espressif's own KiCad library: install it from KiCad's Plugin and Content Manager, or place two 1x19 pin sockets 25.4 mm apart";
 export const W_IDEAL = "Ideal simulation blocks with no physical part: left out, so their connections are missing from the board";
 
 const header = (n: number, value: string, warn?: string): Spec => ({ fp: HDR(n), sym: `Connector_Generic:Conn_01x${String(n).padStart(2, "0")}`, value, warn });
@@ -561,6 +565,13 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "phototransistor":
       // a 5 mm LED case, collector at the flat (SFH 300, BPW40)
       return { fp: LED5, sym: "Device:Q_Photo_NPN", value: "Phototransistor", warn: W_PINOUT };
+
+    case OLED:
+      return header(4, "OLED 128x64 SSD1306 I2C", W_MODULE);
+    case LM75:
+      return header(4, "LM75A module", W_MODULE);
+    case ESP32:
+      return { fp: "PCM_Espressif:ESP32-DevKitC", sym: "PCM_Espressif:ESP32-DevKitC", value: "ESP32-DevKitC V4", pads: BOARD_PADS, warn: W_BOARD };
 
     // ---- off the board: wired in through a connector ----
     case "vdc":

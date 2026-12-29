@@ -194,7 +194,7 @@ function PartModal({ type }: { type: string }) {
                     <tr key={p.key}>
                       <td>{p.label}</td>
                       <td className="num">
-                        {p.kind === "select" ? p.options?.find((o) => o.value === p.default)?.label : p.default || "—"} {p.kind !== "select" ? p.unit : ""}
+                        {p.kind === "select" ? p.options?.find((o) => o.value === p.default)?.label : p.kind === "code" ? "A blink program" : p.default || "—"} {p.kind !== "select" ? p.unit : ""}
                       </td>
                     </tr>
                   ))}

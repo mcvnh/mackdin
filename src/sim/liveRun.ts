@@ -47,13 +47,21 @@ export class LiveRun {
   private length = 0;
   private points = 0;
   private vectors = 0;
-  private nl!: NetlistResult;
-  private circuit!: Circuit;
+  protected nl!: NetlistResult;
+  protected circuit!: Circuit;
   private sig = "";
   /** where to carry on from when an edit left nothing on screen to read */
   private last: Moment | null = null;
 
   constructor(private engine: LiveEngine) {}
+
+  /** changes to a deck before it runs: a board's pins, as its program has set them (src/board/host.ts) */
+  dress?: (deck: string, origin: number) => string;
+
+  /** when the present run started: ngspice counts its time from there */
+  get startedAt() {
+    return this.origin;
+  }
 
   get netlist() {
     return this.nl;
@@ -175,7 +183,8 @@ export class LiveRun {
       // without a state to hold, only the tolerances can change
       if (!carry && k > 0 && !TRIES[k].options) continue;
       try {
-        s = await this.engine.open(buildDeck(this.nl, { step: this.step, length: this.length, carry, ...TRIES[k] }), first);
+        const deck = buildDeck(this.nl, { step: this.step, length: this.length, carry, ...TRIES[k] });
+        s = await this.engine.open(this.dress ? this.dress(deck, this.origin) : deck, first);
         if (TRIES[k].options) this.loosened = true;
       } catch (e) {
         if (e instanceof LiveEngineLost) throw e;

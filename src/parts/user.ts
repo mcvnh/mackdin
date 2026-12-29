@@ -2,6 +2,7 @@
  * User-made components: a ComponentDef (pure data) becomes a part like any other, with a
  * generated box symbol and a SPICE subcircuit generated from its inner circuit.
  */
+import { boardOf } from "./esp32";
 import { toWorld, uid, type Circuit, type ComponentDef, type PortSide, type Pt, type SymbolStyle } from "../model/types";
 import { parseSpice, renameSpice } from "./spiceImport";
 import { generateNetlist } from "../model/netlist";
@@ -427,6 +428,7 @@ export function validateComponent(d: ComponentDef): string[] {
   const errs: string[] = [];
   if (!d.name.trim()) errs.push("Give the component a name.");
   if (!/^[A-Za-z]{1,4}$/.test(d.prefix)) errs.push("The name prefix must be 1 to 4 letters, like U or AMP.");
+  if (boardOf(d.circuit)) errs.push("A programmable board can't be inside a component. Take it out, and put it on the schematic that uses the component.");
   if (!d.ports.length) errs.push("Add at least one Component pin to the circuit.");
   const names = new Set<string>();
   for (const p of d.ports) {

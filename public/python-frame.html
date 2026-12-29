@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The sandbox that programs on a simulated board run in (src/board/client.ts opens it). It is shown nowhere.
+         The page around it gives it sandbox="allow-scripts", so it has no origin: it can't read this site's pages,
+         storage or cookies. This policy adds that it can't load or send anything either. public/_headers
+         sends the same one. The script's hash has to match: tests/security-headers.test.ts checks it. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'" />
+    <title>MackDin</title>
+  </head>
+  <body>
+    <script>
+      let started = false;
+      onmessage = (e) => {
+        if (e.source !== parent || started) return;
+        started = true;
+        const { runtime, loader, wasm, machine, code, port } = e.data;
+        const url = (body, type) => URL.createObjectURL(new Blob([body], { type }));
+        const start = `onmessage = ({ data: m }) => pythonRuntime({ ...m, load: () => import(m.loader), onReady: () => postMessage("ready") }).catch((e) => postMessage("failed: " + e))`;
+        const worker = new Worker(url(`${runtime}\n${start}`, "text/javascript"));
+        const tell = (m) => parent.postMessage({ python: String(m).slice(0, 500) }, "*");
+        worker.onmessage = (m) => tell(m.data);
+        worker.onerror = (m) => tell("failed: " + m.message);
+        worker.postMessage({ loader: url(loader, "text/javascript"), wasm: url(wasm, "application/wasm"), machine, code, port }, [port]);
+      };
+      parent.postMessage({ python: "open" }, "*");
+    </script>
+  </body>
+</html>

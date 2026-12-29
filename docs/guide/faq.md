@@ -20,7 +20,7 @@ With [Getting started](getting-started.md), or by opening an example.
 ## Features
 
 **Can I simulate an Arduino or another microcontroller?**
-Not its program. You can stand in for one output pin with a **Pulse** source: the **3.3 V logic** and **5 V logic** buttons set suitable levels.
+An ESP32, yes: MackDin runs MicroPython on a simulated [ESP32 board](code.md). It doesn't run Arduino C++ or programs for other boards. For those you can stand in for one output pin with a **Pulse** source: the **3.3 V logic** and **5 V logic** buttons set suitable levels.
 
 **A part I need isn't in the list. What can I do?**
 [Import its SPICE model](components.md#import-a-spice-model), or use a similar built-in part and change its values.

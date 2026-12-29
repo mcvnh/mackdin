@@ -39,7 +39,7 @@ function paramRow(q: ParamDef) {
     q.kind === "range" && `Slider, ${q.min ?? 0} to ${q.max ?? 100}`,
     q.help && cell(q.help),
   ].filter(Boolean);
-  return row(cell(q.label), code(q.key), def ? code(def.value) : code(q.default), cell(q.unit ?? ""), notes.join(". "));
+  return row(cell(q.label), code(q.key), def ? code(def.value) : q.kind === "code" ? "a program that blinks GPIO 2" : code(q.default), cell(q.unit ?? ""), notes.join(". "));
 }
 
 function partsPage() {

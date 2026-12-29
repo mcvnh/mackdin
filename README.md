@@ -53,17 +53,17 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-100 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+103 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
 | Passive | Resistor, capacitor, electrolytic capacitor, inductor, potentiometer (live slider), transformer, quartz crystal, lamp, fuse (blows when overloaded), buzzer, loudspeaker, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), voltage-controlled switch, 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
 | Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, exponential, split supply (±V), current sources (DC, sine, pulse, piecewise-linear), batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
-| Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor |
+| Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor, I2C temperature sensor (LM75A) |
 | Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, bridge rectifier, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models (including the IRLZ44N, IRF540N, AO3400A, IRF9540N and AO3401A power MOSFETs), N/P JFETs, thyristor (SCR), TRIAC, DIAC |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
-| ICs | 555 timer, 78xx, LM317 and AMS1117 regulators, optocoupler |
+| ICs | 555 timer, 78xx, LM317 and AMS1117 regulators, optocoupler, ESP32 board you program in MicroPython, I2C OLED display |
 | Logic | NOT, buffer, tri-state buffer, AND, NAND, OR, NOR, XOR, XNOR, 3-input AND and OR, Schmitt-trigger inverter, SR latch, D, JK and T flip-flops, 4017 decade counter, 4-bit binary counter, logic input and logic probe |
 | Controlled sources | VCVS, VCCS, CCVS, CCCS, behavioural source (a formula) |
 | Probes & wiring | Ground, net label, component pin, note, voltage probe, voltmeter and ammeter (with a reading on the schematic: DC, RMS, peak or peak-to-peak), ohmmeter, wattmeter (real power and power factor), loop gain probe (phase and gain margin) |
@@ -225,7 +225,7 @@ The component then sits under **My components** at the top of the parts list. Pl
 - **Versions:** placed copies keep the version they were placed with until you choose **Update to version N** on them, so changing a component never breaks a finished circuit. When you update, wires follow pins that moved. Where a wire can't follow without touching another, a pair of net labels makes the connection instead.
 - **Sharing:** saved circuits, files and share links carry copies of the components they use, so they open anywhere. Someone who opens one can choose **Add to My components**.
 - **Your account:** when you're signed in, up to 20 of My components are kept in your account too and follow you to other devices. The newest version of each wins, and deleting one while signed out deletes it from your account the next time you sign in. Beyond 20, the rest stay in this browser, or in Google Drive if you connect it. Components from one account are never sent to another account that signs in on the same browser.
-- Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code.
+- Components can contain other components. They're stored as data and turned into SPICE subcircuits by the app, so opening someone else's circuit never runs their code. The program of an ESP32 board in it starts only when you press **Run code**, and runs in a sandbox that can't reach your circuits, your account or the network.
 
 #### Symbol editor
 
@@ -259,13 +259,18 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 22 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 27 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
 - **ICs:** 555 LED blinker, 7805 and LM317 regulators.
 - **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier, phase margin with a capacitive load.
 - **Logic and transistors:** RGB colour mixing, Schmitt trigger vs plain inverter, common-emitter amplifier, CMOS inverter transfer curve.
+- **Programmable board:** ESP32 programs that blink an LED, read a button, switch a night light, show a sensor's temperature on a display and set a fan's speed.
+
+### Programming an ESP32 board
+
+Place an **ESP32 board**, wire it, double-click it to write MicroPython, and press **Run code**: the program and the circuit then run together in real time. It has digital pins, analog inputs, PWM, I2C with an OLED display and a temperature sensor, `time` and `print()`; Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. The [guide](docs/guide/code.md) has the details. The program runs in a sandboxed frame, and only when you press the button.
 
 ### Lessons
 
@@ -370,10 +375,10 @@ npx wrangler deploy
 
 ## Limitations
 
-- 100 built-in parts, plus the ones you make or import. There is no community part library yet.
+- 103 built-in parts, plus the ones you make or import. There is no community part library yet.
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Without an account, saved circuits live in one browser, so use Export all and Import to move them. A circuit open in two tabs or devices doesn't update live: if it was changed elsewhere, Save asks which version to keep.
 
 ## Licences
 
-MackDin is released under the [MIT License](LICENSE). It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package. Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).
+MackDin is released under the [MIT License](LICENSE). It bundles ngspice (BSD-3-Clause) through the MIT-licensed `eecircuit-engine` package, and MicroPython (MIT). Third-party notices are in [`LICENSES/THIRD_PARTY.md`](LICENSES/THIRD_PARTY.md).

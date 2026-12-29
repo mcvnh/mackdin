@@ -7,6 +7,7 @@ import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel } from "../parts/library";
 import { opampStresses } from "./opamp";
+import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
@@ -218,6 +219,60 @@ function regulatorOf(p: PartInstance): { vset: number; drop: number; ilim: numbe
   return { vset: AMS1117[v.model] ?? 3.3, drop: drop >= 0 ? drop : 1.1, ilim: parseSpice(v.ilim ?? "") || 1 };
 }
 
+/** The voltages a board's pins take. */
+function boardStresses(p: PartInstance): Stress[] {
+  return BOARD_PINS.flatMap((q, k): Stress[] => {
+    if (q.kind === "5v")
+      return [
+        {
+          pins: [k, GND_PINS[0]],
+          max: V5_MAX,
+          what: "on 5V",
+          advice: "",
+          say: (r) => ({ limit: `about ${V5_MAX} V on 5V`, message: `${p.name}'s 5V pin has ${eng(r.max, "V", 3)} on it. It is meant for 5 V: the regulator behind it turns the rest into heat, and the capacitors there are rated for 10 V. Bring the voltage down to 5 V first.` }),
+        },
+        {
+          pins: [GND_PINS[0], k],
+          max: -PIN_MIN_V,
+          what: "below GND on 5V",
+          advice: "",
+          say: (r) => ({ limit: "0 V on 5V", message: `${p.name}'s 5V pin is ${eng(r.max, "V", 3)} below its GND: the supply is the wrong way round. A real board would be damaged.` }),
+        },
+      ];
+    if (q.gpio === undefined && q.kind !== "3v3" && q.kind !== "en") return [];
+    const pin = q.gpio === undefined || q.kind === "flash" ? q.name : `GPIO ${q.gpio}`;
+    const end = "A real board would be damaged.";
+    return [
+      {
+        pins: [k, GND_PINS[0]],
+        max: PIN_MAX_V,
+        what: `on ${pin}`,
+        advice: "",
+        say: (r) => ({ limit: `${PIN_MAX_V} V on ${pin}`, message: `${p.name}'s ${pin} has ${eng(r.max, "V", 3)} on it, over the ${PIN_MAX_V} V it takes. ${end} Its pins work at 3.3 V: use a voltage divider or a level shifter.` }),
+      },
+      {
+        pins: [GND_PINS[0], k],
+        max: -PIN_MIN_V,
+        what: `below GND on ${pin}`,
+        advice: "",
+        say: (r) => ({ limit: `${PIN_MIN_V} V on ${pin}`, message: `${p.name}'s ${pin} is ${eng(r.max, "V", 3)} below its GND, and it takes 0.3 V at most. ${end} Clamp it with a diode, or keep the signal above ground.` }),
+      },
+    ];
+  });
+}
+
+/** A board's pin that carries too much, from the current into each of its pins. */
+export function boardOverload(p: PartInstance, pinI: number[] | undefined): Overload | null {
+  if (p.type !== ESP32 || !pinI) return null;
+  // current out of 5V and 3V3 together comes from the USB socket
+  const given = -[PIN_5V, PIN_3V3].reduce((s, k) => s + Math.min(0, pinI[k] || 0), 0);
+  if (onUsb(p) && given > USB_MAX_A) return { actual: eng(given, "A", 3), limit: `${eng(USB_MAX_A, "A")} from USB`, message: `${p.name} gives ${eng(given, "A", 3)} from its 5V and 3V3 pins, more than the ${eng(USB_MAX_A, "A")} a USB port usually has: give the load a supply of its own.` };
+  const worst = busiestPin(pinI);
+  if (!worst || worst.i <= PIN_MAX_A) return null;
+  const actual = eng(worst.i, "A", 3);
+  return { actual, limit: `${eng(PIN_MAX_A, "A")} a pin`, message: `${p.name}'s pin ${worst.name} carries ${actual}, over the ${eng(PIN_MAX_A, "A")} a pin can give or take: put a resistor in series, or drive the load through a transistor.` };
+}
+
 /** The voltages a part must stay within. */
 export function stressesOf(p: PartInstance): Stress[] {
   const model = p.params.model ?? "";
@@ -250,6 +305,7 @@ export function stressesOf(p: PartInstance): Stress[] {
   if (p.type === "bridge" && vrrm)
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (p.type === "opamp_ic") return opampStresses(p);
+  if (p.type === ESP32) return boardStresses(p);
   if (isRegulator(p)) {
     const { vset, drop, ilim } = regulatorOf(p);
     const adj = p.type === "lm317";
@@ -422,7 +478,7 @@ export function overloads(
     const o = overloadOf(p, dissipation(pins, live.nodeV, i, live.pinI?.[p.id]), i, partVoltage(pins, live.nodeV));
     // a regulator with no input yet isn't "dropping out": only judge headroom once IN is powered
     const st = stressOverload(p, stressValues(p, pins, live.nodeV));
-    const merged = mergeOverloads(o, st);
+    const merged = mergeOverloads(mergeOverloads(o, st), boardOverload(p, live.pinI?.[p.id]));
     if (merged) out.set(p.id, merged);
   }
   return out;

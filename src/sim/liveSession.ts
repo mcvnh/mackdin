@@ -32,7 +32,7 @@ export class LiveEngineLost extends Error {
   }
 }
 
-interface RawSim {
+export interface RawSim {
   start(): Promise<void>;
   runSim(): Promise<ResultType>;
   setNetList(s: string): void;
@@ -56,7 +56,7 @@ export class LiveSession implements LiveEngine {
   private runs = 0;
   private fixed = 0;
 
-  private async get(): Promise<RawSim> {
+  protected async get(): Promise<RawSim> {
     if (this.sim) return this.sim;
     const { Simulation } = await import("eecircuit-engine");
     const s = new Simulation() as unknown as RawSim;
@@ -83,11 +83,11 @@ export class LiveSession implements LiveEngine {
     await this.get();
   }
 
-  private async command(s: RawSim, cmds: string[]) {
+  protected async command(s: RawSim, cmds: string[]): Promise<{ r: ResultType; msgs: string[] }> {
     s.commandList = [" ", ...cmds];
     s.cmd = 0;
     const r = await s.runSim();
-    return { r, msgs: s.getError().map((m) => m.trim()).filter((m) => m && !ROUTINE.test(m)) };
+    return { r, msgs: messages(s) };
   }
 
   /** Load a netlist and run it up to `to` seconds. */
@@ -139,7 +139,8 @@ export class LiveSession implements LiveEngine {
     while (k < time.length && time[k] <= this.last) k++;
     const n = time.length - k;
     const end = time[time.length - 1];
-    if (n <= 0 || end < to * (1 - 1e-9)) throw new Error(reason(msgs));
+    // ngspice takes a step that ends within its own tolerance of the moment for having reached it
+    if (n <= 0 || end < to * (1 - 1e-5)) throw new Error(reason(msgs));
     this.last = end;
     this.points += n;
     return {
@@ -151,6 +152,9 @@ export class LiveSession implements LiveEngine {
     };
   }
 }
+
+/** What ngspice said that matters. */
+export const messages = (s: Pick<RawSim, "getError">) => s.getError().map((m) => m.trim()).filter((m) => m && !ROUTINE.test(m));
 
 function reason(msgs: string[]): string {
   const bad = msgs.filter((m) => FATAL.test(m));

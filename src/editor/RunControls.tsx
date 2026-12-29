@@ -2,7 +2,7 @@
 import { useStore } from "../store/store";
 import { eng } from "../model/units";
 import { autoRate } from "../sim/liveDeck";
-import { begin, setPaused, setSpeed, useRunning } from "../sim/running";
+import { restart, setPaused, setSpeed, useRunning } from "../sim/running";
 
 const SPEEDS = [0.01, 0.1, 0.25, 0.5, 1, 2, 5, 10];
 
@@ -22,13 +22,15 @@ export function RunControls() {
   if (viewOnly) return null;
   const auto = autoRate(circuit);
   const paused = phase === "paused";
+  /** the choice that is real time, when one of them is */
+  const real = SPEEDS.find((m) => Math.abs(auto * m - 1) < 1e-9);
   const what = phase === "loading" ? "Starting…" : phase === "waiting" ? "Waiting for a complete circuit" : phase === "error" ? "Stopped by an error" : `t = ${clock}`;
   return (
     <div className="view-badge running" role="group" aria-label="Running simulation">
       <button className="run-btn" disabled={phase !== "running" && !paused} title={paused ? "Go on" : "Pause"} aria-label={paused ? "Go on" : "Pause"} onClick={() => setPaused(!paused)}>
         {paused ? "▶" : "❚❚"}
       </button>
-      <button className="run-btn restart" title="Start again from time 0" aria-label="Restart" onClick={begin}>
+      <button className="run-btn restart" title="Start again from time 0" aria-label="Restart" onClick={restart}>
         ⟲
       </button>
       <span className="run-clock" data-testid="run-clock">
@@ -38,7 +40,7 @@ export function RunControls() {
         className="run-speed"
         aria-label="Speed"
         title="Simulated time per second"
-        value={String(speed)}
+        value={speed === "real" && real !== undefined ? String(real) : String(speed)}
         onChange={(e) => setSpeed(e.target.value === "real" ? "real" : Number(e.target.value))}
       >
         {SPEEDS.map((m) => (
@@ -46,7 +48,7 @@ export function RunControls() {
             {perSecond(auto * m)}
           </option>
         ))}
-        {!SPEEDS.some((m) => Math.abs(auto * m - 1) < 1e-9) && <option value="real">Real time</option>}
+        {real === undefined && <option value="real">Real time</option>}
       </select>
       {slow && (
         <span className="run-slow" title={`This circuit takes longer to simulate: it runs at ${slow} instead of ${perSecond(rate)}. Its results are as accurate as ever.`}>

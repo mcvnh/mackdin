@@ -149,7 +149,7 @@ export function checkBoard(nl: BoardNetlist, b: Perfboard): BoardCheck {
         problems.push({ kind: "overlap", text: `${placed[i].part.ref} and ${placed[j].part.ref} are in each other's way.`, at: [placed[i].pads[0], placed[j].pads[0]] });
     }
     for (const l of b.links)
-      if (l.kind === "jumper")
+      if (l.kind === "jumper" && !placed[i].shape.raised)
         for (const p of l.points)
           if (p.x > r.x1 && p.x < r.x2 && p.y > r.y1 && p.y < r.y2 && !placed[i].pads.some((q) => q.x === p.x && q.y === p.y))
             problems.push({ kind: "covered", text: `A jumper ends in ${holeName(p, b)}, under ${placed[i].part.ref}.`, at: [p] });

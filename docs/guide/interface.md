@@ -12,7 +12,7 @@ This page names every part of the editor and says what it does.
 | 4 | **Properties panel** | Settings of whatever is selected. With nothing selected: the circuit's title, notes, image download and component |
 | 5 | **Simulation panel** | What to simulate, and the **Live** switch |
 | 6 | **Hint line** | What you can do with the current tool |
-| 7 | **Bottom panel** | The **Results**, **Netlist**, **Log** and **Notes** tabs, and the status of the last run |
+| 7 | **Bottom panel** | The **Results**, **Netlist**, **Log** and **Notes** tabs, a **Code** tab for a circuit with an [ESP32 board](code.md), and the status of the last run |
 
 Drag the top edge of the bottom panel to resize it.
 

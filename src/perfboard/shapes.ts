@@ -8,7 +8,7 @@ import { PITCH } from "./layout";
  * side, with y down and pad 1 at the origin (as in KiCad).
  */
 
-export type Look = "axial" | "radial" | "disc" | "led" | "box" | "dip" | "to92" | "to220" | "header" | "terminal" | "button" | "trimmer" | "can" | "display";
+export type Look = "axial" | "radial" | "disc" | "led" | "box" | "dip" | "to92" | "to220" | "header" | "terminal" | "button" | "trimmer" | "can" | "display" | "board";
 
 export interface Shape {
   look: Look;
@@ -26,6 +26,8 @@ export interface Shape {
   drill?: number;
   /** sits on a breakout board, since it is only made for surface mounting */
   adapter?: boolean;
+  /** stands on its pins, with room for wires under it */
+  raised?: boolean;
   /** no shape is known: drawn as a pin header */
   unknown?: boolean;
 }
@@ -176,6 +178,15 @@ export function shapeOf(fp: string, used: string[] = [], span?: number): Shape {
       height: 4,
     });
   if (/^Diode_Bridge_Vishay_KBL/.test(name)) return row("box", 4, 2, { x1: mm(-2.1), y1: mm(-4.15), x2: mm(17.4), y2: mm(2.35) }, 18, { drill: 1.4 });
+  // Espressif's drawing: two rows of 19, 25.4 mm apart, on a board of 27.94 by 48.26 mm, with the antenna beyond it
+  if (/^ESP32-DevKitC/.test(name))
+    return withRoom({
+      look: "board",
+      pads: Array.from({ length: 38 }, (_, i) => ({ n: String(i + 1), x: i < 19 ? 0 : 10, y: i < 19 ? i : 37 - i })),
+      body: { x1: -0.5, y1: -0.5 - mm(6.04), x2: 10.5, y2: 18.5 },
+      height: 12,
+      raised: true,
+    });
   const dipPins = num(name, /^DIP-(\d+)/);
   if (dipPins >= 4 && dipPins % 2 === 0 && dipPins <= 64) return dip(dipPins, { height: 4 });
   // the three legs of a TO-92 are 1.27 mm apart: they are spread to a hole each. Its flat side faces down

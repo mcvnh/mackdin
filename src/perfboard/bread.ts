@@ -20,7 +20,7 @@ const covers = (r: Rect, p: Pt) => p.x > r.x1 && p.x < r.x2 && p.y > r.y1 && p.y
 const wish = (strip: string, nl: BoardNetlist) => (railSign(strip) === "+" ? nl.supply : railSign(strip) === "−" ? "GND" : undefined);
 
 /** Parts that only fit across the gap go in first. */
-const acrossGap = (s: Shape) => s.look === "dip" || s.look === "display";
+const acrossGap = (s: Shape) => s.look === "dip" || s.look === "display" || s.look === "board";
 
 /** What is plugged in where. */
 class Bench {
@@ -28,6 +28,8 @@ class Bench {
   net = new Map<string, string>();
   used = new Set<string>();
   rooms: Rect[] = [];
+  /** those with no room for a wire under them */
+  low: Rect[] = [];
   constructor(
     readonly b: Perfboard,
     readonly nl: BoardNetlist,
@@ -56,11 +58,13 @@ class Bench {
       const n = q.net === undefined || this.nl.mains.has(q.net) ? BLOCKED : q.net;
       this.net.set(s, this.net.has(s) && this.net.get(s) !== n ? BLOCKED : n);
     }
-    this.rooms.push(rectOnBoard(p.shape.room, p.place));
+    const room = rectOnBoard(p.shape.room, p.place);
+    this.rooms.push(room);
+    if (!p.shape.raised) this.low.push(room);
   }
   /** holes of a strip that a wire can still go into */
   free(strip: string, also?: Rect): Pt[] {
-    return stripHoles(this.b, strip).filter((h) => !this.used.has(at(h)) && !this.rooms.some((r) => covers(r, h)) && !(also && covers(also, h)));
+    return stripHoles(this.b, strip).filter((h) => !this.used.has(at(h)) && !this.low.some((r) => covers(r, h)) && !(also && covers(also, h)));
   }
 }
 
@@ -109,7 +113,7 @@ function spot(part: BoardPart, bench: Bench, noise: () => number): BoardPlace | 
           const pads = new Set(turned.map((q) => `${x + q.x},${y + q.y}`));
           const strips = new Set(mine.keys());
           for (let cx = Math.max(0, Math.ceil(room.x1)); cx <= Math.min(b.cols - 1, room.x2); cx++) for (const cy of [5, 12]) strips.add(stripOf(b, { x: cx, y: cy })!);
-          for (const s of strips) if ((mine.has(s) || bench.net.has(s)) && !bench.free(s, room).some((h) => !pads.has(at(h)))) continue next;
+          for (const s of strips) if ((mine.has(s) || bench.net.has(s)) && !bench.free(s, shape.raised ? undefined : room).some((h) => !pads.has(at(h)))) continue next;
           score += noise();
           if (!best || score < best.score) best = { score, place: { x, y, rot: rot as Rot, ...(span !== undefined && span !== usual.span!.usual ? { span } : {}) } };
         }

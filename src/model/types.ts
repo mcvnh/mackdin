@@ -152,7 +152,8 @@ export type PortSide = "left" | "right" | "top" | "bottom";
 
 /**
  * A component the user made from a circuit. Pure data: it becomes a SPICE subcircuit generated
- * by the app, so opening someone's circuit never runs their code.
+ * by the app, so opening someone's circuit never runs their code. (A programmable board's code runs only
+ * when the reader presses Run code, in a sandbox: src/board/client.ts.)
  */
 export interface ComponentDef {
   /** stable across versions */

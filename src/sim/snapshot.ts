@@ -28,7 +28,7 @@ export function opFromValues(nl: NetlistResult, circuit: Circuit, names: string[
   let pinI: Record<string, number[]> | undefined;
   if (nl.pinVectors.size) {
     pinI = {};
-    for (const [id, vecs] of nl.pinVectors) pinI[id] = vecs.map((v) => val(v) ?? NaN);
+    for (const [id, vecs] of nl.pinVectors) pinI[id] = vecs.map((v) => (v ? (val(v) ?? NaN) : 0));
   }
   const partCh: Record<string, number[]> = {};
   for (const [id, vecs] of nl.channelVectors) partCh[id] = vecs.map((v) => val(v) ?? NaN);

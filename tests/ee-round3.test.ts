@@ -99,6 +99,8 @@ describe("EE-17: a copy joins nothing on the board", () => {
   it("keeps the connections inside what is copied, however often it is pasted", () => {
     for (const ex of EXAMPLES) {
       const c = ex.build();
+      // a circuit has one programmable board, so its copy comes without (tests/esp32.test.ts)
+      if (c.parts.some((p) => p.type === "esp32")) continue;
       open(c);
       st().set({ selParts: c.parts.map((p) => p.id), selWires: c.wires.map((w) => w.id) });
       st().copy();

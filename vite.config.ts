@@ -14,7 +14,7 @@ const api = process.env.OC_API;
 // Cloudflare serves public/privacy.html at /privacy (its default html_handling); do the same here.
 const legalPage = (req: { url?: string }, _res: unknown, next: () => void) => {
   const path = req.url?.split("?")[0].replace(/\/$/, "");
-  if (path === "/privacy" || path === "/terms") req.url = `${path}.html`;
+  if (path === "/privacy" || path === "/terms" || path === "/python-frame") req.url = `${path}.html`;
   next();
 };
 const cleanUrls: Plugin = {
@@ -51,7 +51,8 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 - Live simulation: node voltages on the wires, current dots, glowing LEDs and lamps, spinning motors, fuses that blow, and warnings for parts driven past their rating (resistor power, LED current, transistor and regulator dissipation against their package).
 - Analyses: DC operating point, DC sweep, AC magnitude and phase, transient, and "sweep a value" (a list, a log or linear range, a tolerance, or a Monte-Carlo run) with the curves overlaid.
 - Results: plots with cursors, automatic measurements (−3 dB corner, peak and Q, roll-off slope; peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot), a spectrum view, CSV export, and playback of a transient run on the schematic.
-- Parts (99): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, meters and probes.
+- Parts (103): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, an ESP32 board, meters and probes.
+- Programmable board: an ESP32 (DevKitC) that runs MicroPython in the browser while the circuit is simulated: digital pins, analog inputs, PWM, I2C (an OLED display and a temperature sensor), time and print(). Buttons on the schematic reach the code, and its pins drive the circuit ([guide](${site}/help/code)). No Wi-Fi, Bluetooth, SPI or Arduino C++.
 - Own parts: import SPICE models (.model / .subckt) and turn a circuit into a reusable component with its own symbol.
 - Saving and sharing: circuits are kept in the browser (export all to a file), or in an account when signed in. Share a circuit as a link or embed it in a web page.
 - Breadboard layout: turn a schematic into a layout on a 400 or 830 point solderless breadboard, with parts placed and jumper wires worked out automatically ([guide](${site}/help/breadboard)).
@@ -62,7 +63,7 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 
 ## Optional
 
-- 22 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, engine management, sensors, a 555 blinker, regulators, op-amp slew rate, stability and amplifiers, logic, a common-emitter amplifier and a CMOS inverter.
+- 27 example circuits are under Examples in the app: filters, rectifiers, relays and motors, house wiring with an RCD, engine management, sensors, a 555 blinker, regulators, op-amp slew rate, stability and amplifiers, logic, a common-emitter amplifier, a CMOS inverter, and five programs for an ESP32 (blink, button, night light, thermometer with a display, fan speed).
 - Limits: a transient run the simulator gives up on part-way is shown up to where it stopped. Without an account, saved circuits live in one browser.
 `;
 

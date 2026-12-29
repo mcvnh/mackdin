@@ -1,0 +1,117 @@
+# Programming an ESP32 board
+
+Put an ESP32 board in your circuit, write a program for it in MicroPython, and watch the two work together. Press a button on the schematic and the program sees it. Set a pin in the program and an LED lights.
+
+## Try it
+
+1. Open **Examples** and choose **ESP32: button and LED**.
+2. Double-click the board. Its program opens in the **Code** tab at the bottom.
+3. Press **Run code**.
+4. Hold **SW1**, on the schematic or in the **Actions** list. The LED goes on, and the program prints `on` beside the code.
+
+To change the program, choose **Duplicate to edit** first.
+
+## Write your own
+
+1. Drag **ESP32 board (DevKitC)** from **ICs** onto the schematic. It comes with a program that blinks GPIO 2.
+2. Connect one of its **GND** pins to ground, and wire the pins you need.
+3. Double-click the board, edit the code and press **Run code**, or `Ctrl`+`Enter` (`Cmd`+`Enter` on a Mac) while you type.
+
+The program is part of the circuit: it is saved, shared and exported with it. Changing it doesn't affect a program that is already running, so press **Run the new code** to use the change.
+
+**Stop** ends the program. The circuit runs on, and the pins stay as the program left them.
+
+> A program never starts by itself, also not in a circuit someone sent you. When you run one, it runs in a closed-off part of your browser, without access to your circuits, your account or the internet.
+
+## What a program can use
+
+| Module | What works |
+| --- | --- |
+| `machine.Pin` | `IN`, `OUT`, `OPEN_DRAIN`, `PULL_UP`, `PULL_DOWN`, `value()`, `on()`, `off()`, `toggle()` |
+| `machine.ADC` | `read()`, `read_u16()`, `read_uv()`, `atten()`, `width()` |
+| `machine.PWM` | `freq()`, `duty()`, `duty_u16()`, `duty_ns()`, `deinit()` |
+| `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
+| `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
+| `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
+| Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
+
+The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
+
+**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, interrupts, timers, `asyncio`, and Arduino C++. A program that uses one of them stops with a message that says so.
+
+## The pins
+
+| Pins | Use |
+| --- | --- |
+| 4, 13, 14, 16 to 19, 21 to 23, 25 to 27, 32, 33 | Anything digital |
+| 32 to 36, 39 and 0, 2, 4, 12 to 15, 25 to 27 | Analog input |
+| 34, 35, 36, 39 | Input only, without a pull-up or pull-down |
+| 0, 2, 5, 12, 15 | They work, but on a real board their level at power-up changes how it starts. With a pull-up on 12 or a pull-down on 0 it doesn't start your program |
+| 1, 3 | The USB serial port of a real board |
+| CLK, CMD, D0 to D3 | Taken by the board's own memory: a program can't use them |
+
+- A pin gives 0 V or the board's supply, 3.3 V. Keep its current under 20 mA: 40 mA is the most it can give, and it can take less than that, about 28 mA. Drive motors, relays and lamps through a transistor.
+- **More than 3.6 V on a pin damages a real board.** MackDin puts a warning on the board when that happens.
+- An analog input reads up to 3.3 V, as in MicroPython 1.26 and later. In older versions it reads only up to about 1 V unless you create it with `atten=ADC.ATTN_11DB`, so it is safest to always write that. The simulated input is ideal; a real one is less exact, most of all near 0 V and 3.3 V.
+- Some boards print **VP**, **VN**, **TX** and **RX** at pins 36, 39, 1 and 3. On boards with a WROVER module, 16 and 17 are taken.
+- **EN** resets the board. Pull it low and the program stops; let go and it starts again.
+- **USB power**, in the board's properties, feeds its **5V** and **3V3** pins. Set it to **Not plugged in** to power the board from your circuit. **Never use both at once:** that can damage a real board or its supply.
+
+## A display and a sensor
+
+Two modules talk to the board over I2C, a bus of two wires: the **OLED display 128×64 (SSD1306)** and the **Temperature sensor (LM75A)**. Connect **SCL** and **SDA** of each to the same two pins of the board, **VCC** to **3V3** and **GND** to ground. Example: **ESP32: thermometer with a display**.
+
+```python
+from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+oled = SSD1306_I2C(128, 64, i2c)
+oled.text("Hello", 0, 0)
+oled.show()
+```
+
+- On a real board, install the display's driver once: `import mip; mip.install("ssd1306")`.
+- `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
+- The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
+
+## Time
+
+The program and the circuit share one clock, so `sleep(1)` is a second of the simulation. The speed at the top left starts at real time. Choose a slower one to watch something quick.
+
+Three things to know:
+
+- **Use `time.sleep_ms()` in loops.** Without it a loop that watches a pin takes more work than your computer can do in real time.
+- **A loop that does nothing**, such as `while True: pass`, stops simulated time. The Code tab says so, and **Stop** ends it.
+- **PWM is hard work for the simulator.** Small loads run at real time up to about 1 kHz. A motor with a MOSFET needs about 100 Hz. Above 20 kHz the program stops with a message.
+
+Calculations take no simulated time. Pin changes, readings and `print()` take a little, but not exactly as long as on a real board, so don't use the simulation to judge signals of a few microseconds.
+
+## Record it and play it back
+
+**Record 3 s**, next to **Run code**, runs the program for that long as fast as the simulator can, and shows the result as a transient run: plot it, measure it with cursors, or press **▶ Play on schematic** to watch it at any speed. The length is the **Stop time** of the **Transient** analysis, or 3 s until you set one.
+
+You can't press a button on the schematic during a recording. Give a push button a **Transient: press for** time instead.
+
+## Where it doesn't run
+
+With **Live values** set to **Steady**, and when you run a DC, AC, noise or transient analysis yourself, the program doesn't run and every pin is an open input. It doesn't run in lessons or with a custom netlist either.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| An error in red, and a marked line | The last line says what is wrong. The marked line is where |
+| "GPIO 19 isn't connected to anything" | The program reads a pin with no wire on it. Check the number |
+| A button that always reads 0 | Add `Pin.PULL_UP` and connect the button between the pin and ground |
+| "runs at 200 ms/s" | The circuit is slower than real time. Lower the PWM frequency, or sleep longer in loops |
+| "Waiting for a complete circuit" | Something is missing, such as ground. The Log tab names it |
+| A warning about memory | The program keeps more and more: usually a list that only grows. It can have 128 MB, but a real ESP32 has less than 1 MB |
+
+## Limits
+
+One board in a circuit, not inside a component, and 16 KB of code. The output keeps the last 1,000 lines.
+
+## On a breadboard and a PCB
+
+The board is 25.4 mm wide between its pin rows, so on one breadboard it leaves free holes along one side only. [Breadboard layout](breadboard.md) places it for you. For a PCB, the [KiCad export](pcb-export.md) gives it Espressif's own footprint.

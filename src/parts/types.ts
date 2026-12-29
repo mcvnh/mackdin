@@ -5,8 +5,8 @@ export interface ParamDef {
   label: string;
   default: string;
   unit?: string;
-  /** multiline: a text area (notes on the board); color: "#rrggbb", or empty for the usual colour */
-  kind?: "text" | "select" | "range" | "multiline" | "color";
+  /** code: a program, edited in the Code tab; multiline: a text area (notes on the board); color: "#rrggbb", or empty for the usual colour */
+  kind?: "text" | "select" | "range" | "multiline" | "color" | "code";
   options?: { value: string; label: string }[];
   /** color: the ones offered beside the colour picker */
   swatches?: { value: string; label: string }[];
@@ -69,6 +69,8 @@ export interface PartDef {
   press?: Record<string, string>;
   /** unused pins are normal (a selector's spare positions): don't warn when they are left unconnected */
   sparePins?: boolean;
+  /** pins with nothing on them make no SPICE, so their currents aren't measured either */
+  skipLoose?: boolean;
   /** label position in local coords (default above box) */
   labelAt?: Pt;
 }

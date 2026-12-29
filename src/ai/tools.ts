@@ -6,6 +6,7 @@
  * wire routes are computed here, and every connection is checked so a wire can never silently
  * join the wrong nets.
  */
+import { boardOf, codeSize, ESP32, MAX_CODE } from "../parts/esp32";
 import { defaultParams, designator, getDef, isUserType, PART_MAP, userDef } from "../parts/library";
 import { componentType, collectComponents } from "../parts/user";
 import { useComponents } from "../io/components";
@@ -433,7 +434,7 @@ export function describeCircuit(c: Circuit): string {
     });
     const params = Object.entries(p.params)
       .filter(([, v]) => v !== "")
-      .map(([k, v]) => `${k}=${v}`)
+      .map(([k, v]) => `${k}=${k === "code" && p.type === ESP32 ? JSON.stringify(v) : v}`)
       .join(" ");
     lines.push(`- ${p.name}: ${p.type}${isUserType(p.type) ? ` (the user's component "${def.title}")` : ""}${params ? ` ${params}` : ""} | pins ${def.pins.map((pin, i) => `${pin.name}→${pn[i] === "0" ? "GND" : (pn[i] ?? "?")}`).join(", ")}`);
   }
@@ -776,10 +777,12 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
     case "add_part": {
       const type = String(a.type);
       const def = PART_MAP[type] ?? (isUserType(type) ? userDef(type) : undefined) ?? fail(`Unknown part type "${type}". Use a type from the parts list, or from list_components for the user's own components.`);
+      if (type === ESP32 && boardOf(c)) fail("A circuit can have one programmable board, and this one has it already.");
       const params = { ...defaultParams(def) };
       for (const [k, v] of Object.entries((a.params as Record<string, string>) ?? {})) {
         const q = def.params.find((p) => p.key === k) ?? fail(`${type} has no parameter "${k}". Its parameters: ${def.params.map((p) => p.key).join(", ") || "none"}.`);
         if (q.options && !q.options.some((o) => o.value === v)) fail(`${type}.${k} must be one of ${q.options.map((o) => o.value).join(", ")}.`);
+        if (q.kind === "code" && codeSize(String(v)) > MAX_CODE) fail(`The program is too long: ${MAX_CODE / 1024} KB at most.`);
         params[k] = String(v);
       }
       const wanted = typeof a.name === "string" ? a.name.trim() : "";
@@ -825,6 +828,7 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       for (const [k, v] of Object.entries((a.params as Record<string, string>) ?? {})) {
         const q = def.params.find((p) => p.key === k) ?? fail(`${part.type} has no parameter "${k}". Its parameters: ${def.params.map((p) => p.key).join(", ") || "none"}.`);
         if (q.options && !q.options.some((o) => o.value === v)) fail(`${part.type}.${k} must be one of ${q.options.map((o) => o.value).join(", ")}.`);
+        if (q.kind === "code" && codeSize(String(v)) > MAX_CODE) fail(`The program is too long: ${MAX_CODE / 1024} KB at most.`);
         params[k] = String(v);
       }
       const rename = typeof a.name === "string" ? a.name.trim() : "";

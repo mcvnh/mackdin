@@ -21,6 +21,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 | [Reading results](results.md) | Plots, cursors, measurements, meters, playback and CSV export |
 | [Sweeping values](sweeps.md) | Compare values, tolerances and worst cases |
 | [Writing a netlist](netlist.md) | Run your own SPICE text, for analyses the panel doesn't offer |
+| [Programming an ESP32 board](code.md) | Write MicroPython that reads and drives the circuit while it runs |
 | [Your own components](components.md) | Turn a circuit into a part, or import a manufacturer's model |
 | [Saving circuits](saving.md) | This browser, your account, Google Drive and files |
 | [Sharing and embedding](sharing.md) | Links, previews, and circuits in a web page |

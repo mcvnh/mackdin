@@ -20,11 +20,12 @@ MackDin lets you draw an electronic circuit in your web browser and see how it b
 
 ## Main features
 
-- **A schematic editor** with 100 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
+- **A schematic editor** with 103 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
 - **Live simulation** that updates the drawing after every edit. See [Simulating a circuit](simulation.md).
+- **A programmable ESP32 board** that runs your MicroPython while the circuit runs. See [Programming an ESP32 board](code.md).
 - **Four analyses:** operating point, DC sweep, frequency response and behavior over time.
 - **Plots** with cursors, measurements and playback on the schematic. See [Reading results](results.md).
-- **22 example circuits**, from a simple filter to a house's wiring. See [Example circuits](../reference/examples.md).
+- **27 example circuits**, from a simple filter to a house's wiring. See [Example circuits](../reference/examples.md).
 - **Six guided lessons** that ask you to predict, try and check. See [Lessons](interface.md#lessons).
 - **Your own parts**, from a circuit or a SPICE model. See [Your own components](components.md).
 - **Breadboard and perfboard layouts** to build a circuit by hand. See [Breadboard layout](breadboard.md) and [Perfboard layout](perfboard.md).
@@ -57,7 +58,7 @@ You sign in with Google or GitHub. There are no other roles or paid plans.
 
 - **It isn't proof that a design is safe.** Models are simplified. Check important designs against datasheets and on the bench, above all anything on mains voltage.
 - It doesn't lay out circuit boards. It hands the circuit to KiCad.
-- It doesn't simulate microcontroller programs.
+- Of microcontrollers it runs programs for one board, an ESP32, in MicroPython. It doesn't run Arduino C++, and Wi-Fi and Bluetooth aren't simulated.
 - Two people can't edit a circuit together at the same time.
 
 ## Next

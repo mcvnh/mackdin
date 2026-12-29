@@ -96,7 +96,7 @@ Entries that don't make sense are dropped when a file is opened.
 
 ## What opening a file does
 
-Files and links can come from anyone, so nothing in them is run as code.
+Files and links can come from anyone, so opening one never runs any code in it. An ESP32 board's program, in its `code` parameter, starts only when you press **Run code**, and then runs [closed off from the site](../guide/code.md).
 
 - Parts of an unknown type are dropped **without a message**.
 - Coordinates that aren't numbers become 0, and an invalid `rot` becomes 0.

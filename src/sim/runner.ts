@@ -226,6 +226,8 @@ export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Ci
     }
     return PALETTE[ci++ % PALETTE.length];
   };
+  /** nets with one pin on them: nothing to see on a pin that isn't used */
+  const lone = new Set([...(nl?.nets.dangling ?? [])].map(nodeVector));
   const visibleNow = r.vectors.filter((v) => next[v.name]?.visible).length;
   // what the user had picked, per signal: a sweep (or a new sweep value) keeps that selection
   const picked = new Map<string, boolean>();
@@ -250,7 +252,7 @@ export function updateTraces(r: SimResult, nl: NetlistResult | null, circuit: Ci
     // an expression was typed to be seen, until it is unticked
     if (isExpr(base) && !next[v.name] && !picked.has(base)) fresh.add(base);
     // in a frequency response, a net with no AC on it (a supply rail) is a flat line at −200 dB: off by default
-    const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base) && !(r.complex && isAcZero(v));
+    const probeDefault = probeVecs.size ? probeVecs.has(base) : v.type === "voltage" && !isInternal(base) && !lone.has(base) && !(r.complex && isAcZero(v));
     if (run) {
       const all = runs.get(base)!;
       next[v.name] = { color: shade(hue.get(base)!, all.indexOf(v.name), all.length), visible: fresh.has(base) || (next[v.name]?.visible ?? picked.get(base) ?? probeDefault) };
@@ -363,8 +365,8 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   try {
     const t0 = performance.now();
     const r = sweep ? await runSweep(st.circuit, sweep) : nl ? await simulateMain(nl, st.circuit) : await simulateWithRetry(text);
-    lastMainMs = performance.now() - t0;
     if (my !== seq) return;
+    lastMainMs = performance.now() - t0;
     const byUser = asked;
     asked = false;
     if (replaced(st.circuit)) return;
@@ -571,7 +573,7 @@ async function runLive() {
     return void useStore.setState({ liveOp: null, status: "error", simError: (e as Error).message, simHint: null });
   }
   // keep plots live too, unless the analysis is slow
-  if (kind === "op" || lastMainMs < 1500) return runMain({ fromLive: true });
+  if (lastMainMs < 1500 || (kind === "op" && lastMainMs < Infinity)) return runMain({ fromLive: true });
   // a slow analysis isn't re-run, but an error about a value the user has since fixed must still go
   const now = useStore.getState();
   if (now.status !== "error" || !now.resultNetlist?.errors.length) return;
@@ -585,6 +587,12 @@ export function scheduleLive(delay = 90) {
   timer = setTimeout(runLive, delay);
 }
 
+/** A result that live mustn't replace by itself after an edit: it was slow to make, or a program made it. */
+export function keepResult() {
+  // nor may a run that is still under way
+  seq++;
+  lastMainMs = Infinity;
+}
 export const lastRunWasSlow = () => lastMainMs >= 1500;
 
 /** Wire live simulation to store changes. Call once at startup. */

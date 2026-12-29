@@ -3,6 +3,7 @@ import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
 import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } from "./noise";
 import { flybackWarnings } from "./flyback";
+import { boardWarnings, ESP32 } from "../parts/esp32";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
 
@@ -173,6 +174,10 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       // net --[V 0]--> private pin node --> part; i(V) is the current into the part at that pin
       const vecs: string[] = [];
       emitNets = pinNets.map((net) => {
+        if (def.skipLoose && nets.dangling.has(net)) {
+          vecs.push("");
+          return net;
+        }
         const k = nextSense();
         lines.push(`Vocp${k} ${net} ocp${k} 0`);
         vecs.push(`i(vocp${k})`);
@@ -250,7 +255,8 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       );
   }
 
-  warnings.push(...flybackWarnings(c, nets));
+  warnings.push(...flybackWarnings(c, nets), ...boardWarnings(c, nets));
+  if (c.parts.filter((p) => p.type === ESP32).length > 1) errors.push("Only one programmable board can be in a circuit: remove the others.");
 
   // mains: a fuse or breaker belongs in the live lead of anything that plugs in
   const mains = c.parts.filter((p) => p.type === "mains");
