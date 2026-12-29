@@ -68,10 +68,22 @@ function mainsNets(parts: BoardPart[]): Set<string> {
   return hot;
 }
 
-/** The net most parts are supplied from: what the + of a battery or DC source feeds. */
+/** Where a circuit's DC supply comes from, the likeliest first: the part and the pin it leaves by. */
+const SUPPLIES: { types: string[]; pin: string }[] = [
+  { types: ["vdc", "battery"], pin: "+" },
+  // fed by AC: what a regulator makes of it, or else the rectifier
+  { types: ["reg78", "ldo", "lm317"], pin: "OUT" },
+  { types: ["bridge"], pin: "+" },
+];
+
+/** The net most parts are supplied from. */
 function supplyNet(parts: BoardPart[], count: Map<string, number>, mains: Set<string>): string | undefined {
-  const plus = parts.filter((p) => p.type === "vdc" || p.type === "battery").flatMap((p) => [...p.pins.values()].filter((q) => q.name === "+").map((q) => q.net));
-  return plus.filter((n) => n !== "GND" && !mains.has(n)).sort((a, b) => count.get(b)! - count.get(a)!)[0];
+  for (const { types, pin } of SUPPLIES) {
+    const nets = parts.filter((p) => types.includes(p.type)).flatMap((p) => [...p.pins.values()].filter((q) => q.name === pin).map((q) => q.net));
+    const best = nets.filter((n) => n !== "GND" && !mains.has(n)).sort((a, b) => count.get(b)! - count.get(a)!)[0];
+    if (best) return best;
+  }
+  return undefined;
 }
 
 function build(c: Circuit): BoardNetlist {

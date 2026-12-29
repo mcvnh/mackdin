@@ -2540,13 +2540,20 @@ const box = (w: number, h: number) => `M${-w} ${-h}H${w}V${h}H${-w}Z`;
  * Output: high ≈ VCC − 1.7 V, low ≈ GND. DIS shorts to GND (10 Ω) while the output is low.
  * RESET has a weak internal pull-up here, so it may be left unconnected.
  * (The ground port is "gx", not "gnd": ngspice treats a node called gnd as global ground.)
+ *
+ * An astable has no DC steady state, and the hard latch leaves the operating-point solver hunting (or
+ * hanging) for one. So at time 0, where a transient run looks for its starting point, the latch is
+ * smooth instead: it settles where the timing capacitor sits near a threshold, a fair snapshot of a
+ * running timer. Between the thresholds it still holds its state, so a live run can carry on from it.
  */
+const NE555_SMOOTH = "(0.5*(1-tanh(20*(V(trig)-V(n1)))) + 0.5*(1+tanh(20*(V(trig)-V(n1))))*0.5*(1-tanh(20*(V(thr)-V(ctrl))))*V(qd))";
+const NE555_HARD = "((V(trig) < V(n1)) ? 1 : ((V(thr) > V(ctrl)) ? 0 : ((V(qd) > 0.5) ? 1 : 0)))";
 const NE555_SUBCKT = `.subckt OC_NE555 gx trig out reset ctrl thr dis vcc
 R1 vcc ctrl 5k
 R2 ctrl n1 5k
 R3 n1 gx 5k
 Rrp vcc reset 100k
-Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ((V(trig) < V(n1)) ? 1 : ((V(thr) > V(ctrl)) ? 0 : ((V(qd) > 0.5) ? 1 : 0)))
+Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ((time > 0) ? ${NE555_HARD} : ${NE555_SMOOTH})
 Rd q qd 1k
 Cd qd 0 10p
 * output stage: sources from VCC, sinks into GND, ~10 ohm (so supply current really flows through VCC)
@@ -2558,12 +2565,10 @@ Rdl dis gx 1G
 Rq vcc gx 3k
 .ends OC_NE555`;
 
-/* An astable has no DC steady state, and the hard latch above leaves the operating-point solver
- * hunting (or hanging) for one. For op/DC/AC the latch is smooth instead: it settles where the
- * timing capacitor sits at a threshold, a fair snapshot of a running timer. */
+/* For op/DC/AC, which have no time, the latch is always the smooth one. */
 const NE555_DC_SUBCKT = NE555_SUBCKT.replace(
   /^Bq q 0 V=.*$/m,
-  "Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : (0.5*(1-tanh(20*(V(trig)-V(n1)))) + 0.5*(1+tanh(20*(V(trig)-V(n1))))*0.5*(1-tanh(20*(V(thr)-V(ctrl))))*V(qd))",
+  `Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ${NE555_SMOOTH}`,
 )
   .replace(".subckt OC_NE555 ", ".subckt OC_NE555_DC ")
   .replace(".ends OC_NE555", ".ends OC_NE555_DC");

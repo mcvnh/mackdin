@@ -106,17 +106,20 @@ test("arrow keys move a part the way they point, on both sides", async ({ page }
 test("a layout edit doesn't run the simulation again", async ({ page }) => {
   await openBoard(page);
   const time = () => page.locator(".bottom").innerText();
-  // the run that opening the example starts has to be over first
+  // the runs that opening the example starts have to be over first. There can be two, and in Firefox
+  // the panel says "Done" for about a second between them
+  const quiet = 3000;
   await expect(page.locator(".bottom")).toContainText("Transient Analysis");
   let before = "";
   await expect(async () => {
     before = await time();
-    await page.waitForTimeout(800);
+    expect(before).toContain("Done");
+    await page.waitForTimeout(quiet);
     expect(await time()).toBe(before);
   }).toPass();
   await panel(page).getByRole("button", { name: "Route the rest" }).click();
   await expect(status(page)).toContainText("15 of 15");
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(quiet);
   // the panel names the points and the time the run took, which no two runs share for long
   expect(await time()).toBe(before);
 });

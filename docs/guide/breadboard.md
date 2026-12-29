@@ -26,7 +26,7 @@ The breadboard and the [perfboard](perfboard.md) are two layouts of the same cir
 
 - Two leads in the same group of five are connected, without a wire.
 - Chips sit across the gap in the middle, so that each pin has its own group.
-- MackDin uses the rails for the supply (**+**) and ground (**−**). The supply is what a battery or DC voltage source feeds. In a circuit fed by AC, the **+** rails stay empty.
+- MackDin uses the rails for the supply (**+**) and ground (**−**). The supply is what a battery or DC voltage source feeds. In a circuit fed by AC, it is the output of the regulator, or of the bridge rectifier if there is no regulator.
 - A lead plugged into the wrong group shows up as a short circuit under **Problems**.
 
 Point at a hole to see its name, such as **e12**, and what is connected to it.

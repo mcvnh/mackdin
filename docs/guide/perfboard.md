@@ -93,6 +93,7 @@ Some parts were corrected later on 28 December 2026, so older layouts with them 
 
 - **Check every pinout against the datasheet.** It can differ between makers of the same part.
 - **Compare the printed page with your real parts and board** before you solder anything.
+- **Wire up amplifiers you don't use.** An LM358 has two and an LM324 four. **Before you build** names the pins of those left over, and what to do with them.
 - Part sizes are the usual ones. Check that each part can take its power and voltage, also when [no warning](#power-and-current) is shown.
 - **Never put mains voltage on a perfboard.** The holes are too close together. MackDin marks those connections and doesn't wire them.
 

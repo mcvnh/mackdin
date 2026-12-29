@@ -152,7 +152,11 @@ Relay coil 70 Ω, 2N2222, 1N4148 flyback, power LED. Transient 0.6 s, step 50 µ
 
 Every circuit with a 555 ends with "Done · check convergence" and "Its values can be wrong", though they were right within 1 %. It is documented for the 555 example (`docs/guide/troubleshooting.md`), but it is true of any 555 circuit, which teaches people to ignore the warning.
 
+**Fixed on 2026-12-29** (test: `tests/ee-round7.test.ts`): the 555 now finds its starting point normally.
+
 ## Missing features
+
+1, 2 and 4 were added on 2026-12-29 (test: `tests/ee-round7.test.ts`). 3 is still open.
 
 1. **Unused op-amp halves.** Job 1 leaves LM358 pins 5, 6 and 7 open. Say so under **Before you build**: join output to −, and tie + to a level.
 2. **A + rail for a regulated supply.** With AC input (job 3) no net counts as the supply, so both + rails stay empty and 5 V goes round in orange jumpers. Use the regulator's output.
@@ -171,7 +175,7 @@ Every circuit with a 555 ends with "Done · check convergence" and "Its values c
 The first two statements below were corrected with the fixes.
 
 - **electrical-design:** "MackDin sizes them with the same 2× margin" holds only up to 2.5 W (EE-31), and not on the boards (EE-30).
-- **breadboard-design:** "MackDin uses + for the main supply" holds only when a DC source or battery feeds the circuit.
+- **breadboard-design:** "MackDin uses + for the main supply" holds only when a DC source or battery feeds the circuit. Since 2026-12-29 it also holds with a regulator or bridge rectifier.
 - **Both board skills** ask for the hole of every lead by pin name. The app's checklist doesn't give that for chips (EE-35).
 - "That proves it matches the schematic, not that a pinout … is right" is borne out by EE-29. The snippet in `headless.md` runs as written.
 
