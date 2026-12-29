@@ -84,12 +84,17 @@ class Sandbox {
         no(new Stopped());
       };
       let ready = false;
+      let opened = false;
       this.heard = (e) => {
         if (e.source !== this.frame.contentWindow) return;
         const m = (e.data as { python?: unknown } | null)?.python;
         // the frame has no origin to name here; only this one window gets the message
-        if (m === "open") this.frame.contentWindow!.postMessage({ runtime, loader, wasm, machine, code, port: port2 }, "*", [port2]);
-        else if (m === "ready") {
+        if (m === "open") {
+          // once: anything after that is the program talking
+          if (opened) return;
+          opened = true;
+          this.frame.contentWindow!.postMessage({ runtime, loader, wasm, machine, code, port: port2 }, "*", [port2]);
+        } else if (m === "ready") {
           clearTimeout(timer);
           ready = true;
           ok();

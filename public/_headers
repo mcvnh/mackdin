@@ -2,7 +2,7 @@
 # Protective headers for every static file. The Worker sends the same ones with its own answers
 # (worker/securityHeaders.ts, which explains them): change both together.
 /*
-  Content-Security-Policy: script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://static.cloudflareinsights.com/; object-src 'none'; base-uri 'self'; form-action 'self'
+  Content-Security-Policy: script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/ https://static.cloudflareinsights.com/; object-src 'none'; frame-src 'self' https://accounts.google.com/gsi/ https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/; base-uri 'self'; form-action 'self'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
@@ -30,12 +30,12 @@
 # neither. The same policy is in the page itself (public/python-frame.html).
 /python-frame
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-Fqqa5hnsHQfdJEYMsK9B5UeSDw5AAwnF659XC3lbHJE=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
   Cache-Control: no-cache
   X-Robots-Tag: noindex
 /python-frame.html
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-Fqqa5hnsHQfdJEYMsK9B5UeSDw5AAwnF659XC3lbHJE=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'
   X-Robots-Tag: noindex
 
 # The owner's dashboard: never listed, never shown inside another page.

@@ -21,7 +21,7 @@ An electrical review of the finished board found four serious problems, all fixe
 
 **Still open:**
 
-- The security audit of the sandbox was started but not completed. The tests in `e2e/board.spec.ts` check that a program can't reach the site's storage or cookies, or the network with `XMLHttpRequest` or `importScripts`. WebRTC, DNS lookups and navigation of the frame are untested. The memory limit guards against accidents, not against an attack.
+- The sandbox was tested for ways out on 2026-12-29, in Chromium, Firefox and WebKit, against listeners on the same machine. **Nothing a program did arrived**, by HTTP, WebSocket, a nested worker or DNS, and WebRTC and navigation don't exist in the worker it runs in. Code in the frame around that worker, which no program was able to run, could get out by WebRTC, by navigating the frame and by DNS prefetch: those are closed now too. DNS lookups were only logged in Chromium and Firefox. This was not a full security audit: crafted input for MicroPython itself and faults in the browsers were not looked at. The memory limit guards against accidents, not against an attack.
 - With a program's loads not simulated in Steady mode, the breadboard and perfboard check only what flows without the program.
 - In a KiCad export, the board's three GND pads are joined only where they are wired.
 

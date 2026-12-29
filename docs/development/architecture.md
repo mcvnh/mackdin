@@ -107,7 +107,7 @@ Code tab, console          LiveRun and ngspice           MicroPython
 
 Python stops whenever it needs time to pass or a voltage. While it stands still, edits and clicks reach the circuit. While it works, simulated time stands still. Some of it is easy to break:
 
-- **The program may be anyone's.** It runs only in `public/python-frame.html`, a frame with no origin and a policy without network access. Everything it sends goes through `parseAsk`. Never build a netlist or a command from its text.
+- **The program may be anyone's.** It runs only in `public/python-frame.html`, a frame with no origin and a policy without network access. The site's own policy (`frame-src` in `public/_headers`) keeps that frame from being sent to another site: anything new shown in a frame has to be named there. Everything it sends goes through `parseAsk`. Never build a netlist or a command from its text.
 - **A steady pin is a sine with no swing**, not a pulse or a DC value. ngspice ignores the DC value of a source that has pulsed. And it looks for a source's next edge only after the last one it knew of, so a slow pulse makes it step over the edges of the next PWM. `PinBank.corner()` covers the period after a change.
 - **Every stop costs ngspice extra steps**, so slices of a slow circuit must not get too short.
 - **A run that starts again has other vectors.** Never join samples across `Chunk.index`.

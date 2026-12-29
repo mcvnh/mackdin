@@ -6,11 +6,14 @@
          The page around it gives it sandbox="allow-scripts", so it has no origin: it can't read this site's pages,
          storage or cookies. This policy adds that it can't load or send anything either. public/_headers
          sends the same one. The script's hash has to match: tests/security-headers.test.ts checks it. -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-PlvYtgMTCwjJTeo2dBSGgRd4vHOxpzaUiJ7orQIj3Ts=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-Fqqa5hnsHQfdJEYMsK9B5UeSDw5AAwnF659XC3lbHJE=' 'wasm-unsafe-eval' blob:; worker-src blob:; connect-src blob:; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="x-dns-prefetch-control" content="off" />
     <title>MackDin</title>
   </head>
   <body>
     <script>
+      // no policy stops WebRTC in every browser. Programs run in a worker, which has none; this page needs none
+      for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection"]) delete self[k];
       let started = false;
       onmessage = (e) => {
         if (e.source !== parent || started) return;
