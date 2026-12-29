@@ -4,6 +4,7 @@ import { defaultAnalysis } from "../src/model/types";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
 import { EXAMPLES } from "../src/io/examples";
 import { generateNetlist } from "../src/model/netlist";
+import { defaultParams, PARTS } from "../src/parts/library";
 import { sweepTarget, TEMP_ID } from "../src/sim/sweep";
 
 beforeAll(() => {
@@ -114,5 +115,34 @@ describe("circuit notes", () => {
     expect(parseCircuit({ ...base, notes: 42 }).notes).toBeUndefined();
     expect("notes" in parseCircuit(base)).toBe(false);
     expect(parseCircuit({ ...base, notes: "x".repeat(9000) }).notes).toHaveLength(5000);
+  });
+});
+
+describe("parts with settings missing from a link or file", () => {
+  const link = (type: string, params?: unknown) =>
+    fromShareHash(`#c=${compressToEncodedURIComponent(JSON.stringify({ t: "x", p: [[type, "X1", 0, 0, 0, 0, params]], w: [], a: { kind: "op" } }))}`)!;
+
+  it.each(PARTS.map((d) => [d.type, d] as const))("%s gets its defaults, and simulates as a new one does", (type, def) => {
+    const full = link(type, defaultParams(def));
+    for (const params of [undefined, null, {}]) {
+      const c = link(type, params);
+      expect(c.parts[0].params).toEqual(defaultParams(def));
+      expect(generateNetlist(c).text).toBe(generateNetlist(full).text);
+    }
+  });
+  it("keeps the settings that are given, blank ones too", () => {
+    const { params } = link("led", { color: "green", irated: "" }).parts[0];
+    expect(params).toMatchObject({ color: "green", irated: "", imax: "30m" });
+  });
+  it("fills in the parts inside a component", () => {
+    const inner = { title: "", parts: [{ id: "a", type: "led", name: "D1", x: 0, y: 0, rot: 0, mirror: false, params: {} }], wires: [], analysis: defaultAnalysis() };
+    const def = { id: "missing-inside", rev: 1, name: "Lamp", prefix: "U", ports: [], params: [{ key: "gain", default: "7" }], circuit: inner };
+    const c = parseCircuit({ title: "", parts: [{ id: "u", type: "user:missing-inside:1", name: "U1", x: 0, y: 0 }], wires: [], components: { x: def } });
+    expect(c.parts[0].params).toEqual({ gain: "7" });
+    expect(Object.values(c.components!)[0].circuit.parts[0].params.irated).toBe("20m");
+  });
+  it("drops a part named after something every object has", () => {
+    expect(link("constructor", {}).parts).toEqual([]);
+    expect(link("toString", {}).parts).toEqual([]);
   });
 });

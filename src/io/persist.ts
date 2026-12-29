@@ -2,7 +2,7 @@
 import lz from "lz-string";
 import { DEFAULT_TOLERANCE, NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
-import { knownType } from "../parts/library";
+import { defaultParams, getDef, knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
 import { collectComponents, componentType, registerComponents, withComponents } from "../parts/user";
 import { TEMP_ID } from "../sim/sweep";
@@ -119,6 +119,16 @@ function parseAnalysis(data: unknown): AnalysisConfig {
   };
 }
 
+/**
+ * A part's settings as text, with the default for each one that is missing: links written by hand or
+ * by other tools leave some out, and a part can't be drawn or simulated without them.
+ */
+function parseParams(type: string, raw: unknown): Record<string, string> {
+  const given = Object.fromEntries(Object.entries(raw ?? {}).map(([k, v]) => [k, String(v)]));
+  // added after the given ones, so a circuit that has them all reads back exactly as it was
+  return { ...given, ...Object.fromEntries(Object.entries(defaultParams(getDef(type))).filter(([k]) => !Object.hasOwn(given, k))) };
+}
+
 /** Validate and normalize anything that claims to be a circuit. */
 export function parseCircuit(data: unknown, depth = 0): Circuit {
   const raw = isCircuitFormat((data as FileV1)?.format) ? (data as FileV1).circuit : (data as Circuit);
@@ -137,7 +147,7 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
       y: Number(p.y) || 0,
       rot: ([0, 1, 2, 3].includes(p.rot) ? p.rot : 0) as Circuit["parts"][number]["rot"],
       mirror: !!p.mirror,
-      params: Object.fromEntries(Object.entries(p.params ?? {}).map(([k, v]) => [k, String(v)])),
+      params: parseParams(p.type, p.params),
     })),
     wires: raw.wires
       .filter((w) => Array.isArray(w?.points))

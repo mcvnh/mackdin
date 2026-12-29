@@ -1217,6 +1217,20 @@ test("noise and tolerance settings are still there after a reload, and can be un
   await expect(from).toHaveValue(other);
 });
 
+test("a link that leaves out its parts' settings opens and runs with the defaults", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // 5 V, 1 kΩ and a red LED, joined by labels on their pins; no part but the labels has a setting
+  const p = [["vdc", "V1", 0, 0, 0, 0], ["resistor", "R1", 100, 0, 0, 0, {}], ["led", "D1", 200, 0, 0, 0, {}], ["ground", "GND1", 0, 30, 0, 0], ["label", "N1", 0, -30, 0, 0, { net: "a" }], ["label", "N2", 70, 0, 0, 0, { net: "a" }], ["label", "N3", 130, 0, 0, 0, { net: "b" }], ["label", "N4", 170, 0, 0, 0, { net: "b" }], ["ground", "GND2", 230, 0, 0, 0]];
+  await page.goto("about:blank");
+  await page.goto(`/app#c=${lz.compressToEncodedURIComponent(JSON.stringify({ t: "Bare LED", p, w: [], a: { kind: "op" } }))}`);
+  await expect(page.locator(".title-box .title-text")).toHaveText("Bare LED");
+  // the light of the LED is what used to stop the editor, once the circuit was live
+  await expect(page.locator(".led-glow").first()).toBeVisible();
+  await expect(page.locator(".canvas-host")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("a logic circuit's truth table, with the shortest formula, sets the inputs from a row", async ({ page }) => {
   // Q = A·B̅ + A̅·B; every pin has its net's label on it
   const pins: [string, number, number][] = [["a", 30, 0], ["b", 30, 100], ["a", 170, -10], ["b", 170, 10], ["q", 230, 0], ["q", 370, 0], ["q", 370, 100]];

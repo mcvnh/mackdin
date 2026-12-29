@@ -3463,7 +3463,7 @@ export function getDef(type: string): PartDef {
 }
 
 /** True when the type is a built-in part or a user component known in this session. */
-export const knownType = (type: string) => !!PART_MAP[type] || USER_DEFS.has(type);
+export const knownType = (type: string) => Object.hasOwn(PART_MAP, type) || USER_DEFS.has(type);
 
 /** Symbol for an instance (switches change shape with state). */
 export function symbolFor(type: string, params: Record<string, string>): Symbol {
