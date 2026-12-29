@@ -346,3 +346,20 @@ test("a switch flipped while the program's circuit is starting counts", async ({
   await page.getByRole("tab", { name: "Code" }).click();
   await expect(output(page)).toContainText("high", { timeout: 10_000 });
 });
+
+test.describe("on a touch screen", () => {
+  test.use({ viewport: { width: 375, height: 480 }, hasTouch: true });
+  test("tapping by a switch's pins draws no wires", async ({ page }) => {
+    await page.goto(switched("pass"));
+    const sw = page.locator('g.part[data-part="switch"]');
+    await expect(sw).toBeVisible();
+    await page.getByRole("button", { name: "Fit to view" }).click();
+    const wires = page.locator("polyline.wire");
+    await expect(wires).toHaveCount(3);
+    const b = (await sw.boundingBox())!;
+    // within a fingertip of each pin, but not on it
+    for (const y of [b.y, b.y + b.height]) for (const dx of [-12, -9, 9]) for (const dy of [-5, 0, 5]) await page.touchscreen.tap(b.x + b.width / 2 + dx, y + dy);
+    await page.waitForTimeout(300);
+    await expect(wires).toHaveCount(3);
+  });
+});

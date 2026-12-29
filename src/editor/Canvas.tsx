@@ -35,13 +35,16 @@ type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "drag"; start: Pt; base: Circuit; before: Map<string, Pt[]>; moved: boolean; last: Pt }
   | { kind: "marquee"; start: Pt; additive: boolean }
-  | { kind: "pinwire"; start: Pt }
+  | { kind: "pinwire"; start: Pt; sx: number; sy: number }
   // touch only: two fingers zoom and pan; a tap (not a drag) places a part
   | { kind: "pinch"; d0: number; mx: number; my: number; view: { x: number; y: number; k: number } }
   | { kind: "tapplace"; sx: number; sy: number; at: Pt }
   // a push button held down on a read-only share link: let go and it springs back to `base`
   | { kind: "press"; base: Circuit };
 
+
+/** A finger that moves less than this (px) taps. */
+const TAP = 10;
 
 /** An embedded circuit inside another page: scrolling over it is meant for that page. */
 const inPage = () => !!useStore.getState().embed && window.self !== window.top;
@@ -319,7 +322,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     const pin = hitPin(st.circuit, w, tl);
     const part = hitPart(st.circuit, w);
     if (pin && !(part && st.selParts.includes(part.id) && st.selParts.length > 1)) {
-      gesture.current = { kind: "pinwire", start: pin.pos };
+      gesture.current = { kind: "pinwire", start: pin.pos, sx: e.clientX, sy: e.clientY };
       setWireStart(pin.pos);
       return;
     }
@@ -371,7 +374,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       return;
     }
     if (g.kind === "tapplace") {
-      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= 10) return;
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= TAP) return;
       // the finger moved: it's a pan from where it touched down, not a placement
       const pan: Gesture = { kind: "pan", sx: g.sx, sy: g.sy, vx: st.view.x, vy: st.view.y };
       gesture.current = pan;
@@ -470,7 +473,9 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     }
     if (g.kind === "pinwire") {
       const t = target(toWorldPt(e));
-      if (!eq(t.pt, g.start)) {
+      // a finger finds a pin from further off than a wire's end does: a tap beside one isn't a wire
+      const tap = e.pointerType === "touch" && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) <= TAP;
+      if (!tap && !eq(t.pt, g.start)) {
         finishWire(routeWire(st.circuit, g.start, t.pt));
       } else {
         // a click on a pin without dragging: select its part
