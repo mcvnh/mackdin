@@ -2857,6 +2857,15 @@ a.tbtn {
 }
 
 /* ---------- the editor opened inside another site's frame ---------- */
+.part-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
 .framed {
   display: flex;
   flex-direction: column;

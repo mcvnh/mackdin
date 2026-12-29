@@ -1,8 +1,9 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
 import { isExpr } from "./exprTraces";
 import { useStore } from "../store/store";
+import { lazyPart } from "../ui/lazyPart";
 import { apart, withSpikes } from "./measured";
 import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
@@ -97,9 +98,7 @@ export function BottomPanel() {
         <div className="tab-body">
           {tab === "plot" && <ResultsView />}
           {tab === "code" && (
-            <Suspense fallback={<div className="code-panel" />}>
-              <CodePanel />
-            </Suspense>
+            <CodePanel className="code-panel" fallback={<div className="code-panel" />} />
           )}
           {tab === "netlist" && <NetlistEditor />}
           {tab === "log" && <LogView />}
@@ -111,7 +110,7 @@ export function BottomPanel() {
 }
 
 // the editor for Python, loaded for circuits with a board
-const CodePanel = lazy(() => import("../board/CodePanel"));
+const CodePanel = lazyPart(() => import("../board/CodePanel"));
 
 function ResizeHandle() {
   const set = useStore((s) => s.set);

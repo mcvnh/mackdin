@@ -36,3 +36,34 @@ test("a part of the app that is gone after a release says to reload, and leaves 
   await page.evaluate(() => window.dispatchEvent(new Event("vite:preloadError", { cancelable: true })));
   await expect(page.locator(".toast")).toContainText("was updated while this page was open");
 });
+
+/** Opens the ESP32's code with a double-click, as people do. */
+async function openCode(page: Page) {
+  await page.goto("/app?example=esp32-blink");
+  const board = page.locator('g.part[data-part="esp32"]');
+  await board.waitFor();
+  const q = (await board.boundingBox())!;
+  await page.mouse.dblclick(q.x + q.width / 2, q.y + q.height / 2);
+  return board;
+}
+
+test("the code panel opens by itself when its file is missing for a moment", async ({ page }) => {
+  const asked = await missing(page, /\/assets\/CodePanel-[^/]+\.js/, 1);
+  await openCode(page);
+  await expect(page.getByRole("button", { name: "Run code" })).toBeVisible();
+  expect(asked.n).toBeGreaterThan(1);
+  await expect(page.locator(".toast")).toHaveCount(0);
+});
+
+for (const [what, file] of [["code panel", /\/assets\/CodePanel-[^/]+\.js/], ["breadboard", /\/assets\/BoardView-[^/]+\.js/]] as const)
+  test(`a ${what} that stays missing says so in its place, and the editor stays`, async ({ page }) => {
+    await missing(page, file, 99);
+    const board = await openCode(page);
+    if (what === "breadboard") await page.getByRole("button", { name: "Perfboard" }).click();
+    // the board's side panel needs the same file, and says so too
+    const box = page.getByRole("alert").filter({ hasText: "didn't load" }).first();
+    await expect(box).toBeVisible();
+    await expect(box).toContainText("Your circuit hasn't changed");
+    await expect(board).toBeAttached();
+    await expect(page.getByRole("button", { name: "Duplicate to edit" }).first()).toBeAttached();
+  });

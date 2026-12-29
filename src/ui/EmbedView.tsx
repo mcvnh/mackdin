@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazyPart } from "./lazyPart";
 import { create } from "zustand";
 import { Canvas } from "../editor/Canvas";
 import { BottomPanel } from "../results/Results";
@@ -14,7 +14,7 @@ import { ActionsPanel } from "./ActionsPanel";
 const useEmbed = create<{ state: "loading" | "ready" | "error"; error: string }>(() => ({ state: "loading", error: "" }));
 
 // loaded only for circuits with a layout
-const BoardView = lazy(() => import("../perfboard/BoardView"));
+const BoardView = lazyPart(() => import("../perfboard/BoardView"));
 
 const VIEWS: { id: EmbedStart; label: string }[] = [
   { id: "schematic", label: "Schematic" },
@@ -99,9 +99,7 @@ export function EmbedView({ id }: { id: string }) {
         {state === "ready" ? <div className="canvas-host" inert={boardOpen}><Canvas /></div> : <div className="embed-msg">{state === "loading" ? "Loading circuit…" : error}</div>}
         {state === "ready" && !boardOpen && <ActionsPanel embed />}
         {state === "ready" && boardOpen && (
-          <Suspense fallback={<div className="board-view" />}>
-            <BoardView />
-          </Suspense>
+          <BoardView className="board-view" fallback={<div className="board-view" />} />
         )}
       </main>
       <BottomPanel />

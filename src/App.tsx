@@ -28,6 +28,7 @@ import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
 import { requestRoute } from "./io/requests";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
+import { lazyPart } from "./ui/lazyPart";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { ActionsPanel } from "./ui/ActionsPanel";
 import { Landing } from "./ui/Landing";
@@ -47,8 +48,8 @@ const landing = location.pathname === "/" && !/[#&]c=/.test(location.hash) && !l
 const admin = /^\/admin\/?$/.test(location.pathname);
 const Admin = lazy(() => import("./admin/Admin"));
 // loaded when someone first opens the perfboard
-const BoardView = lazy(() => import("./perfboard/BoardView"));
-const BoardPanel = lazy(() => import("./perfboard/BoardPanel"));
+const BoardView = lazyPart(() => import("./perfboard/BoardView"));
+const BoardPanel = lazyPart(() => import("./perfboard/BoardPanel"));
 
 const EDITOR_TITLE = "MackDin — circuit simulator in your browser";
 
@@ -404,9 +405,7 @@ function Editor() {
         {!boardOpen && <LessonPanel />}
         {!boardOpen && <ActionsPanel />}
         {boardOpen && (
-          <Suspense fallback={<div className="board-view" />}>
-            <BoardView />
-          </Suspense>
+          <BoardView className="board-view" fallback={<div className="board-view" />} />
         )}
         <div className="status-bar" aria-live="polite" inert={boardOpen}>
           {viewing && (
@@ -446,9 +445,7 @@ function Editor() {
           ×
         </button>
         {boardOpen ? (
-          <Suspense fallback={null}>
-            <BoardPanel />
-          </Suspense>
+          <BoardPanel />
         ) : (
           <>
             <Inspector />
