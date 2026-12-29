@@ -35,7 +35,7 @@ const SPECS: { name: string; value: string; note: string }[] = [
   { name: "Engine", value: "ngspice, on your own machine", note: "Compiled to WebAssembly, so results match a desktop simulator with nothing to install." },
   { name: "Live view", value: "Updates as you edit", note: "Voltages, glowing LEDs and lamps, spinning motors, and dots of current. Conventional or electron flow." },
   { name: "Analyses", value: "Operating point, DC sweep, AC, transient", note: "Sweep any part's value, or edit the netlist for anything else ngspice can do." },
-  { name: "Parts", value: "100, with vendor models", note: "Transistors, op-amps, a 555, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
+  { name: "Parts", value: "Over 100, with vendor models", note: "Transistors, op-amps, a 555, an ESP32, regulators, logic, relays, breakers and RCDs. Import a SPICE model or make your own." },
   { name: "Assistant", value: "Describe a circuit and it builds, runs and checks it", note: "Bring your own key: Claude, OpenAI, Gemini, Ollama and more." },
   { name: "Saving", value: "Your browser, an account or Google Drive", note: "No account needed. Circuits stay in your browser unless you choose otherwise." },
   { name: "Building", value: "Breadboard, perfboard or PCB", note: "Automatic layouts to plug or solder together, a wire cutting list and a checklist, or a KiCad netlist and parts list." },
@@ -56,6 +56,7 @@ const GUIDES: { href: string; title: string; text: string }[] = [
 
 /** The page's sections, in the top bar and in the phone menu. */
 const SECTIONS: { href: string; label: string }[] = [
+  { href: "#program", label: "ESP32" },
   { href: "#videos", label: "Videos" },
   { href: "#build", label: "Boards" },
   { href: "#features", label: "Features" },
@@ -98,6 +99,13 @@ const VIDEOS: Video[] = [
 ];
 
 /** The board layouts (scripts/demo-boards.mjs). index.html describes this recording to search engines. */
+/** Made by scripts/demo-esp32.mjs. */
+const ESP32_VIDEO = { src: "/videos/esp32.mp4", poster: "/videos/esp32.jpg" };
+const PROGRAMS: { name: string; text: string }[] = [
+  { name: "Your code meets a real circuit", text: "Press a button on the schematic and the program reads it. Set a pin and the LED, the MOSFET and the motor behind it follow, simulated by ngspice." },
+  { name: "Pins, analog inputs, PWM and I2C", text: "Read a light sensor, set a fan's speed, or show a temperature on an OLED display. Mistakes come back with the line they are on." },
+  { name: "Then plug in the real one", text: "The same MicroPython runs on an ESP32 DevKitC. MackDin warns about what would damage it, and lays the circuit out on a breadboard." },
+];
 const BOARDS_VIDEO = { src: "/videos/boards.mp4", poster: "/videos/boards.jpg" };
 const BOARDS: { name: string; text: string; href: string; link: string }[] = [
   {
@@ -227,6 +235,33 @@ export function Landing() {
             </p>
           </section>
         </div>
+
+        <section id="program" className="lp-section">
+          <div className="lp-head">
+            <h2>Program an ESP32, no board needed</h2>
+            <p>Put the board in your circuit, write MicroPython and press Run code. The program and the circuit run together, in your browser.</p>
+          </div>
+          <div className="lp-build">
+            <Recording {...ESP32_VIDEO} label="An ESP32 reads a button, shows a temperature on a display and drives a motor: a 15-second recording of the editor" />
+            <div>
+              {PROGRAMS.map((b) => (
+                <div key={b.name} className="lp-board">
+                  <h3>{b.name}</h3>
+                  <p>{b.text}</p>
+                </div>
+              ))}
+              <p className="lp-board-more">
+                Wi-Fi, Bluetooth and Arduino C++ aren't simulated.{" "}
+                <a className="lp-link" href="/help/code">
+                  What works, and how to start
+                </a>
+              </p>
+              <a className="btn primary" href={exampleUrl("esp32-button")}>
+                Try it with a button and an LED
+              </a>
+            </div>
+          </div>
+        </section>
 
         <section id="videos" className="lp-section lp-band">
           <div className="lp-head">

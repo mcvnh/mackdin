@@ -49,6 +49,21 @@ test("the home page leads to the help center", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText("help center");
 });
 
+test("the home page shows the ESP32 at work, and leads to its guide and a program to try", async ({ page, request }) => {
+  await page.goto("/");
+  const program = page.locator("#program");
+  await expect(program.getByRole("heading", { level: 2 })).toContainText("ESP32");
+  const src = await program.locator("video").getAttribute("src");
+  expect((await request.head(src!)).headers()["content-type"]).toContain("video/mp4");
+  const data = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText())["@graph"];
+  const video = data.find((d: { contentUrl?: string }) => d.contentUrl?.endsWith(src!));
+  expect((await request.head(new URL(video.thumbnailUrl).pathname)).headers()["content-type"]).toContain("image/jpeg");
+  await expect(program.getByRole("link", { name: "Try it with a button and an LED" })).toHaveAttribute("href", "/app?example=esp32-button");
+  await program.getByRole("link", { name: "What works, and how to start" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(/\/help\/code/);
+});
+
 test("the home page shows the board layouts, and leads to their guides and a circuit to try", async ({ page, request }) => {
   await page.goto("/");
   const build = page.locator("#build");
@@ -127,7 +142,7 @@ test("the gallery starts short, shows the rest on request, and filters", async (
   const cards = page.locator(".lp-card");
   await expect(cards).toHaveCount(8);
   await page.getByRole("button", { name: /^Show all \d+ examples$/ }).click();
-  await expect(cards).toHaveCount(22);
+  await expect(cards).toHaveCount(27);
   await expect(page.locator(".lp-card-preview").nth(8)).toBeFocused();
   await page.getByRole("button", { name: "Sensors", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Night light (LDR)" })).toBeVisible();
