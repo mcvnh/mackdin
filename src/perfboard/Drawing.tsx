@@ -1,9 +1,10 @@
 import { createContext, memo, useContext, type ReactNode } from "react";
-import type { Perfboard, Pt } from "../model/types";
+import type { BoardLink, Perfboard, Pt } from "../model/types";
+import { BOARD_PADS, BOARD_PINS } from "../parts/esp32";
 import { at, type BoardCheck } from "./check";
-import { holeName, isBread, railSign, stripOf, WIRE_COLORS } from "./layout";
+import { holeName, isBread, railSign, same, stripOf, WIRE_COLORS } from "./layout";
 import type { Placed } from "./parts";
-import { rectOnBoard } from "./shapes";
+import { rectOnBoard, type Rect } from "./shapes";
 
 /**
  * The board and everything on it, in units of one hole. All colours are written in, so that the same
@@ -282,6 +283,44 @@ const BreadHoles = memo(function BreadHoles({ cols, rows, paper }: { cols: numbe
   );
 });
 
+/** The part of a straight wire that is under a rectangle. */
+function inside(a: Pt, b: Pt, r: Rect): [Pt, Pt][] | null {
+  let [lo, hi] = [0, 1];
+  for (const [p, d, min, max] of [
+    [a.x, b.x - a.x, r.x1, r.x2],
+    [a.y, b.y - a.y, r.y1, r.y2],
+  ]) {
+    if (!d) {
+      if (p <= min || p >= max) return null;
+      continue;
+    }
+    lo = Math.max(lo, Math.min((min - p) / d, (max - p) / d));
+    hi = Math.min(hi, Math.max((min - p) / d, (max - p) / d));
+  }
+  const on = (t: number) => (t === 0 ? a : t === 1 ? b : { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  return lo < hi ? [[on(lo), on(hi)]] : null;
+}
+
+/** The names printed beside a programmable board's pins; those in use stand out. */
+function PinNames({ p, faint, used }: { p: Placed; faint: boolean; used: Set<string> }) {
+  const mid = rectOnBoard(p.shape.body, p.place);
+  const upright = p.place.rot % 2 === 0;
+  return (
+    <g pointerEvents="none">
+      {p.pads.map((q, i) => {
+        const pin = BOARD_PINS[BOARD_PADS.indexOf(q.n)];
+        if (!pin) return null;
+        const into = upright ? { x: q.x + 0.62 * Math.sign((mid.x1 + mid.x2) / 2 - q.x), y: q.y } : { x: q.x, y: q.y + 0.52 * Math.sign((mid.y1 + mid.y2) / 2 - q.y) };
+        return (
+          <Label key={i} p={into} size={0.36} fill={faint ? INK : q.net === undefined || !used.has(q.net) ? "#94a3b8" : "#ffffff"}>
+            {pin.kind === "gnd" ? "GND" : pin.name}
+          </Label>
+        );
+      })}
+    </g>
+  );
+}
+
 const path = (pts: Pt[]) => `M${pts.map((p) => `${p.x} ${p.y}`).join("L")}`;
 
 export interface DrawingProps {
@@ -318,13 +357,25 @@ export function BoardDrawing({ board, check, side, paper, mirror, net, selParts 
       ))}
     </g>
   );
-  const jumperLayer = (
+  // a part on tall pins has room for a wire under it: those are drawn first, and dashed where they are hidden
+  const roofs = check.placed.filter((p) => p.shape.raised).map((p) => rectOnBoard(p.shape.body, p.place));
+  const hidden = new Map(
+    solder ? [] : jumpers.flatMap((l) => {
+      const parts = roofs.flatMap((r) => inside(l.points[0], l.points[l.points.length - 1], r) ?? []);
+      return parts.length ? [[l.id, parts] as const] : [];
+    }),
+  );
+  // the nets that join two pins or more
+  const pins = [...check.placed.map((p) => p.part), ...check.waiting].flatMap((p) => [...p.pins.values()].map((q) => q.net));
+  const wired = new Set(pins.filter((n, i) => pins.indexOf(n) !== i));
+  const color = (l: BoardLink) => (onNet(l.id) ? lit : WIRE_COLORS[check.colors.get(l.id) ?? "white"]);
+  const jumperLayer = (which: BoardLink[]) => (
     <g fill="none" strokeLinecap="round" opacity={solder ? 0.4 : 1}>
-      {jumpers.map((l) => (
+      {which.map((l) => (
         <g key={l.id} data-link={l.id}>
           {selLinks.includes(l.id) && <path d={path(l.points)} stroke={lit} strokeWidth={0.6} />}
           <path d={path(l.points)} stroke={INK} strokeWidth={0.3} />
-          <path d={path(l.points)} stroke={onNet(l.id) ? lit : WIRE_COLORS[check.colors.get(l.id) ?? "white"]} strokeWidth={0.2} strokeDasharray={solder ? "0.4 0.35" : undefined} />
+          <path d={path(l.points)} stroke={color(l)} strokeWidth={0.2} strokeDasharray={solder ? "0.4 0.35" : undefined} />
           {l.points.map((p) => (
             <circle key={at(p)} cx={p.x} cy={p.y} r={0.2} fill={LEAD} stroke={INK} strokeWidth={0.05} />
           ))}
@@ -339,11 +390,31 @@ export function BoardDrawing({ board, check, side, paper, mirror, net, selParts 
       {solder && (
         <>
           {parts}
-          {jumperLayer}
+          {jumperLayer(jumpers)}
         </>
       )}
       {traceLayer}
+      {!solder && jumperLayer(jumpers.filter((l) => hidden.has(l.id)))}
       {!solder && parts}
+      {!solder && (
+        <g fill="none" pointerEvents="none" data-testid="under-board">
+          {jumpers.map((l) =>
+            hidden.get(l.id)?.map(([a, b]) => (
+              <g key={`${l.id}.${at(a)}`}>
+                {/* a black wire on a dark board needs it */}
+                {!paper && <path d={path([a, b])} stroke="#ffffff" strokeOpacity={0.45} strokeWidth={0.24} strokeDasharray="0.3 0.22" />}
+                <path d={path([a, b])} stroke={paper ? INK : color(l)} strokeWidth={0.14} strokeDasharray="0.3 0.22" />
+                {l.points
+                  .filter((q) => same(q, a) || same(q, b))
+                  .map((q) => (
+                    <circle key={at(q)} cx={q.x} cy={q.y} r={0.2} stroke={paper ? INK : color(l)} strokeWidth={0.09} strokeDasharray="0.16 0.12" />
+                  ))}
+              </g>
+            )),
+          )}
+        </g>
+      )}
+      {!solder && check.placed.filter((p) => p.shape.look === "board").map((p) => <PinNames key={p.key} p={p} faint={!!paper} used={wired} />)}
       {check.placed.flatMap((p) =>
         p.pads.map((q, i) => (
           <circle key={`${p.key}.${i}`} cx={q.x} cy={q.y} r={solder ? 0.3 : 0.19} fill={net && q.net === net ? lit : q.n === "1" && p.pads.length > 2 ? "#f59e0b" : solder ? c.solder : LEAD} stroke={INK} strokeWidth={0.05} pointerEvents="none" />
@@ -353,7 +424,7 @@ export function BoardDrawing({ board, check, side, paper, mirror, net, selParts 
       {check.placed
         .filter((p) => p.shape.look === "header" || p.shape.look === "terminal")
         .flatMap((p) => p.pads.map((q, i) => q.name && q.name.length < 4 && <Label key={`${p.key}.n${i}`} p={q} size={q.name.length > 1 ? 0.3 : 0.5} fill="#fff" halo={INK}>{q.name}</Label>))}
-      {!solder && jumperLayer}
+      {!solder && jumperLayer(jumpers.filter((l) => !hidden.has(l.id)))}
       {check.placed
         .filter((p) => selParts.includes(p.key))
         .map((p) => (

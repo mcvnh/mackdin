@@ -114,4 +114,4 @@ One board in a circuit, not inside a component, and 16 KB of code. The output ke
 
 ## On a breadboard and a PCB
 
-The board is 25.4 mm wide between its pin rows, so on one breadboard it leaves free holes along one side only. [Breadboard layout](breadboard.md) places it for you. For a PCB, the [KiCad export](pcb-export.md) gives it Espressif's own footprint.
+The board is 25.4 mm wide between its pin rows, so on one breadboard it leaves free holes along one side only. [Breadboard layout](breadboard.md) turns the side with more of your wires to those holes. The other pins need flat wires under the board: they are drawn dashed, and the build checklist has you put them in first. For a PCB, the [KiCad export](pcb-export.md) gives it Espressif's own footprint.

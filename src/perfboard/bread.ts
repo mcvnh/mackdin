@@ -30,6 +30,8 @@ class Bench {
   rooms: Rect[] = [];
   /** those with no room for a wire under them */
   low: Rect[] = [];
+  /** those a flat wire can go under, if it is put in first */
+  raised: Rect[] = [];
   constructor(
     readonly b: Perfboard,
     readonly nl: BoardNetlist,
@@ -60,13 +62,16 @@ class Bench {
     }
     const room = rectOnBoard(p.shape.room, p.place);
     this.rooms.push(room);
-    if (!p.shape.raised) this.low.push(room);
+    (p.shape.raised ? this.raised : this.low).push(room);
   }
   /** holes of a strip that a wire can still go into */
   free(strip: string, also?: Rect): Pt[] {
     return stripHoles(this.b, strip).filter((h) => !this.used.has(at(h)) && !this.low.some((r) => covers(r, h)) && !(also && covers(also, h)));
   }
 }
+
+/** What a hole under a raised part costs a wire, in hole steps: any open hole in reach is better. */
+const HIDDEN = 40;
 
 /** The best place for a part, or null if it fits nowhere. `noise` shakes the choice up a little. */
 function spot(part: BoardPart, bench: Bench, noise: () => number): BoardPlace | null {
@@ -114,6 +119,12 @@ function spot(part: BoardPart, bench: Bench, noise: () => number): BoardPlace | 
           const strips = new Set(mine.keys());
           for (let cx = Math.max(0, Math.ceil(room.x1)); cx <= Math.min(b.cols - 1, room.x2); cx++) for (const cy of [5, 12]) strips.add(stripOf(b, { x: cx, y: cy })!);
           for (const s of strips) if ((mine.has(s) || bench.net.has(s)) && !bench.free(s, shape.raised ? undefined : room).some((h) => !pads.has(at(h)))) continue next;
+          // the pins in use on the side with holes left beside the part: the others need wires under it
+          if (shape.raised)
+            for (const q of turned) {
+              const s = stripOf(b, { x: x + q.x, y: y + q.y })!;
+              if (q.net !== undefined && nl.nets.has(q.net) && !bench.free(s, room).length) score += 5;
+            }
           score += noise();
           if (!best || score < best.score) best = { score, place: { x, y, rot: rot as Rot, ...(span !== undefined && span !== usual.span!.usual ? { span } : {}) } };
         }
@@ -229,6 +240,9 @@ export function breadRoute(nl: BoardNetlist, b: Perfboard): Routed {
             if (best && cost >= best.cost) continue;
             // rather around a part than over it
             for (const r of bench.rooms) if (over(p, q, r)) cost += 2;
+            // under a part, right beside the pin it is for: nobody can see where else it would be
+            for (const [h, strip] of [[p, s], [q, t]] as const)
+              if (bench.raised.some((r) => covers(r, h))) cost += HIDDEN + 2 * Math.min(...stripHoles(b, strip).map((o) => (bench.used.has(at(o)) ? Math.abs(o.y - h.y) : 9)));
             if (!best || cost < best.cost) best = { cost, a: p, b: q, s, t };
           }
     return best;

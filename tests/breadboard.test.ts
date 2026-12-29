@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/io/examples";
 import { fromShareHash, parseCircuit, serialize, shareUrl } from "../src/io/persist";
-import type { Circuit, Perfboard } from "../src/model/types";
+import type { Circuit, Perfboard, Pt } from "../src/model/types";
 import { breadPlace, breadRoute } from "../src/perfboard/bread";
 import { checkBoard } from "../src/perfboard/check";
 import { emptyBread, holeName, parseHole, stripHoles, stripOf } from "../src/perfboard/layout";
 import { boardNetlist } from "../src/perfboard/parts";
+import { rectOnBoard } from "../src/perfboard/shapes";
 
 describe("a breadboard's holes", () => {
   it("count up to what is printed on the box", () => {
@@ -44,6 +45,27 @@ describe("the checks", () => {
   });
   it("see a lead in the middle gap", () => {
     expect(checkBoard(nl, { ...emptyBread(), places: { [r.key]: { x: 3, y: 8, rot: 0 } } }).problems.map((p) => p.kind)).toEqual(["outside"]);
+  });
+});
+
+describe("an ESP32 board on a breadboard", () => {
+  const boards = EXAMPLES.filter((e) => e.id.startsWith("esp32")).map((e) => [e.id, e] as const);
+  it.each(boards)("%s: a wire goes under it only when its strip has no hole beside it", (_, e) => {
+    const nl = boardNetlist(e.build());
+    const placed = breadPlace(nl);
+    const b = { ...placed, links: breadRoute(nl, placed).links };
+    const { placed: parts, problems, missing } = checkBoard(nl, b);
+    expect(problems).toEqual([]);
+    expect(missing).toEqual([]);
+    const board = parts.find((p) => p.shape.raised)!;
+    const r = rectOnBoard(board.shape.room, board.place);
+    const under = (p: Pt) => p.x > r.x1 && p.x < r.x2 && p.y > r.y1 && p.y < r.y2;
+    const taken = new Set([...parts.flatMap((p) => p.pads), ...b.links.flatMap((l) => l.points)].map((p) => `${p.x},${p.y}`));
+    for (const p of b.links.flatMap((l) => l.points).filter(under)) expect(stripHoles(b, stripOf(b, p)!).filter((h) => !under(h) && !taken.has(`${h.x},${h.y}`)).map((h) => holeName(h, b)), holeName(p, b)).toEqual([]);
+    // the busier row of pins is the one with holes left beside it
+    const used = board.pads.filter((q) => q.net !== undefined && nl.nets.has(q.net));
+    const hidden = used.filter((q) => stripHoles(b, stripOf(b, q)!).every((h) => under(h) || (h.x === q.x && h.y === q.y)));
+    expect(hidden.length).toBeLessThanOrEqual(used.length / 2);
   });
 });
 
