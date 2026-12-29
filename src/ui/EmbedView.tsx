@@ -1,15 +1,20 @@
 import { lazyPart } from "./lazyPart";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { Canvas } from "../editor/Canvas";
 import { BottomPanel } from "../results/Results";
 import { useStore } from "../store/store";
 import { runMain } from "../sim/runner";
+import { runCode, stopCode } from "../sim/running";
+import { programWorks, useProgram } from "../board/program";
+import { hasProgram } from "../parts/esp32";
 import { LINK_EMBED, openEmbedded, openUrl, type EmbedStart } from "../io/shares";
 import type { Circuit } from "../model/types";
 import { showBoard, useBoard } from "../perfboard/state";
 import { fitView } from "./shortcuts";
 import { Icon } from "./Icon";
 import { ActionsPanel } from "./ActionsPanel";
+import { openCode } from "./SideTabs";
 
 const useEmbed = create<{ state: "loading" | "ready" | "error"; error: string }>(() => ({ state: "loading", error: "" }));
 
@@ -62,6 +67,14 @@ export function EmbedView({ id }: { id: string }) {
   const fitBoard = useBoard((s) => s.fit);
   useBoard((s) => s.kind);
   const views = viewsOf(circuit);
+  // a board does nothing without its program, so that is what Run runs
+  const program = hasProgram(circuit);
+  const works = useProgram((s) => programWorks(s.phase));
+  const failed = useProgram((s) => s.phase === "error");
+  // Run is pressed with the code out of sight: show what went wrong
+  useEffect(() => {
+    if (failed) openCode();
+  }, [failed]);
   return (
     <div className={`embed${window.self !== window.top ? " in-page" : ""}${id === LINK_EMBED ? " in-post" : ""}${bottomOpen ? "" : " bottom-collapsed"}`} style={{ ["--bottom-h" as string]: `${Math.min(bottomH, 260)}px` }}>
       <header className="embed-bar">
@@ -90,10 +103,16 @@ export function EmbedView({ id }: { id: string }) {
         <a className="tbtn labeled" href={openUrl(id)} target="_blank" rel="noreferrer">
           Open in MackDin ↗
         </a>
-        <button className="btn primary" disabled={state !== "ready"} onClick={() => runMain()}>
-          <Icon name="run" size={14} filled />
-          Run
-        </button>
+        {program && works ? (
+          <button className="btn danger" disabled={state !== "ready"} title="Stop the program. The circuit runs on, with the pins as they are." onClick={stopCode}>
+            Stop
+          </button>
+        ) : (
+          <button className="btn primary" disabled={state !== "ready"} title={program ? "Run the program on the board" : undefined} onClick={() => (program ? runCode() : runMain())}>
+            <Icon name="run" size={14} filled />
+            Run
+          </button>
+        )}
       </header>
       <main className="stage">
         {state === "ready" ? <div className="canvas-host" inert={boardOpen}><Canvas /></div> : <div className="embed-msg">{state === "loading" ? "Loading circuit…" : error}</div>}

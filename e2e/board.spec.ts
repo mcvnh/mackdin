@@ -287,3 +287,36 @@ test("an embedded circuit has no right panel: its code opens below", async ({ pa
   await run(page);
   await expect(output(page)).toContainText("hello from below");
 });
+
+test("Run in an embed runs the board's program, without opening its code", async ({ page, baseURL }) => {
+  const embed = page.frameLocator("iframe");
+  const bar = embed.locator(".embed-bar");
+  const tab = embed.getByRole("tab", { name: "Code" });
+  const load = async (code: string) => {
+    const circuit = { t: "Embedded board", p: [["esp32", "U1", 0, 0, 0, 0, { code }], ["ground", "GND1", 110, -90, 0, 0, {}]], w: [[70, -90, 110, -90]] };
+    await page.goto("/help/");
+    await page.setContent(`<body style="margin:0"><iframe src="${baseURL}/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}" style="width:720px;height:480px;border:0"></iframe></body>`);
+  };
+  const says = async (text: string) => {
+    await tab.click();
+    await expect(embed.getByRole("log", { name: "Output" })).toContainText(text);
+  };
+  const forever = "import time\nprint('up and running')\nwhile True:\n    time.sleep(0.1)";
+  await load(forever);
+  await bar.getByRole("button", { name: "Run" }).click();
+  await expect(embed.getByTestId("run-clock")).toContainText("t =");
+  await says("up and running");
+  await bar.getByRole("button", { name: "Stop" }).click();
+  await expect(bar.getByRole("button", { name: "Run" })).toBeVisible();
+  await expect(embed.getByTestId("code-state")).toHaveText("Not running");
+  // the link on the schematic runs it too
+  await load(forever);
+  await embed.getByRole("button", { name: "Run live" }).click();
+  await expect(bar.getByRole("button", { name: "Stop" })).toBeVisible();
+  await says("up and running");
+  // a mistake shows by itself
+  await load("print(nothing)");
+  await bar.getByRole("button", { name: "Run" }).click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(embed.getByRole("log", { name: "Output" })).toContainText("NameError");
+});

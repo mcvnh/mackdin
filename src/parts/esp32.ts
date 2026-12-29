@@ -139,6 +139,8 @@ while True:
 `;
 
 export const boardOf = (c: Pick<Circuit, "parts">): PartInstance | undefined => c.parts.find((q) => q.type === ESP32);
+/** The circuit has a board with something to run. */
+export const hasProgram = (c: Pick<Circuit, "parts">) => !!boardOf(c)?.params.code?.trim();
 
 const USB_DIODE = ".model OC_USB D(Is=1n N=0.63 Rs=0.2)";
 

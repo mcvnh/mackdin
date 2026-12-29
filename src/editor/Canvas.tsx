@@ -17,9 +17,9 @@ import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteColors, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
 import { showsRunning } from "../sim/liveMode";
-import { useRunning } from "../sim/running";
+import { runCode, useRunning } from "../sim/running";
 import { useProgram, useScreens, type ProgramPhase } from "../board/program";
-import { ESP32 } from "../parts/esp32";
+import { ESP32, hasProgram } from "../parts/esp32";
 import { OLED, SCREEN } from "../parts/i2c";
 import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
@@ -1125,6 +1125,8 @@ function ViewBadge() {
   const playing = useStore((s) => s.playing);
   const tranRun = useStore((s) => (s.result?.kind === "tran" && s.result.x?.re.length ? s.result.x.re : null));
   const embed = useStore((s) => s.embed);
+  // the editor has its Code tab in sight; in an embed the program would seem not to be there
+  const program = useStore((s) => !!s.embed && hasProgram(s.circuit));
   const set = useStore((s) => s.set);
   if (useStore(showsRunning)) return <RunControls />;
   if (playT !== null)
@@ -1137,7 +1139,7 @@ function ViewBadge() {
       </div>
     );
   const runLive = (
-    <button className="link" title="Let the circuit run on in time, as on a bench" onClick={() => set({ liveMode: "running" })}>
+    <button className="link" title="Let the circuit run on in time, as on a bench" onClick={() => (program ? runCode() : set({ liveMode: "running" }))}>
       Run live
     </button>
   );
