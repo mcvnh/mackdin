@@ -320,3 +320,29 @@ test("Run in an embed runs the board's program, without opening its code", async
   await expect(tab).toHaveAttribute("aria-selected", "true");
   await expect(embed.getByRole("log", { name: "Output" })).toContainText("NameError");
 });
+
+/** A switch from the board's 3.3 V to GPIO 32, in an embed of its own. */
+const switched = (code: string) => {
+  const circuit = {
+    t: "Switch on a board",
+    p: [["esp32", "U1", 0, 0, 0, 0, { code }], ["switch", "S1", -140, -60, 1, 0, {}], ["ground", "GND1", 110, -90, 0, 0, {}]],
+    w: [[70, -90, 110, -90], [-70, -90, -140, -90], [-70, -30, -140, -30]],
+  };
+  return `/e/link#c=${lz.compressToEncodedURIComponent(JSON.stringify(circuit))}`;
+};
+
+test("a switch flipped while the program's circuit is starting counts", async ({ page }) => {
+  await page.goto(switched("from machine import Pin\nimport time\np = Pin(32, Pin.IN, Pin.PULL_DOWN)\nwhile True:\n    print('high' if p.value() else 'low')\n    time.sleep(0.1)"));
+  await page.getByRole("button", { name: "Actions", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^S1/ })).toContainText("Close");
+  // the circuit goes to the simulator the moment Python is ready: flip the switch right after that
+  await page.evaluate(() =>
+    window.addEventListener("message", (e) => {
+      if (e.data?.python === "ready") setTimeout(() => [...document.querySelectorAll<HTMLElement>(".act-row")].find((b) => b.textContent!.startsWith("S1"))!.click());
+    }),
+  );
+  await page.locator(".embed-bar").getByRole("button", { name: "Run" }).click();
+  await expect(page.getByRole("button", { name: /^S1/ })).toContainText("Open");
+  await page.getByRole("tab", { name: "Code" }).click();
+  await expect(output(page)).toContainText("high", { timeout: 10_000 });
+});

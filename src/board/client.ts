@@ -176,6 +176,11 @@ export class BoardClient {
     this.ask({ type, circuit: withComponents(circuit), step, rate, epoch: this.epoch });
   }
 
+  /** The worker has a circuit: from then on it takes edits, also while that one is still starting. */
+  get started() {
+    return this.epoch > 0;
+  }
+
   start = (circuit: Circuit, step: number, rate: number) => this.circuitMessage("start", circuit, step, rate);
   edit = (circuit: Circuit, step: number, rate: number) => this.circuitMessage("edit", circuit, step, rate);
   pause = (on: boolean) => this.ask({ type: "pause", on });

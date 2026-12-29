@@ -446,7 +446,8 @@ function editBoard() {
   const { circuit } = useStore.getState();
   // the board was deleted
   if (!boardOf(circuit)) return begin();
-  if (useRunning.getState().phase === "loading") return;
+  // Python is still getting ready: the start that is to come takes the edited circuit
+  if (useRunning.getState().phase === "loading" && !board!.started) return;
   const rate = wantedRate(useRunning.getState().speed);
   // after an error it takes a new start
   if (useRunning.getState().phase === "error") return restart();
