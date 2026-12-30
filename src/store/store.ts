@@ -785,6 +785,6 @@ export const useStore = create<Store>()((set, get) => ({
     set({ toast: msg });
     setTimeout(() => {
       if (get().toast === msg) set({ toast: null });
-    }, 2600);
+    }, Math.max(2600, msg.length * 60)); // long enough to read
   },
 }));

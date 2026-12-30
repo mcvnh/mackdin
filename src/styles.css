@@ -539,8 +539,10 @@ a.tbtn {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
+/* not "visibility: hidden", which keeps the Tab key from ever reaching it */
 .info-btn {
-  visibility: hidden;
+  position: relative;
+  opacity: 0;
   border: 1px solid var(--border);
   background: var(--panel);
   border-radius: 50%;
@@ -556,7 +558,18 @@ a.tbtn {
 }
 .part-list li:hover .info-btn,
 .info-btn:focus-visible {
-  visibility: visible;
+  opacity: 1;
+}
+@media (hover: none) {
+  .info-btn {
+    opacity: 1;
+  }
+}
+/* a target of 26 px around the 18 px circle */
+.info-btn::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
 }
 .part-icon {
   flex: none;
@@ -4490,6 +4503,24 @@ textarea.note-input {
   .sc-row dt {
     flex: none;
     max-width: 55%;
+  }
+  /* each key can go to a new line */
+  .sc-row kbd {
+    display: inline-block;
+    margin-bottom: 2px;
+  }
+  .part-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .pd-symbol svg {
+    height: 90px;
+  }
+  .part-detail .code {
+    overflow-x: auto;
+  }
+  .lib-toolbar {
+    flex-wrap: wrap;
   }
   .kicad-table td.mono {
     overflow-wrap: anywhere;

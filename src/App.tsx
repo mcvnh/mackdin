@@ -26,7 +26,9 @@ import { LINK_EMBED, openShare, openSharedCircuit, shareRoute } from "./io/share
 import { circuitPath, circuitRoute } from "./io/circuitId";
 import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
+import { PART_MAP } from "./parts/library";
 import { requestRoute } from "./io/requests";
+import { brokenLink } from "./io/links";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { lazyPart } from "./ui/lazyPart";
 import { CodePanel, SideResize, SideTabs } from "./ui/SideTabs";
@@ -251,6 +253,8 @@ function boot() {
   if (route?.mode === "embed") return bootEmbed(route.id);
   if (framed) return;
   const st = useStore.getState();
+  // read before the address changes to the board's own; said once the board is up
+  const broken = brokenLink(location);
   // your components first, so circuits that use them open with the same versions
   initComponents();
   const partMatch = /^#\/parts\/([\w-]+)/.exec(location.hash);
@@ -289,10 +293,11 @@ function boot() {
     wasSignedIn = a.status === "signedIn";
   });
   void initAuth();
-  if (partMatch) st.set({ modal: { kind: "part", type: partMatch[1] } });
+  if (partMatch && Object.hasOwn(PART_MAP, partMatch[1])) st.set({ modal: { kind: "part", type: partMatch[1] } });
   const req = requestRoute();
   if (req !== null) st.set({ modal: { kind: "requests", id: req || undefined } });
   if (route?.mode === "open") void openShortLink(route.id);
+  if (broken) st.showToast(broken);
   initSimulation();
   useStore.setState({ theme: applyTheme(st.themePref) });
   onSystemThemeChange(() => {
@@ -301,14 +306,17 @@ function boot() {
   });
   window.addEventListener("hashchange", () => {
     const part = /^#\/parts\/([\w-]+)/.exec(location.hash);
-    if (part) return useStore.getState().set({ modal: { kind: "part", type: part[1] } });
+    if (part && Object.hasOwn(PART_MAP, part[1])) return useStore.getState().set({ modal: { kind: "part", type: part[1] } });
     const req = requestRoute();
     if (req !== null) return useStore.getState().set({ modal: { kind: "requests", id: req || undefined } });
     const c = fromShareHash(location.hash);
     if (c) {
       viewCircuitLink(c);
       requestAnimationFrame(fitView);
+      return;
     }
+    const wrong = brokenLink(location);
+    if (wrong) useStore.getState().showToast(wrong);
   });
   let t: ReturnType<typeof setTimeout>;
   const flush = () => {

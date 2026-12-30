@@ -1285,3 +1285,27 @@ test("a custom netlist is kept with the circuit across a reload, and runs only w
   await page.getByRole("button", { name: "Reset from schematic" }).click();
   await expect(page.locator(".cm-content")).not.toContainText("kept text");
 });
+
+test("a link that leads nowhere says so", async ({ page }) => {
+  for (const [path, text] of [["/nope", "There's no page at that address"], ["/app#c=garbage", "This link's circuit can't be read"], ["/app#/parts/nope", "There's no part called “nope”"]]) {
+    await page.goto("about:blank");
+    await page.goto(path);
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByTestId("canvas")).toBeVisible();
+  }
+});
+
+test("part details fit on a phone, and Tab reaches their button", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/app#/parts/resistor");
+  const body = page.getByRole("dialog", { name: "Resistor" }).locator(".modal-body");
+  await expect(body).toBeVisible();
+  expect(await body.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("about:blank");
+  await page.goto("/app");
+  const info = page.getByRole("button", { name: "About Resistor", exact: true });
+  await info.focus();
+  await expect(info).toBeFocused();
+  await expect(info).toHaveCSS("opacity", "1");
+});
