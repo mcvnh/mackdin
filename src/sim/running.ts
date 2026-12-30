@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { BoardClient, Stopped } from "../board/client";
 import type { HostEvent } from "../board/host";
-import { errorLine, programIn, programWorks, say, useProgram, useRecording, useScreens } from "../board/program";
+import { errorLine, programIn, programWorks, say, useProgram, useRecording, usePixels, useScreens } from "../board/program";
 import { boardOf, codeSize, MAX_CODE } from "../parts/esp32";
 import { useStore, type LiveOp } from "../store/store";
 import type { NetlistResult } from "../model/netlist";
@@ -395,6 +395,7 @@ function closeBoard() {
   board = null;
   useRecording.setState(null, true);
   useScreens.setState({}, true);
+  usePixels.setState({}, true);
   useProgram.setState({ phase: "off", stuck: false });
 }
 
@@ -419,6 +420,7 @@ function startBoard(code: string, record?: { stop: number; step: number }) {
   since = 0;
   if (!raf) raf = requestAnimationFrame(tick);
   useScreens.setState({}, true);
+  usePixels.setState({}, true);
   useRecording.setState(record ? { t: 0, stop: record.stop } : null, true);
   startProgram(mine, code, () => mine.start(useStore.getState().circuit, record?.step ?? boardStep(rate), rate));
 }
@@ -458,6 +460,7 @@ function editBoard() {
 function heard(e: HostEvent) {
   const works = programWorks(useProgram.getState().phase);
   if (e.type === "screen") return useScreens.setState({ [e.screen.id]: e.screen });
+  if (e.type === "pixels") return usePixels.setState({ [e.pixels.id]: e.pixels.rgb });
   const tape = useRecording.getState();
   if (tape) {
     if (e.type === "done") return recorded(tape.stop);

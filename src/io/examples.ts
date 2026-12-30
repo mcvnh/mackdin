@@ -202,6 +202,35 @@ while True:
     time.sleep_ms(20)
 `;
 
+const PIXELS = `from machine import Pin, ADC
+from neopixel import NeoPixel
+import time
+
+strip = NeoPixel(Pin(18), 8)
+knob = ADC(Pin(34), atten=ADC.ATTN_11DB)
+
+def wheel(pos):
+    # a colour of the rainbow, for pos from 0 to 255
+    if pos < 85:
+        return 255 - pos * 3, pos * 3, 0
+    if pos < 170:
+        pos -= 85
+        return 0, 255 - pos * 3, pos * 3
+    pos -= 170
+    return pos * 3, 0, 255 - pos * 3
+
+shift = 0
+
+while True:
+    bright = knob.read() / 4095
+    for i in range(len(strip)):
+        r, g, b = wheel((i * 32 + shift) % 256)
+        strip[i] = (int(r * bright), int(g * bright), int(b * bright))
+    strip.write()  # nothing changes on the strip before this
+    shift += 4
+    time.sleep_ms(40)
+`;
+
 const PARKING = `from machine import Pin, Timer, time_pulse_us
 import time
 
@@ -1009,6 +1038,28 @@ export const EXAMPLES: Example[] = [
       b.wire([pot, 1], { x: 140, y: 110 }).wire({ x: 140, y: 110 }, [u, PIN_3V3]).wire([pot, 0], [b.add("ground", 140, 280), 0]).wire([pot, 2], [u, gpio(34)]);
       b.wire([u, gpio(18)], [m, 2]).wire([m, 1], [cap, 0]).wire([m, 0], [b.add("ground", 540, 390), 0]).wire([cap, 1], [b.add("ground", 460, 390), 0]);
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
+      b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-neopixel",
+    title: "ESP32: rainbow on a NeoPixel strip",
+    blurb: "Eight colour LEDs on one wire. The program works out a colour for each LED, and strip.write() sends them all. RV1 sets the brightness, and the strip's current follows it. C1 supplies the current when many LEDs light at once, and R1 protects the first LED's input. Press Run code, then drag RV1's slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: rainbow on a NeoPixel strip");
+      const u = b.add("esp32", 340, 270, { params: { code: PIXELS } });
+      const pot = b.add("potentiometer", 140, 200, { rot: 3, mirror: true, name: "RV1", params: { R: "10k" } });
+      const s = b.add("neopixel", 640, 130);
+      const r = b.add("resistor", 540, 280, { name: "R1", params: { R: "330" } });
+      const cap = b.add("electrolytic", 540, 370, { rot: 1, params: { C: "470u" } });
+      b.wire([pot, 1], { x: 140, y: 110 }).wire({ x: 140, y: 110 }, [u, PIN_3V3]).wire([pot, 0], [b.add("ground", 140, 280), 0]).wire([pot, 2], [u, gpio(34)]);
+      b.wire([u, gpio(18)], [r, 0]).wire([r, 1], [s, 2]).wire([s, 0], [b.add("ground", 580, 220), 0]);
+      b.add("label", 630, 200, { rot: 1, params: { net: "5V" } });
+      b.wire([s, 1], { x: 630, y: 200 });
+      b.add("label", 540, 330, { rot: 2, params: { net: "5V" } });
+      b.wire([cap, 0], { x: 540, y: 330 }).wire([cap, 1], [b.add("ground", 540, 430), 0]);
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
       return b.analysis({ kind: "op" }).c;

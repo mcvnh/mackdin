@@ -32,7 +32,8 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `machine.PWM` | `freq()`, `duty()`, `duty_u16()`, `duty_ns()`, `deinit()` |
 | `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
-| `machine` | `time_pulse_us()`, `Signal`, `disable_irq()`, `enable_irq()` |
+| `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
+| `neopixel` | `NeoPixel`: `strip[i] = (r, g, b)`, `fill()`, `write()` |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
 | Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
@@ -76,6 +77,26 @@ oled.show()
 - On a real board, install the display's driver once: `import mip; mip.install("ssd1306")`.
 - `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
 - The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
+
+## A strip of colour LEDs
+
+The **NeoPixel strip (WS2812B)** has 1 to 64 LEDs, and one wire from the board sets the colour of each. Connect the pin to **DIN**, **5V** to the board's 5V, and **GND** to ground. Example: **ESP32: rainbow on a NeoPixel strip**.
+
+```python
+from machine import Pin
+from neopixel import NeoPixel
+
+strip = NeoPixel(Pin(18), 8)
+strip[0] = (255, 0, 0)  # red, green, blue: 0 to 255 each
+strip[1] = (0, 40, 0)
+strip.write()
+```
+
+- Nothing changes on the strip before `write()`.
+- One LED takes 60 mA when it is fully white, and 8 take 0.48 A, about all a USB port gives. For more LEDs, use a 5 V supply of their own, with its ground connected to the board's.
+- To make a longer strip, connect **DOUT** of one to **DIN** of the next.
+- The data sheet asks for 3.5 V on **DIN** when the strip has 5 V, and the board gives 3.3 V. Most strips work with that, and so does the simulated one. If a real one flickers, put a 74AHCT125 in between.
+- On a scope each message is one long pulse, as long as its bits would take.
 
 ## Interrupts and timers
 

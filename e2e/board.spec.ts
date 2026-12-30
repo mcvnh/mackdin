@@ -401,3 +401,15 @@ test("a knob turns a servo through the program", async ({ page }) => {
   await expect(output(page)).toContainText(/angle: 1(79|80)/);
   await expect(servo).toContainText(/1(79|80)°/);
 });
+
+test("a program lights a NeoPixel strip in the colours it sets", async ({ page }) => {
+  await open(page, "esp32-neopixel", true);
+  await write(page, "from machine import Pin\nfrom neopixel import NeoPixel\ns = NeoPixel(Pin(18), 8)\ns[0] = (255, 0, 0)\ns[7] = (0, 0, 255)\ns.write()\nprint('sent')");
+  await run(page);
+  await expect(output(page)).toHaveText("sent");
+  const leds = page.getByTestId("pixels").locator("rect");
+  await expect(leds).toHaveCount(8);
+  await expect(leds.nth(0)).toHaveCSS("fill", "rgb(255, 0, 0)");
+  await expect(leds.nth(1)).toHaveCSS("fill", "rgb(28, 36, 50)");
+  await expect(leds.nth(7)).toHaveCSS("fill", "rgb(0, 0, 255)");
+});

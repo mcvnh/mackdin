@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 30 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 31 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -440,6 +440,20 @@ Things to try:
 - Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
 - Move the servo's V+ from 5V to 3V3 and read what the Log says.
 - Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
+
+### ESP32: rainbow on a NeoPixel strip
+
+**Id** `esp32-neopixel`
+
+Each LED has a chip inside. It keeps the first 24 bits it gets, eight for each colour, and hands the rest on to the next LED. That is how one wire sets them all: 8 LEDs take 0.24 ms.
+
+One colour at its brightest takes 20 mA, so a white LED takes 60 mA and this strip 0.48 A. A USB port gives 0.5 A. For more LEDs use a 5 V supply of their own, and connect the grounds.
+
+Things to try:
+
+- Turn RV1 up and watch the current on the strip's supply.
+- Change the 32 in the code to 8: the colours lie closer together.
+- Add a second strip: connect its DIN to DOUT of the first, and write 16 in place of 8.
 
 ### ESP32: parking sensor
 

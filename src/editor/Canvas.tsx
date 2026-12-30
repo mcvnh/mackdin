@@ -18,9 +18,11 @@ import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteColors, noteLines } from "../parts/
 import { usePlayback } from "../sim/playback";
 import { showsRunning } from "../sim/liveMode";
 import { runCode, useRunning } from "../sim/running";
-import { useProgram, useScreens, type ProgramPhase } from "../board/program";
+import { usePixels, useProgram, useScreens, type ProgramPhase } from "../board/program";
 import { ESP32, hasProgram } from "../parts/esp32";
 import { OLED, SCREEN } from "../parts/i2c";
+import { NEOPIXEL, pixelCells, pixelCount } from "../parts/neopixel";
+import { maySpare } from "../parts/types";
 import { SERVO, servoNode } from "../parts/servo";
 import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
@@ -1012,6 +1014,22 @@ function OledPicture({ part }: { part: PartInstance }) {
   );
 }
 
+/** The LEDs of a strip in their colours. The eye sees a tenth of the light as about a third: drawn that way too. */
+function StripPicture({ part }: { part: PartInstance }) {
+  const rgb = usePixels((s) => s[part.id]);
+  const { size, at } = useMemo(() => pixelCells(pixelCount(part)), [part]);
+  const seen = (v: number) => Math.round(255 * (v / 255) ** (1 / 2.2));
+  return (
+    <g data-testid="pixels">
+      {at.map(({ x, y }, k) => {
+        const c = rgb?.subarray(3 * k, 3 * k + 3);
+        const lit = !!c?.some((v) => v > 0);
+        return <rect key={k} x={x} y={y} width={size} height={size} rx={size / 6} className={lit ? "pixel lit" : "pixel"} fill={lit ? `rgb(${Array.from(c!, seen).join(",")})` : undefined} />;
+      })}
+    </g>
+  );
+}
+
 export const PartView = memo(function PartView({
   part,
   selected,
@@ -1089,6 +1107,11 @@ export const PartView = memo(function PartView({
         <SymbolShapes type={part.type} params={symParams} rot={part.rot} mirror={part.mirror} />
       </g>
       {part.type === ESP32 && <BoardState part={part} at={center} />}
+      {part.type === NEOPIXEL && (
+        <g transform={`translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`}>
+          <StripPicture part={part} />
+        </g>
+      )}
       {part.type === OLED && (
         <g transform={`translate(${part.x} ${part.y}) rotate(${part.rot * 90})`}>
           <OledPicture part={part} />
@@ -1123,7 +1146,7 @@ export const PartView = memo(function PartView({
       {pinNets &&
         dangling &&
         def.pins.map((pin, i) =>
-          dangling.has(pinNets[i]) && part.type !== "vprobe" && !def.sparePins ? (
+          dangling.has(pinNets[i]) && part.type !== "vprobe" && !maySpare(def, def.pins[i].name) ? (
             <circle key={i} {...(() => {
               const w = toWorld(pin, part);
               return { cx: w.x, cy: w.y };

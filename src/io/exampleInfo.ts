@@ -355,6 +355,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-neopixel": {
+    group: "Programmable board",
+    details: [
+      "Each LED has a chip inside. It keeps the first 24 bits it gets, eight for each colour, and hands the rest on to the next LED. That is how one wire sets them all: 8 LEDs take 0.24 ms.",
+      "One colour at its brightest takes 20 mA, so a white LED takes 60 mA and this strip 0.48 A. A USB port gives 0.5 A. For more LEDs use a 5 V supply of their own, and connect the grounds.",
+    ],
+    tryIt: [
+      "Turn RV1 up and watch the current on the strip's supply.",
+      "Change the 32 in the code to 8: the colours lie closer together.",
+      "Add a second strip: connect its DIN to DOUT of the first, and write 16 in place of 8.",
+    ],
+  },
   "esp32-parking": {
     group: "Programmable board",
     details: [

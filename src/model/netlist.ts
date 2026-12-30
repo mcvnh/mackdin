@@ -6,6 +6,7 @@ import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } fr
 import { flybackWarnings } from "./flyback";
 import { varistorWarnings } from "./surge";
 import { boardWarnings, ESP32 } from "../parts/esp32";
+import { maySpare } from "../parts/types";
 import { servoWarnings } from "../parts/servo";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
@@ -231,8 +232,8 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     const owner = c.parts.find((p) => nets.pinNets.get(p.id)?.includes(nm));
     if (!owner) continue;
     const def = getDef(owner.type);
-    if (def.sparePins) continue;
     const pin = def.pins[nets.pinNets.get(owner.id)!.indexOf(nm)];
+    if (maySpare(def, pin?.name)) continue;
     if (owner.type === "label") warnings.push(`Net label “${owner.params.net ?? owner.name}” isn't connected to anything (net ${nm}).`);
     else if (owner.type === "port") warnings.push(`Component pin “${owner.params.net ?? owner.name}” isn't connected to anything.`);
     else if (def.pins.length === 1) warnings.push(`${owner.name} isn't connected to anything (net ${nm}).`);

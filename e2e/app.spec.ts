@@ -500,7 +500,7 @@ test("My circuits: save, list, reopen after reload, rename, export all, delete a
   // stored in this browser only: nothing was sent to a server
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("mackdin:library")!).circuits.length);
   expect(stored).toBe(3);
-  expect(requests.filter((u) => !u.startsWith("http://localhost:5181/") && !u.startsWith("blob:") && !u.startsWith("data:"))).toEqual([]);
+  expect(requests.filter((u) => !u.startsWith(`${new URL(page.url()).origin}/`) && !u.startsWith("blob:") && !u.startsWith("data:"))).toEqual([]);
   expect(requests.filter((u) => /library|save|upload/i.test(u) && u.startsWith("http"))).toEqual([]);
 });
 

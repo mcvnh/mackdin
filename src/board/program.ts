@@ -1,6 +1,7 @@
 /** The state of the program on the board, for the Code tab and the schematic. running.ts changes it. */
 import { create } from "zustand";
 import type { Screen } from "./i2c";
+import type { Pixels } from "./pixels";
 import { MAX_LINES } from "./protocol";
 
 /**
@@ -33,6 +34,9 @@ export const useRecording = create<{ t: number; stop: number } | null>(() => nul
 
 /** What the displays show, by part. */
 export const useScreens = create<Record<string, Screen>>(() => ({}));
+
+/** The colours of the NeoPixel strips, by part. */
+export const usePixels = create<Record<string, Pixels["rgb"]>>(() => ({}));
 
 export const useProgram = create<ProgramState>(() => OFF);
 

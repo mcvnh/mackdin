@@ -38,6 +38,7 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let analog = false;
   let answer = 0;
   let bus = null;
+  let pixels = null;
   let bytes = "";
   let watched = [];
   /** changes of watched pins the program hasn't asked for yet: "gpio,level,time;" */
@@ -88,6 +89,12 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       wait = us;
       read = null;
       bus = [scl, sda, addr, write, n];
+    },
+    // data for NeoPixel strips in hex; "" just before it, while the pin is low
+    pixels(gpio, hex, us) {
+      wait = us;
+      read = null;
+      pixels = [gpio, hex];
     },
     // pins whose changes end a wait: "4,18"
     watch(list) {
@@ -176,8 +183,9 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ex.asyncify_stop_unwind();
       const got = await new Promise((r) => {
         resume = r;
-        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, watch: watched });
+        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, watch: watched });
         bus = null;
+        pixels = null;
       });
       t = got.t;
       since = 0;

@@ -393,7 +393,7 @@ describe("while a program runs", () => {
     while (!events.length) await new Promise((r) => setTimeout(r, 2));
     const { port1, port2 } = new MessageChannel();
     host.attach(port1 as unknown as Port);
-    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, watch: [], out: [], mem: 0 });
+    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, pixels: null, watch: [], out: [], mem: 0 });
     while (!events.some((e) => e.type === "cut")) await new Promise((r) => setTimeout(r, 2));
     host.stop();
     await loop;
@@ -548,6 +548,82 @@ describe("I2C", () => {
     expect((await run(bus(undefined, { addr: "0x3D" }), ask)).error).toMatch(/nothing answers at I2C address 0x3c/);
     const stuck = await run(bus((b) => R(b, "sda", "0", "100")), ask);
     expect(stuck.error).toMatch(/ETIMEDOUT/);
+  });
+});
+
+describe("NeoPixel strips", () => {
+  const HEAD = "from machine import Pin\nfrom neopixel import NeoPixel\nimport time\n";
+  const wired = (more: (b: NetBuilder) => void, pins: Record<string, string> = {}) => withBoard({ GND: "0", "5V": "v", "18": "d", ...pins }, {}, more).c;
+  const last = (events: HostEvent[], c: Circuit, name: string) => {
+    const id = c.parts.find((p) => p.name === name)!.id;
+    return [...(events.flatMap((e) => (e.type === "pixels" && e.pixels.id === id ? [e.pixels.rgb] : [])).at(-1) ?? [])];
+  };
+  const strip = (b: NetBuilder, din: string, dout = "nc", count = "4", name = "U5", vcc = "v", gnd = "0") => void b.part("neopixel", [gnd, vcc, din, dout], { count }, name);
+
+  it("sets each LED through a resistor, takes their current, and hands the rest to the next strip", async () => {
+    const c = wired((b) => {
+      R(b, "d", "q", "330");
+      strip(b, "q", "next");
+      strip(b, "next", "end", "8", "U6");
+    });
+    const r = await run(c, `${HEAD}s = NeoPixel(Pin(18), 6)\ns[0] = (255, 0, 0)\ns[3] = (1, 2, 3)\ns[-1] = (0, 0, 255)\nt = time.ticks_us()\ns.write()\nprint(time.ticks_diff(time.ticks_us(), t), s[3], len(s))\ntime.sleep_ms(20)\ns.fill((255, 255, 255))\ns.write()\ntime.sleep_ms(20)`);
+    expect(r.error).toBeNull();
+    expect(last(r.events, c, "U5")).toEqual(Array(12).fill(255));
+    expect(last(r.events, c, "U6")).toEqual([...Array(6).fill(255), ...Array(18).fill(0)]);
+    const first = r.events.flatMap((e) => (e.type === "pixels" ? [[...e.pixels.rgb]] : []));
+    expect(first[0]).toEqual([255, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3]);
+    // 144 bits of 1.25 µs are 180 µs
+    const [us, ...rest] = r.out[0].split(" ");
+    expect(Number(us)).toBeGreaterThan(180);
+    expect(Number(us)).toBeLessThan(195);
+    expect(rest.join(" ")).toBe("(1, 2, 3) 6");
+  });
+
+  it("the current is 20 mA for each full colour, and survives an edit", async () => {
+    const c = wired((b) => {
+      R(b, "v", "p", "1");
+      strip(b, "d", "nc", "4", "U5", "p");
+      R(b, "x", "0", "1k");
+    });
+    const more = structuredClone(c);
+    more.parts.find((p) => p.type === "resistor" && p.params.R === "1k")!.params.R = "2k";
+    let sent = false;
+    const r = await run(c, `${HEAD}s = NeoPixel(Pin(18), 4)\ns.fill((255, 255, 0))\ns.write()\nfor i in range(40): time.sleep_ms(5)\nprint(1)`, (e, h) => {
+      if (e.type !== "pixels" || sent) return;
+      sent = true;
+      h.edit(more, 5e-5, 1, 2);
+    });
+    expect(r.error).toBeNull();
+    expect(r.events.filter((e) => e.type === "took").length).toBeGreaterThan(1);
+    // 8 colours of 20 mA, and 1 mA for each chip
+    expect(r.v("v").at(-1)! - r.v("p").at(-1)!).toBeCloseTo(0.164, 3);
+  });
+
+  it("stays dark without power, without a common ground, at DOUT, or on another pin, and says why", async () => {
+    const code = `${HEAD}s = NeoPixel(Pin(18), 4)\ns.fill((9, 9, 9))\ns.write()\ntime.sleep_ms(5)`;
+    const cases: [Circuit, RegExp][] = [
+      [wired((b) => { R(b, "p", "0", "1k"); strip(b, "d", "nc", "4", "U5", "p"); }), /U5 stays dark: it needs 5 V/],
+      [wired((b) => { strip(b, "nc", "d"); R(b, "nc", "0", "1k"); }), /gets the data at DOUT/],
+      [wired((b) => { strip(b, "other"); R(b, "d", "0", "1k"); R(b, "other", "0", "1k"); }), /No strip hears GPIO 18/],
+      [wired((b) => { strip(b, "d2"); R(b, "d", "d2", "10k"); R(b, "d2", "0", "10k"); }), /No strip hears GPIO 18/],
+      [wired((b) => load(b)), /There is no NeoPixel strip/],
+    ];
+    for (const [c, why] of cases) {
+      const r = await run(c, code);
+      expect(r.error).toBeNull();
+      expect(r.events.some((e) => e.type === "pixels")).toBe(false);
+      expect(JSON.stringify(r.events.filter((e) => e.type === "note"))).toMatch(why);
+    }
+  });
+
+  it("the example's program goes round at the speed it asks for", async () => {
+    const c = EXAMPLES.find((e) => e.id === "esp32-neopixel")!.build();
+    const code = c.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "for k in range(20):");
+    const r = await run(c, `${code}print(time.ticks_ms())\n`, undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(Number(r.out[0])).toBeGreaterThanOrEqual(800);
+    expect(Number(r.out[0])).toBeLessThan(830);
+    expect(last(r.events, c, c.parts.find((p) => p.type === "neopixel")!.name).some((v) => v > 0)).toBe(true);
   });
 });
 

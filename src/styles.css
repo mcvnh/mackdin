@@ -1424,6 +1424,9 @@ a.tbtn {
 .oled-pixels {
   fill: #7dd3fc;
 }
+.pixel:not(.lit) {
+  fill: #1c2432;
+}
 .board-state text {
   font-size: 7px;
   fill: var(--muted);

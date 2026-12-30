@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 106 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 107 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
@@ -10,7 +10,7 @@ All 106 built-in parts, by the group they are in. In the app, **i** next to a pa
 - [Switches](#switches): 10
 - [Sources](#sources): 12
 - [Sensors](#sensors): 6
-- [Semiconductors](#semiconductors): 16
+- [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
 - [ICs](#ics): 7
@@ -766,6 +766,16 @@ Trigger diode: it blocks either way until the voltage across it reaches the brea
 | Breakover voltage | `vbo` | `32` | V |  |
 | Snap-back | `dv` | `6` | V | how far the voltage drops once it conducts |
 
+### NeoPixel strip (WS2812B)
+
+A strip of colour LEDs that an ESP32 board sets one by one through a single wire. Connect DIN to one of the board's pins, best through 330 Ω, and use NeoPixel from the module neopixel in the code. Each LED takes up to 60 mA when it is fully white, so power more than eight from a 5 V supply of their own, with its ground connected to the board's. DOUT goes to the DIN of the next strip. The data sheet asks for 3.5 V on DIN when the strip has 5 V. Most strips also work with the board's 3.3 V, and here they do. The colours show while a program runs. The data is simulated message by message: on a scope each message is one long pulse.
+
+**Type** `neopixel` · **Pins** `GND`, `5V`, `DIN`, `DOUT`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| LEDs | `count` | `8` |  | One of `1`, `4`, `8`, `16`, `24`, `32`, `64` |
+
 ## Amplifiers
 
 ### Op-amp (ideal)
@@ -872,7 +882,7 @@ The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a hig
 
 ### ESP32 board (DevKitC)
 
-An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, interrupts, timers, time and print(). Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
+An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, NeoPixel strips, interrupts, timers, time and print(). Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
 
 **Type** `esp32` · **Pins** `3V3`, `EN`, `36`, `39`, `34`, `35`, `32`, `33`, `25`, `26`, `27`, `14`, `12`, `GND`, `13`, `D2`, `D3`, `CMD`, `5V`, `GND2`, `23`, `22`, `1`, `3`, `21`, `GND3`, `19`, `18`, `5`, `17`, `16`, `4`, `0`, `2`, `15`, `D1`, `D0`, `CLK`
 

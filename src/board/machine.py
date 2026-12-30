@@ -543,6 +543,68 @@ class SSD1306_I2C(framebuf.FrameBuffer):
         self.write_data(self.buffer)
 
 
+# A strip's bits are too short to simulate one by one: the pin stays high for as long as they take
+def _bitstream(pin, encoding, timing, buf):
+    if encoding != 0:
+        raise ValueError("encoding must be 0")
+    n = pin._n
+    if n in _INPUT_ONLY:
+        raise ValueError("GPIO %d can only be an input: a strip needs a pin that can drive" % n)
+    pull = pin._s[1]
+    _hw.pin(n, 0, pull)
+    _hw.pixels(n, "", 2)
+    _hw.pause()
+    if len(buf):
+        _hw.pin(n, 1, pull)
+        _hw.pixels(n, bytes(buf).hex(), len(buf) * 4 * sum(timing) // 1000)
+        _hw.pause()
+    pin._s[0] = Pin.OUT
+    pin._s[2] = 0
+    pin._put()
+
+
+# as MicroPython's neopixel module
+class NeoPixel:
+    ORDER = (1, 0, 2, 3)
+
+    def __init__(self, pin, n, bpp=3, timing=1):
+        if not isinstance(pin, Pin):
+            raise TypeError("give NeoPixel a Pin, like NeoPixel(Pin(4), 8)")
+        if not 1 <= n * bpp <= 4096:
+            raise ValueError("4096 bytes at most: 1365 LEDs")
+        self.pin = pin
+        self.n = n
+        self.bpp = bpp
+        self.buf = bytearray(n * bpp)
+        self.timing = ((400, 850, 800, 450) if timing else (800, 1700, 1600, 900)) if isinstance(timing, int) else timing
+        if bpp != 3:
+            _hw.note("The simulated strip has red, green and blue only: with bpp=%d its colours come out wrong, as on a real one." % bpp)
+        pin.init(Pin.OUT)
+
+    def __len__(self):
+        return self.n
+
+    def __setitem__(self, i, v):
+        if not -self.n <= i < self.n:
+            raise IndexError("LED %d doesn't exist: this strip has 0 to %d" % (i, self.n - 1))
+        i = i % self.n * self.bpp
+        for k in range(self.bpp):
+            self.buf[i + self.ORDER[k]] = v[k]
+
+    def __getitem__(self, i):
+        if not -self.n <= i < self.n:
+            raise IndexError("LED %d doesn't exist: this strip has 0 to %d" % (i, self.n - 1))
+        i = i % self.n * self.bpp
+        return tuple([self.buf[i + self.ORDER[k]] for k in range(self.bpp)])
+
+    def fill(self, v):
+        for i in range(self.n):
+            self[i] = v
+
+    def write(self):
+        _bitstream(self.pin, 0, self.timing, self.buf)
+
+
 class _Module:
     def __init__(self, name, **k):
         self.__name__ = name
@@ -579,7 +641,7 @@ def _sleep_s(s):
     _pass(s * 1000000)
 
 
-machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
+machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
 time = _Module(
     "time",
     sleep=_sleep_s,
@@ -597,6 +659,7 @@ for _n in ("machine", "umachine"):
     sys.modules[_n] = machine
 for _n in ("time", "utime"):
     sys.modules[_n] = time
+sys.modules["neopixel"] = _Module("neopixel", NeoPixel=NeoPixel)
 sys.modules["ssd1306"] = _Module("ssd1306", SSD1306_I2C=SSD1306_I2C)
 
 
@@ -614,7 +677,7 @@ def _input(*a):
     raise NotImplementedError("input() " + _LIMIT)
 
 
-_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "neopixel", "dht", "onewire", "ds18x20", "asyncio", "uasyncio", "_thread")
+_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "dht", "onewire", "ds18x20", "asyncio", "uasyncio", "_thread")
 _PARTS = ("SPI", "SoftSPI", "UART", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
 
 

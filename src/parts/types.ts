@@ -68,9 +68,12 @@ export interface PartDef {
   /** momentary part: params patch while the mouse is held on it */
   press?: Record<string, string>;
   /** unused pins are normal (a selector's spare positions): don't warn when they are left unconnected */
-  sparePins?: boolean;
+  sparePins?: boolean | readonly string[];
   /** pins with nothing on them make no SPICE, so their currents aren't measured either */
   skipLoose?: boolean;
   /** label position in local coords (default above box) */
   labelAt?: Pt;
 }
+
+/** Nothing on this pin is normal. */
+export const maySpare = (def: PartDef, pin: string | undefined) => (Array.isArray(def.sparePins) ? def.sparePins.includes(pin) : !!def.sparePins);

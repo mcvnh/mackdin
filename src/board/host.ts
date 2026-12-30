@@ -11,6 +11,7 @@ import type { Circuit } from "../model/types";
 import { EN_OFF, EN_ON, V_BROWNOUT, VDD } from "../parts/esp32";
 import { LiveRun, NotReady, type Chunk } from "../sim/liveRun";
 import { I2cBus, type Screen } from "./i2c";
+import { PixelStrips, type Pixels } from "./pixels";
 import { PinBank, wiringOf, type Wiring } from "./pins";
 import { parseAsk, type Answer, type Ask, type PinOp } from "./protocol";
 import type { QuickSession } from "./quickSession";
@@ -31,6 +32,8 @@ export type HostEvent =
   | { type: "out"; lines: string[]; dropped: number }
   /** what a display shows now */
   | { type: "screen"; screen: Screen }
+  /** the colours of a strip now */
+  | { type: "pixels"; pixels: Pixels }
   /** something the reader should know about the program, once */
   | { type: "note"; text: string }
   /** over: the program came to its end, with an error or without */
@@ -76,6 +79,7 @@ interface Work {
   read: number | null;
   analog: boolean;
   bus: Ask["bus"];
+  pixels: Ask["pixels"];
   answer: boolean;
 }
 
@@ -83,6 +87,7 @@ export class BoardHost {
   readonly run: LiveRun;
   readonly bank = new PinBank();
   private bus = new I2cBus();
+  private strips = new PixelStrips();
   private wiring: Wiring | null = null;
   private circuit!: Circuit;
   private epoch = 0;
@@ -129,7 +134,8 @@ export class BoardHost {
     this.run = new LiveRun(engine);
     this.run.dress = (deck, origin) => {
       this.rewire();
-      return this.wiring ? this.bank.dress(deck, this.wiring, origin) : deck;
+      if (!this.wiring) return deck;
+      return this.strips.dress(this.bank.dress(deck, this.wiring, origin), this.circuit, this.run.netlist);
     };
   }
 
@@ -207,7 +213,7 @@ export class BoardHost {
     if (m.mem > MEM_WARN) this.note("memory", "This program holds over 64 MB of memory. It can have 128 MB at most, and a real ESP32 has less than 1 MB.");
     if ("end" in m) {
       const last = m.ops.at(-1)?.at ?? 0;
-      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, answer: false } : null;
+      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, answer: false } : null;
       const port = this.port!;
       port.onmessage = null;
       port.close();
@@ -216,7 +222,7 @@ export class BoardHost {
       this.emit({ type: "over", error: m.error });
     } else {
       this.watch(m.watch);
-      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, answer: true };
+      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, answer: true };
     }
     this.poke?.();
   }
@@ -443,7 +449,7 @@ export class BoardHost {
   /** A pin with an interrupt has changed, and the program does nothing but wait. */
   private interrupted(): boolean {
     const w = this.work;
-    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && this.edges.length > 0;
+    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && !w.pixels && this.edges.length > 0;
   }
 
   /** The moment the program asked for: change a pin, or answer. */
@@ -463,11 +469,22 @@ export class BoardHost {
     const t = Math.round((this.run.end - this.from) * 1e6);
     const edges = this.edges.length ? { edges: this.edges } : {};
     this.edges = [];
+    if (w.pixels) {
+      const { gpio, data } = w.pixels;
+      if (!data.length) this.strips.listen(this.circuit, this.run.netlist, this.volt);
+      else if (this.strips.send(gpio, data, this.circuit, this.run.netlist, this.volt, (k, s) => this.note(k, s))) this.relight();
+    }
     if (w.bus) {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };
       const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s));
       this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: Array.from(got, (b) => b.toString(16).padStart(2, "0")).join("") });
     } else this.port.postMessage({ t, ...edges, v: w.read === null ? 0 : this.sense(w.read, w.analog) });
+  }
+
+  /** The strips' current follows their colours. */
+  private relight() {
+    this.engine.before.push(...this.strips.alters(this.circuit, this.run.netlist));
+    this.fresh = true;
   }
 
   private volt = (net: string): number => {
@@ -550,7 +567,11 @@ export class BoardHost {
   /** Send the screen what is new, in as few pieces as can be. */
   private flush() {
     this.flushed = now();
-    if (this.run.chunks.length) this.bus.watch(this.circuit, this.run.netlist, this.volt);
+    if (this.run.chunks.length) {
+      this.bus.watch(this.circuit, this.run.netlist, this.volt);
+      if (this.strips.watch(this.circuit, this.run.netlist, this.volt)) this.relight();
+    }
+    for (const pixels of this.strips.news()) this.emit({ type: "pixels", pixels });
     for (const screen of this.bus.screens()) this.emit({ type: "screen", screen });
     const all = this.kept;
     this.kept = [];
