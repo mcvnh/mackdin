@@ -21,7 +21,7 @@ import { mainOptions as options } from "./mainOptions";
 import { toleranceOf } from "../model/types";
 import { pinNetName } from "../model/netNames";
 import { NOISE_LABELS, noiseVector, withNoise } from "./noise";
-import { isSetupError, setupState, wiringHint } from "./simState";
+import { setupState, wiringHint } from "./simState";
 import { runningOn } from "./liveMode";
 import { followStore, setPaused, useRunning } from "./running";
 import { undefinedMessage, undefinedNames } from "../model/undefinedNames";
@@ -352,8 +352,8 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
       // nothing can be simulated (e.g. an empty board): drop live values from the previous circuit
       stopTolerance();
       // the user pressed Run: show what's wrong, not only a red "Error"
-      const show = !opts.fromLive && !nl.errors.every(isSetupError);
-      useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null, ...(show ? { bottomOpen: true } : {}) });
+      const show = !opts.fromLive && st.circuit.parts.length > 0;
+      useStore.setState({ ...setupState(nl.errors), resultNetlist: nl, liveOp: null, ...(show ? { bottomOpen: true, bottomTab: "plot" as const } : {}) });
       return;
     }
     text = nl.text;

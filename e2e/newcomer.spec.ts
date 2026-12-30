@@ -1,0 +1,119 @@
+/** What stopped or misled people who used the app for the first time. */
+import { expect, test, type Page } from "@playwright/test";
+
+const parts = (page: Page) => page.locator("svg.canvas g.part");
+
+/** A circuit on the board from the parts' positions and wires, as a file would bring it. */
+async function start(page: Page, circuit: object) {
+  await page.addInitScript((c) => {
+    if (sessionStorage.getItem("put")) return;
+    sessionStorage.setItem("put", "1");
+    localStorage.setItem("mackdin:autosave", c);
+  }, JSON.stringify({ format: "mackdin/1", circuit }));
+  await page.goto("/app");
+  await expect(parts(page).first()).toBeVisible();
+}
+
+const part = (id: string, type: string, x: number, y: number, params: Record<string, string> = {}, rot = 0, mirror = false) => ({ id, type, name: id, x, y, rot, mirror, params });
+const base = { title: "Mine", analysis: { kind: "op" } };
+
+test("Duplicate to edit offers to save the circuit it replaces", async ({ page }) => {
+  await start(page, { ...base, parts: [part("R7", "resistor", 200, 200)], wires: [] });
+  await page.goto("/app?example=rc-lowpass");
+  const ask = page.getByRole("alertdialog", { name: "Replace your own circuit?" });
+  await page.locator(".duplicate-btn").click();
+  await expect(ask).toContainText("“Mine”");
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await expect(page.locator(".duplicate-btn")).toBeVisible();
+  await page.locator(".duplicate-btn").click();
+  await ask.getByRole("button", { name: "Save & duplicate" }).click();
+  await expect(page.locator(".duplicate-btn")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(page.getByRole("dialog").getByText("Mine", { exact: true }).first()).toBeVisible();
+});
+
+test("Duplicate to edit doesn't ask when there is nothing to lose", async ({ page }) => {
+  await page.goto("/app?example=rc-lowpass");
+  await page.locator(".duplicate-btn").click();
+  await expect(page.locator(".duplicate-btn")).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
+
+test("Run says why nothing happens without a ground", async ({ page }) => {
+  await start(page, { ...base, parts: [part("V1", "vdc", 100, 200), part("R1", "resistor", 300, 200)], wires: [] });
+  await expect(page.getByText(/No ground: add/)).toBeHidden();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByText(/No ground: add/).first()).toBeVisible();
+});
+
+test("a wire goes on from its loose end", async ({ page }) => {
+  await start(page, { ...base, parts: [part("R1", "resistor", 200, 200), part("R2", "resistor", 500, 200)], wires: [{ id: "w1", points: [{ x: 230, y: 200 }, { x: 330, y: 200 }] }] });
+  const ends = await page.evaluate(() => {
+    const wire = document.querySelector<SVGGraphicsElement>('svg.canvas [data-wire="w1"], svg.canvas .wire')!;
+    const b = wire.getBoundingClientRect();
+    return { x: b.right, y: b.top + b.height / 2 };
+  });
+  const r2 = (await page.locator('g.part[data-part="resistor"]').nth(1).boundingBox())!;
+  const before = await page.locator("svg.canvas .wire").count();
+  await page.mouse.move(ends.x - 1, ends.y);
+  await page.mouse.down();
+  await page.mouse.move(r2.x - 30, ends.y, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(() => page.locator("svg.canvas .wire").count()).toBeGreaterThanOrEqual(before);
+  await page.waitForTimeout(600);
+  const wires = await page.evaluate(() => JSON.parse(localStorage.getItem("mackdin:autosave")!).circuit.wires.map((w: { points: { x: number }[] }) => w.points.map((p) => p.x)).flat());
+  // still on R1's pin, and longer than it was
+  expect(Math.min(...wires)).toBe(230);
+  expect(Math.max(...wires)).toBeGreaterThan(330);
+});
+
+test("a wheel with notches zooms in small steps", async ({ page }) => {
+  await start(page, { ...base, parts: [part("R1", "resistor", 200, 200)], wires: [] });
+  const width = async () => (await parts(page).first().boundingBox())!.width;
+  const w0 = await width();
+  await page.locator("svg.canvas").hover();
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, 120);
+  await page.keyboard.up("Control");
+  await expect.poll(width).toBeLessThan(w0 * 0.95);
+  expect(await width()).toBeGreaterThan(w0 * 0.7);
+});
+
+test("parts can be placed and moved with the keyboard", async ({ page }) => {
+  await start(page, { ...base, parts: [part("R1", "resistor", 200, 200)], wires: [] });
+  await page.keyboard.press("Shift+C");
+  await page.keyboard.press("Enter");
+  await expect(parts(page)).toHaveCount(2);
+  const cap = page.locator('g.part[data-part="capacitor"]');
+  const a = (await cap.boundingBox())!;
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowDown");
+  await expect.poll(async () => (await cap.boundingBox())!.x).toBeGreaterThan(a.x + 3);
+  const b = (await cap.boundingBox())!;
+  expect((b.y - a.y) / (b.x - a.x)).toBeCloseTo(5, 0);
+});
+
+test("the program says it is paused, and goes on", async ({ page }) => {
+  await page.goto("/app?example=esp32-blink");
+  await page.locator('g.part[data-part="esp32"]').dblclick();
+  await page.getByRole("button", { name: "Run code" }).first().click();
+  const state = page.getByTestId("code-state");
+  await expect(state).toHaveText("Running", { timeout: 20_000 });
+  await expect(page.getByTestId("sim-time").or(page.getByText(/t = /)).first()).toBeVisible();
+  await page.keyboard.press("Shift+P");
+  await expect(state).toHaveText("Paused");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(state).toHaveText("Running");
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("the way to edit an example is in view", async ({ page }) => {
+    await page.goto("/app?example=rc-lowpass");
+    const link = page.locator(".status-bar").getByRole("button", { name: "Duplicate to edit" });
+    await expect(link).toBeVisible();
+    const b = (await link.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(390);
+  });
+});

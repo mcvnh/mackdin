@@ -22,6 +22,8 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | Ctrl Z / Ctrl Shift Z / Ctrl Y | Undo, redo |
 | Esc | Cancel tool, clear selection |
 | double-click switch / fuse | Toggle a switch, replace a blown fuse |
+| Arrow keys | Move what is selected by one step of the grid (five with Shift) |
+| Enter | While placing a part: put it in the middle of the view |
 
 ## Quick place
 

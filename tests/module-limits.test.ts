@@ -1,6 +1,7 @@
 /** What the data sheets of modules and chips allow, and what the encoder and the keypad do without a board. */
 import { describe, expect, it } from "vitest";
-import { EXAMPLES } from "../src/io/examples";
+import { hitLooseEnd } from "../src/editor/hit";
+import { CircuitBuilder, EXAMPLES } from "../src/io/examples";
 import { generateNetlist } from "../src/model/netlist";
 import { boardOverload, stressOverload, stressesOf } from "../src/model/power";
 import { physicalNetlist } from "../src/model/kicad";
@@ -50,6 +51,27 @@ describe("limits of modules and chips", () => {
     expect(pads("no").spec.fp).toMatch(/1x04/);
     // GND on the fourth, the third has nothing in it
     expect(pads("no").pins.map((p) => p.pad)).toEqual(["1", "2", "4"]);
+  });
+});
+
+describe("an LED the wrong way round", () => {
+  it("is told apart from one that is only off", () => {
+    expect(at(part("led"), -9)).toBe("");
+    const led = (v: number) => stressOverload(part("led"), [{ max: v, min: v }])?.message ?? "";
+    expect(led(4.9)).toBe("");
+    expect(led(5.2)).toMatch(/5.2 V on it the wrong way round.*Turn it around/);
+  });
+});
+
+describe("a wire's loose end", () => {
+  it("is one that no pin and no other wire touches", () => {
+    const b = new CircuitBuilder("t");
+    b.add("resistor", 200, 200);
+    b.c.wires.push({ id: "a", points: [{ x: 230, y: 200 }, { x: 330, y: 200 }] });
+    expect(hitLooseEnd(b.c, { x: 332, y: 201 }, 7)).toEqual({ x: 330, y: 200 });
+    expect(hitLooseEnd(b.c, { x: 230, y: 200 }, 7)).toBeNull();
+    b.c.wires.push({ id: "b", points: [{ x: 330, y: 100 }, { x: 330, y: 300 }] });
+    expect(hitLooseEnd(b.c, { x: 330, y: 200 }, 7)).toBeNull();
   });
 });
 

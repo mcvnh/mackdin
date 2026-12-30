@@ -9,9 +9,9 @@ import { Decoration, drawSelection, EditorView, highlightActiveLine, keymap, lin
 import { tags as t } from "@lezer/highlight";
 import { boardOf, codeSize, MAX_CODE, STARTER } from "../parts/esp32";
 import { eng } from "../model/units";
-import { recordCode, recordLength, runCode, stopCode, typeLine } from "../sim/running";
+import { recordCode, recordLength, runCode, setPaused, stopCode, typeLine, useRunning } from "../sim/running";
 import { useStore } from "../store/store";
-import { programWorks, useProgram, useRecording, type ProgramState } from "./program";
+import { clearLines, programWorks, useProgram, useRecording, type ProgramState } from "./program";
 
 const highlight = HighlightStyle.define([
   { tag: t.comment, color: "var(--cm-comment)", fontStyle: "italic" },
@@ -66,6 +66,7 @@ export default function CodePanel() {
   const viewing = useStore((s) => !!s.viewing);
   const set = useStore((s) => s.set);
   const phase = useProgram((s) => s.phase);
+  const paused = useRunning((s) => s.phase === "paused");
   const stuck = useProgram((s) => s.stuck);
   const heldBy = useProgram((s) => s.heldBy);
   const ran = useProgram((s) => s.code);
@@ -162,8 +163,9 @@ export default function CodePanel() {
     );
 
   const works = programWorks(phase) || !!tape;
+  const halted = paused && !tape && phase === "running";
   const tooLong = size > MAX_CODE;
-  const state = tape && phase !== "loading" ? `Recording, ${Math.floor((tape.t / tape.stop) * 100)}%` : phase === "held" ? (heldBy === "EN" ? "In reset: EN is low" : "Off: its supply is too low") : stuck ? "Running without a pause" : STATE[phase];
+  const state = halted ? "Paused" : tape && phase !== "loading" ? `Recording, ${Math.floor((tape.t / tape.stop) * 100)}%` : phase === "held" ? (heldBy === "EN" ? "In reset: EN is low" : "Off: its supply is too low") : stuck ? "Running without a pause" : STATE[phase];
   return (
     <div className="code-panel">
       <div className="netlist-bar">
@@ -197,12 +199,17 @@ export default function CodePanel() {
             Record {eng(recordLength(stop), "s")}
           </button>
         )}
+        {halted && (
+          <button className="btn small primary" title="The circuit is paused, and the program with it (Shift P)" onClick={() => (setPaused(false), useRunning.setState({ scope: true }))}>
+            Continue
+          </button>
+        )}
         {works && !tape && ran !== code && (
           <button className="btn small" title="The code has changed since it was started" onClick={() => (save.current(), runCode())}>
             Run the new code
           </button>
         )}
-        <span className={`pill pill-${phase === "running" || phase === "over" ? "done" : phase === "error" ? "error" : "idle"}`} role="status" data-testid="code-state">
+        <span className={`pill pill-${halted ? "idle" : phase === "running" || phase === "over" ? "done" : phase === "error" ? "error" : "idle"}`} role="status" data-testid="code-state">
           {state}
         </span>
         <span className="muted small">
@@ -266,7 +273,7 @@ function Console() {
     <div className="console">
       <div className="console-head">
         <span className="muted small">Output</span>
-        <button className="link small" disabled={!lines.length} onClick={() => useProgram.setState({ lines: [] })}>
+        <button className="link small" disabled={!lines.length} onClick={clearLines}>
           Clear
         </button>
       </div>

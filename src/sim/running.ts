@@ -3,10 +3,12 @@
  * the clock, and publishes what the schematic and the scope draw. It has a store of its own: its values
  * change many times a second, and the editor's store has readers that needn't notice.
  */
+import { boardWarnings } from "../parts/esp32";
+import { extractNets } from "../model/nets";
 import { create } from "zustand";
 import { BoardClient, Stopped } from "../board/client";
 import type { HostEvent } from "../board/host";
-import { errorLine, programIn, programWorks, say, useProgram, useRecording, usePixels, useScreens } from "../board/program";
+import { clearLines, errorLine, programIn, programWorks, say, useProgram, useRecording, usePixels, useScreens } from "../board/program";
 import { boardOf, codeSize, MAX_CODE } from "../parts/esp32";
 import { useStore, type LiveOp } from "../store/store";
 import type { NetlistResult } from "../model/netlist";
@@ -416,7 +418,8 @@ function startBoard(code: string, record?: { stop: number; step: number }) {
   const rate = wantedRate(speed);
   useRunning.setState({ ...OFF, speed, phase: "loading", rate });
   useStore.setState({ liveOp: null, playT: null, playing: false });
-  useProgram.setState({ phase: "loading", code, stuck: false, lines: [], errorLine: null, asks: null });
+  clearLines();
+  useProgram.setState({ phase: "loading", code, stuck: false, errorLine: null, asks: null });
   const mine: BoardClient = new BoardClient((e) => board === mine && heard(e), record?.stop);
   board = mine;
   run = mine.run;
@@ -425,6 +428,9 @@ function startBoard(code: string, record?: { stop: number; step: number }) {
   useScreens.setState({}, true);
   usePixels.setState({}, true);
   useRecording.setState(record ? { t: 0, stop: record.stop } : null, true);
+  // what is wrong with the board's wiring, where the program's output is
+  const { circuit } = useStore.getState();
+  say("note", boardWarnings(circuit, extractNets(circuit)));
   startProgram(mine, code, () => mine.start(useStore.getState().circuit, record?.step ?? boardStep(rate), rate));
 }
 

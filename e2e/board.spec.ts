@@ -146,6 +146,17 @@ test("input() asks for a line under the output", async ({ page }) => {
   await expect(number).toHaveCount(0);
 });
 
+test("a loop that only prints leaves the page alone, and can be stopped", async ({ page }) => {
+  await open(page, "esp32-blink", true);
+  await write(page, "n = 0\nwhile True:\n  n += 1\n  print('line', n)\n");
+  await run(page);
+  await expect(output(page)).toContainText("line 1500", { timeout: 20_000 });
+  const t = Date.now();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(output(page)).toContainText("Stopped.");
+  expect(Date.now() - t).toBeLessThan(3000);
+});
+
 test("an endless loop leaves the page alone, and can be stopped and run again", async ({ page }) => {
   await open(page, "esp32-blink", true);
   await write(page, "print('start')\nwhile True: pass\n");

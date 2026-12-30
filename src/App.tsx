@@ -6,12 +6,13 @@ import { Inspector } from "./ui/Inspector";
 import { AnalysisPanel } from "./ui/AnalysisPanel";
 import { BottomPanel } from "./results/Results";
 import { Modals } from "./ui/Modals";
+import { duplicateToEdit, untouched } from "./ui/duplicate";
 import { askChoice, ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
 import { useKeepInView, useShortcuts, fitView } from "./ui/shortcuts";
 import { atRest, BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
-import { autosave, fromShareHash, loadAutosave, parseCircuit, shareUrl, type Autosaved } from "./io/persist";
+import { autosave, fromShareHash, loadAutosave, type Autosaved } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
 import { initAuth, signedIn, useAuth } from "./io/auth";
 import { onSignedIn, onSignedOut, restoreCloudDoc } from "./io/account";
@@ -193,9 +194,7 @@ function unsavedWork(auto: Autosaved | null): boolean {
   if (doc) return fingerprint(circuit) !== doc.saved;
   // in the account, but not linked to it yet: that waits for the sign-in check
   if (auto.doc?.where === "cloud") return !!auto.doc.dirty;
-  // compared as links, which leave out the ids that differ each time an example is built
-  const same = (c: Circuit) => c.title === circuit.title && shareUrl(parseCircuit(c)) === shareUrl(circuit);
-  return ![...EXAMPLES, ...LESSONS].some((e) => same(e.build()));
+  return !untouched(circuit);
 }
 
 async function openLesson(id: string, auto: Autosaved | null) {
@@ -325,7 +324,7 @@ function boot() {
     const circuit = atRest(useStore.getState());
     // a share link being viewed isn't your work: the last autosave (your board) stays as it was
     if (viewing) return;
-    autosave(circuit, doc ? { id: doc.id, where: doc.where, ...(doc.where === "cloud" ? { updated: doc.updated, dirty: fingerprint(circuit) !== doc.saved } : {}) } : null, cid);
+    autosave(circuit, doc ? { id: doc.id, where: doc.where, ...(doc.where !== "local" ? { updated: doc.updated, dirty: fingerprint(circuit) !== doc.saved } : {}) } : null, cid);
   };
   useStore.subscribe((s, p) => {
     if (s.bottomOpen !== p.bottomOpen)
@@ -400,7 +399,6 @@ function Editor() {
   const set = useStore((s) => s.set);
   const viewing = useStore((s) => !!s.viewing);
   const example = useStore((s) => s.viewing === "example");
-  const duplicateShared = useStore((s) => s.duplicateShared);
   const chatOpen = useChat((s) => s.open) && !viewing;
   const hideParts = useStore((s) => s.hideParts);
   const hideSide = useStore((s) => s.hideSide);
@@ -430,8 +428,8 @@ function Editor() {
         <div className="status-bar" aria-live="polite" inert={boardOpen}>
           {viewing && (
             <span>
-              {example ? "Example" : "Shared circuit"}, read-only: run it, double-click switches to flip them, hold buttons to press them, drag to pan ·{" "}
-              <button className="link" onClick={duplicateShared}>
+              {example ? "Example" : "Shared circuit"}, read-only<span className="desktop-only">: run it, double-click switches to flip them, hold buttons to press them, drag to pan</span> ·{" "}
+              <button className="link" onClick={() => void duplicateToEdit()}>
                 Duplicate to edit
               </button>
             </span>

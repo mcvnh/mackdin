@@ -12,7 +12,7 @@ import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, m
 import { GRID, snap, toLocal, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { labelAnchors, routeWire, partBox } from "./router";
 import { isNetLabel, labelObstacles, netLabelBox, placeOnWire, wireSegments, type PlacedText, type Rect } from "./labels";
-import { hitPart, hitPin, hitWire, rectHits } from "./hit";
+import { hitLooseEnd, hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
 import { NOTE_FONT, NOTE_LINE, NOTE_PAD, noteColors, noteLines } from "../parts/note";
 import { usePlayback } from "../sim/playback";
@@ -197,7 +197,9 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         const r = el.getBoundingClientRect();
         const mx = e.clientX - r.left;
         const my = e.clientY - r.top;
-        const k = Math.min(6, Math.max(0.2, v.k * Math.exp(-e.deltaY * 0.01)));
+        // a trackpad pinch sends many small steps, a wheel with notches a few of 100 or more: at most a quarter each
+        const by = Math.max(-22, Math.min(22, e.deltaY * (e.deltaMode ? 16 : 1)));
+        const k = Math.min(6, Math.max(0.2, v.k * Math.exp(-by * 0.01)));
         set({ view: { k, x: mx - ((mx - v.x) / v.k) * k, y: my - ((my - v.y) / v.k) * k } });
       } else {
         set({ view: { ...v, x: v.x - e.deltaX, y: v.y - e.deltaY } });
@@ -328,6 +330,13 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     if (pin && !(part && st.selParts.includes(part.id) && st.selParts.length > 1)) {
       gesture.current = { kind: "pinwire", start: pin.pos, sx: e.clientX, sy: e.clientY };
       setWireStart(pin.pos);
+      return;
+    }
+    const end = part || touch || e.shiftKey || e.metaKey || e.ctrlKey ? null : hitLooseEnd(st.circuit, w, tl);
+    if (end) {
+      // the loose end of a wire goes on from there, like a pin; a click only selects the wire
+      gesture.current = { kind: "pinwire", start: end, sx: e.clientX, sy: e.clientY };
+      setWireStart(end);
       return;
     }
     const wire = part ? null : hitWire(st.circuit, w, tl);
@@ -487,7 +496,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       } else {
         // a click on a pin without dragging: select its part
         const part = hitPart(st.circuit, g.start, 4);
-        if (part) st.select([part.id], []);
+        const wire = part ? null : hitWire(st.circuit, g.start, 4);
+        if (part || wire) st.select(part ? [part.id] : [], wire ? [wire.wireId] : []);
       }
       setWireStart(null);
       setWirePreview(null);

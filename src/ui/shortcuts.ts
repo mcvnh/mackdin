@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import { useStore, type View } from "../store/store";
+import { joinMessage, LOST_CONNECTION, pinPositions, reattachWires, useStore, type View } from "../store/store";
+import { GRID, snap, type Circuit, type Pt } from "../model/types";
 import { runMain } from "../sim/runner";
 import { runningOn } from "../sim/liveMode";
 import { setPaused, useRunning } from "../sim/running";
@@ -45,6 +46,8 @@ export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Simulation", keys: "Shift P", what: "Pause a running simulation, or go on" },
   { group: "Simulation", keys: "1 to 9, 0 (then Shift 1 to 0)", what: "Do the action with that number in the Actions panel (hold it for a push button)" },
   { group: "View", keys: "A", what: "Open the Actions panel, or fold it away" },
+  { group: "Editing", keys: "Arrow keys", what: "Move what is selected by one step of the grid (five with Shift)" },
+  { group: "Editing", keys: "Enter", what: "While placing a part: put it in the middle of the view" },
   { group: "File", keys: "Ctrl S", what: "Save to My circuits (your account when signed in, else this browser)" },
   { group: "File", keys: "Ctrl O", what: "My circuits: open, rename, export all, import" },
   { group: "File", keys: "Ctrl Shift S", what: "Download the circuit as a file" },
@@ -127,6 +130,40 @@ export function zoomBy(f: number) {
   st.set({ view: { k, x: W / 2 - ((W / 2 - v.x) / v.k) * k, y: H / 2 - ((H / 2 - v.y) / v.k) * k } });
 }
 
+const ARROWS: Record<string, Pt> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
+
+/** Move what is selected by steps of the grid. */
+function nudge(dir: Pt, steps: number) {
+  const { circuit, selParts, selWires, commit, showToast } = useStore.getState();
+  const parts = new Set(selParts);
+  const wires = new Set(selWires);
+  const delta = { x: dir.x * steps * GRID, y: dir.y * steps * GRID };
+  const before = new Map(circuit.parts.filter((p) => parts.has(p.id)).map((p) => [p.id, pinPositions(p)]));
+  let kept = true;
+  commit((d) => {
+    for (const p of d.parts)
+      if (parts.has(p.id)) {
+        p.x += delta.x;
+        p.y += delta.y;
+      }
+    for (const w of d.wires) if (wires.has(w.id)) w.points = w.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
+    kept = reattachWires(d as Circuit, before, wires, delta);
+  });
+  const note = kept ? joinMessage(circuit, useStore.getState().circuit, parts) : LOST_CONNECTION;
+  if (note) showToast(note);
+}
+
+/** Enter puts the part in the middle of the view, or beside what is there. The arrow keys then move it. */
+function placeInView() {
+  const { tool, view, circuit, addPart, set } = useStore.getState();
+  const el = document.querySelector<SVGSVGElement>("svg.canvas");
+  if (tool.kind !== "place" || !el) return;
+  const at = { x: snap((el.clientWidth / 2 - view.x) / view.k), y: snap((el.clientHeight / 2 - view.y) / view.k) };
+  for (let n = 0; n < 50 && circuit.parts.some((p) => Math.abs(p.x - at.x) < 80 && Math.abs(p.y - at.y) < 60); n++) at.x += 100;
+  addPart(tool.type, at, tool.rot, tool.mirror, tool.params);
+  set({ tool: { kind: "select" } });
+}
+
 const QUICK: Record<string, string> = { g: "ground", l: "label", p: "vprobe" };
 const SHIFT_QUICK: Record<string, string> = { R: "resistor", C: "capacitor", I: "inductor", V: "vdc", D: "diode" };
 
@@ -174,6 +211,15 @@ export function useShortcuts() {
       if (mod && !e.shiftKey && k.toLowerCase() === "s") return e.preventDefault(), void st.saveToLibrary();
       if (mod && k.toLowerCase() === "s") return e.preventDefault(), download(`${st.circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(st.circuit), "application/json");
       if (mod || e.altKey) return;
+
+      if (!board && !st.viewing && ARROWS[k] && !t?.closest?.("[role=tablist], [role=listbox], [role=menu], [role=slider], [role=separator]") && (st.selParts.length || st.selWires.length)) {
+        e.preventDefault();
+        return nudge(ARROWS[k], e.shiftKey ? 5 : 1);
+      }
+      if (!board && k === "Enter" && st.tool.kind === "place" && !t?.closest?.("button, a, summary")) {
+        e.preventDefault();
+        return placeInView();
+      }
 
       if (k === "Escape") {
         if (st.modal) return st.set({ modal: null });

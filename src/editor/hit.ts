@@ -64,6 +64,16 @@ export function hitWire(c: Circuit, p: Pt, tol: number): { wireId: string; at: P
   return best;
 }
 
+/** The end of a wire near p that nothing else touches: no pin, no other wire. */
+export function hitLooseEnd(c: Circuit, p: Pt, tol: number): Pt | null {
+  for (const w of c.wires)
+    for (const end of [w.points[0], w.points[w.points.length - 1]]) {
+      if (!end || Math.hypot(end.x - p.x, end.y - p.y) > tol || hitPin(c, end, 1)) continue;
+      if (!hitWire({ ...c, wires: c.wires.filter((q) => q !== w) }, end, 1)) return end;
+    }
+  return null;
+}
+
 export function rectHits(c: Circuit, r: { x1: number; y1: number; x2: number; y2: number }) {
   const parts = c.parts.filter((p) => {
     const b = partBox(p);

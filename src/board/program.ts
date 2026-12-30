@@ -43,9 +43,29 @@ export const usePixels = create<Record<string, Pixels["rgb"]>>(() => ({}));
 export const useProgram = create<ProgramState>(() => OFF);
 
 let id = 0;
+/** Lines that aren't shown yet. */
+let coming: Line[] = [];
+let timer: ReturnType<typeof setTimeout> | null = null;
+/** Time between two updates of the output (ms). A loop that only prints would otherwise redraw it all the time and freeze the page. */
+const SHOW_EVERY = 100;
+
+function show() {
+  timer = null;
+  const more = coming;
+  coming = [];
+  if (more.length) useProgram.setState((s) => ({ lines: [...s.lines, ...more].slice(-MAX_LINES) }));
+}
+
 export function say(kind: Line["kind"], texts: string[]) {
-  const more = texts.map((text) => ({ id: ++id, kind, text }));
-  useProgram.setState((s) => ({ lines: [...s.lines, ...more].slice(-MAX_LINES) }));
+  for (const text of texts) coming.push({ id: ++id, kind, text });
+  if (coming.length > 2 * MAX_LINES) coming = coming.slice(-MAX_LINES);
+  timer ??= setTimeout(show, SHOW_EVERY);
+}
+
+/** Empty the output, with what was still to be shown. */
+export function clearLines() {
+  coming = [];
+  useProgram.setState({ lines: [] });
 }
 
 /** A program that is there: it runs, or ran to its end. Restart then runs it again. */

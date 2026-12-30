@@ -1,3 +1,4 @@
+import { duplicateToEdit } from "./duplicate";
 import { useStore } from "../store/store";
 import { askChoice, askConfirm } from "./ConfirmDialog";
 import { useUnsaved } from "./LibraryModal";
@@ -95,7 +96,7 @@ export function Header() {
         </div>
         <div className="group">
           {viewing && (
-            <button className="btn primary duplicate-btn" data-tip="Duplicate to edit: make your own copy to change and save" aria-label="Duplicate to edit" onClick={st.duplicateShared}>
+            <button className="btn primary duplicate-btn" data-tip="Duplicate to edit: make your own copy to change and save" aria-label="Duplicate to edit" onClick={() => void duplicateToEdit()}>
               <Icon name="new" />
             </button>
           )}
