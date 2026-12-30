@@ -572,6 +572,33 @@ describe("I2C", () => {
     expect(JSON.stringify(faint.events)).toMatch(/U7 answers, but it is made for 5 V/);
   }, 20_000);
 
+  it("an LCD tells that it isn't busy and where it is, and its text comes back with its supply", async () => {
+    const { c } = withBoard({ GND: "0", "3V3": "v", "22": "scl", "21": "sda" }, {}, (b) => void b.part("lcd1602", ["0", "v", "sda", "scl"], { supply: "5" }, "U7"));
+    const right = structuredClone(c);
+    right.parts.find((p) => p.type === "lcd1602")!.params.supply = "3.3";
+    let sent = false;
+    const r = await run(c, `${HEAD}from i2c_lcd import I2cLcd
+import time
+lcd = I2cLcd(i2c, 0x27, 2, 16)
+lcd.move_to(5, 1)
+def half():
+  i2c.writeto(0x27, b"\\xfe"); v = i2c.readfrom(0x27, 1)[0] >> 4; i2c.writeto(0x27, b"\\xfa"); return v
+print(hex(half() << 4 | half()))
+lcd.putstr("Hello")
+print("go")
+time.sleep_ms(60)`, (e, h) => {
+      if (e.type !== "out" || sent || !e.lines.includes("go")) return;
+      sent = true;
+      h.edit(right, 1e-3, 1, 2);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    // not busy, at 5 on the second line (0x40)
+    expect(r.out[0]).toBe("0x45");
+    const seen = screens(r.events).map((s) => s.bits.some((v) => v));
+    expect(seen[0]).toBe(false);
+    expect(seen.at(-1)).toBe(true);
+  });
+
   it("nothing answers without power, with swapped wires or at another address, and it says why", async () => {
     const ask = `${HEAD}i2c.writeto(0x3C, b"\\x00\\xaf")`;
     const dead = withBoard({ GND: "0", "22": "scl", "21": "sda" }, {}, (b) => {
@@ -606,7 +633,54 @@ it("the shift register example shows its digits, in order", async () => {
   expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
 }, 30_000);
 
+it("goes on when a part is taken off its pins while it runs", async () => {
+  for (const [id, type] of [["esp32-blink", "resistor"], ["esp32-stepper", "stepper"], ["esp32-servo", "servo"], ["esp32-stepper", "label"]] as const) {
+    const c = EXAMPLES.find((e) => e.id === id)!.build();
+    const gone = structuredClone(c);
+    gone.parts = gone.parts.filter((p) => p.type !== type);
+    let sent = false;
+    const r = await run(c, `from machine import Pin
+import time
+ps = [Pin(n, Pin.OUT) for n in (19, 18, 2)]
+for i in range(20):
+  for p in ps: p.toggle()
+  time.sleep_ms(3)
+  if i == 5: print("go")
+print("end")`, (e, h) => {
+      if (e.type !== "out" || sent) return;
+      sent = true;
+      h.edit(gone, 1e-3, 1, 2);
+    }, 1e-3);
+    expect(r.error, `${id} ${type}`).toBeNull();
+    expect(r.out).toEqual(["go", "end"]);
+    expect(r.events.filter((e) => e.type === "took").length, `${id} ${type}`).toBeGreaterThan(1);
+  }
+}, 30_000);
+
+it("a stepper's GND can come loose while it runs", async () => {
+  const c = EXAMPLES.find((e) => e.id === "esp32-stepper")!.build();
+  const loose = structuredClone(c);
+  const m = loose.parts.find((p) => p.type === "stepper")!;
+  const g = loose.parts.filter((p) => p.type === "ground").sort((a, b) => Math.hypot(a.x - m.x + 60, a.y - m.y - 45) - Math.hypot(b.x - m.x + 60, b.y - m.y - 45))[0];
+  loose.parts = loose.parts.filter((p) => p !== g);
+  let sent = false;
+  const r = await run(c, `${m && c.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "print('go')\nfor z in range(1):")}`, (e, h) => {
+    if (e.type !== "out" || sent) return;
+    sent = true;
+    h.edit(loose, 1e-3, 1, 2);
+  }, 1e-3);
+  expect(r.error).toBeNull();
+}, 30_000);
+
 describe("SPI", () => {
+  it("takes what has bytes, and nothing else", async () => {
+    const { c } = withBoard({ GND: "0", "18": "x" }, {}, load);
+    const r = await run(c, "from machine import SPI\ns = SPI(2)\ns.write('ab'); s.write(b'a'); s.write(bytearray(2))\ntry:\n  s.write(5)\nexcept TypeError:\n  print('no')", undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out.at(-1)).toBe("no");
+  });
+
+
   it("drives a real 74HC595 by the default pins of SPI(2)", async () => {
     const c = EXAMPLES.find((e) => e.id === "esp32-shift-register")!.build();
     const r = await run(c, `from machine import Pin, SPI

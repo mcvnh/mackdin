@@ -263,8 +263,12 @@ export function buildDeck(nl: NetlistResult, opts: { step: number; length: numbe
     const fixed = rigid(out);
     const held = new Set<string>();
     const nets = new Set([...nl.nets.netPoints.keys()].map((n) => n.toLowerCase()));
+    // a node that went with an edit (a board's pin with nothing on it any more) would have only the hold on it,
+    // and ngspice can't solve that once the hold lets go
+    const there = new Set(out.flatMap((l) => (/^\s*[*.]/.test(l) ? [] : l.toLowerCase().split(/[\s(),]+/))));
     for (const [n, v] of carry.nodes) {
       const g = fixed(n);
+      if (!n.includes(".") && !there.has(n)) continue;
       if (g === "0" || held.has(g)) continue;
       held.add(g);
       holds.push(carry.edited && nets.has(n) ? hold(holds.length, n, v, 1, HINT) : hold(holds.length, n, v, opts.grip));
