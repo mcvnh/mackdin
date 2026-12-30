@@ -355,6 +355,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-stepper": {
+    group: "Programmable board",
+    details: [
+      "Each step moves the magnet inside to the next pair of coils. A gear makes 2048 such steps one turn of the shaft, so the program knows the angle without any sensor.",
+      "A pin of the board can't drive a coil: each takes about 85 mA. The ULN2003 on the driver board has a transistor for each, and a diode that catches the coil's kick when it is switched off.",
+    ],
+    tryIt: [
+      "Change sleep_ms(5) to sleep_us(700). The coils switch too quickly, and the shaft stops following.",
+      "Switch on one coil at a time: drop the part after \"or\".",
+      "Look at the current of M1: it is the same when the motor stands still.",
+    ],
+  },
   "esp32-humidity": {
     group: "Programmable board",
     details: [

@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 34 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 35 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -440,6 +440,20 @@ Things to try:
 - Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
 - Move the servo's V+ from 5V to 3V3 and read what the Log says.
 - Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
+
+### ESP32: stepper motor
+
+**Id** `esp32-stepper`
+
+Each step moves the magnet inside to the next pair of coils. A gear makes 2048 such steps one turn of the shaft, so the program knows the angle without any sensor.
+
+A pin of the board can't drive a coil: each takes about 85 mA. The ULN2003 on the driver board has a transistor for each, and a diode that catches the coil's kick when it is switched off.
+
+Things to try:
+
+- Change sleep_ms(5) to sleep_us(700). The coils switch too quickly, and the shaft stops following.
+- Switch on one coil at a time: drop the part after "or".
+- Look at the current of M1: it is the same when the motor stands still.
 
 ### ESP32: damp room warning
 

@@ -615,6 +615,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "motor":
     case "wiper_motor":
       return header(pinCount, "Motor");
+    case "stepper":
+      return header(pinCount, "ULN2003 driver board (IN1 to IN4, 5V, GND)", "Its pins are in two rows on the driver board: check the order of your connector");
     case "servo":
       return header(pinCount, "Servo (GND, V+, signal)");
     case "speaker":

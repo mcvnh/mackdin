@@ -9,6 +9,7 @@ import { dht } from "./dht";
 import { neopixel } from "./neopixel";
 import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
+import { stepper, STEPPER, stepperSym } from "./stepper";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
 export { softMin, softRamp };
@@ -3399,6 +3400,7 @@ export const PARTS: PartDef[] = [
   varistor,
   motor,
   servo,
+  stepper,
   appliance,
   wiperMotor,
   buzzer,
@@ -3546,6 +3548,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "ldo") return regBox(`1117-${params.model in AMS1117 ? params.model : "3.3"}`, "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
   if (type === SERVO) return servoSym(parseFloat(params.angle ?? params.start ?? "90"));
+  if (type === STEPPER) return stepperSym(parseFloat(params.angle ?? "0"));
   if (type === "logicin") return logicInSym(params.state === "1");
   return getDef(type).symbol;
 }
@@ -3661,6 +3664,7 @@ const DESIGNATORS: Record<string, string> = {
   buzzer: "BZ",
   motor: "M",
   servo: "M",
+  stepper: "M",
   appliance: "E",
   fuse: "F",
   potentiometer: "RV",

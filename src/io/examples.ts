@@ -221,6 +221,28 @@ while True:
     time.sleep(2)  # a DHT22 measures once in 2 s
 `;
 
+const STEPS = `from machine import Pin
+import time
+
+coils = [Pin(n, Pin.OUT, value=0) for n in (19, 18, 5, 17)]  # IN1 to IN4
+button = Pin(4, Pin.IN, Pin.PULL_UP)
+at = 0
+
+def step(way):
+    global at
+    at = (at + way) % 4
+    for k in range(4):
+        # two coils at a time: stronger than one
+        coils[k].value(k == at or k == (at + 1) % 4)
+    time.sleep_ms(5)  # quicker than 2 ms, it can't follow
+
+while True:
+    way = 1 if button.value() else -1
+    for i in range(128):  # 2048 steps are a turn
+        step(way)
+    print("a sixteenth of a turn", "on" if way > 0 else "back")
+`;
+
 const WEATHER = `from machine import Pin, I2C
 from i2c_lcd import I2cLcd
 from dht import DHT22
@@ -1103,6 +1125,24 @@ export const EXAMPLES: Example[] = [
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-stepper",
+    title: "ESP32: stepper motor",
+    blurb: "A 28BYJ-48 stepper motor on its ULN2003 driver turns a little with each step: the program switches its four coils on in order, two at a time. Hold the button S1 and it turns back.",
+    build() {
+      const b = new CircuitBuilder("ESP32: stepper motor");
+      const u = b.add("esp32", 240, 240, { params: { code: STEPS } });
+      const m = b.add("stepper", 520, 225);
+      const s = b.add("button_no", 400, 330, { rot: 1, name: "S1" });
+      [19, 18, 5, 17].forEach((g, k) => b.wire([u, gpio(g)], [m, k]));
+      b.wire([u, gpio(4)], [s, 0]).wire([s, 1], [b.add("ground", 400, 390), 0]);
+      b.wire([m, 5], [b.add("ground", 450, 320), 0]);
+      b.add("label", 520, 155, { rot: 3, params: { net: "5V" } });
+      b.add("label", 170, 330, { rot: 2, params: { net: "5V" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 120, 400), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

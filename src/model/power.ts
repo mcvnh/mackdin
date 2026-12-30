@@ -11,6 +11,7 @@ import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MA
 import { HC595, HC595_GND, HC595_MAX_V, HC595_VCC } from "../parts/shiftRegister";
 import { NEOPIXEL, PIXEL_MAX_V, PIXEL_PINS } from "../parts/neopixel";
 import { SERVO, SERVO_MAX_V } from "../parts/servo";
+import { STEPPER, STEPPER_MAX_V, STEPPER_PINS } from "../parts/stepper";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
@@ -319,6 +320,11 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [
       { pins: [PIXEL_PINS.vcc, PIXEL_PINS.gnd], max: PIXEL_MAX_V, what: "on its supply", advice: `WS2812B LEDs take ${PIXEL_MAX_V} V at most.` },
       { pins: [PIXEL_PINS.gnd, PIXEL_PINS.vcc], max: 0.5, what: "on its supply the wrong way round", advice: "swap 5V and GND: a real strip would burn out." },
+    ];
+  if (p.type === STEPPER)
+    return [
+      { pins: [STEPPER_PINS.vcc, STEPPER_PINS.gnd], max: STEPPER_MAX_V, what: "on its supply", advice: `the 5 V motor gets too hot over ${STEPPER_MAX_V} V.` },
+      { pins: [STEPPER_PINS.gnd, STEPPER_PINS.vcc], max: 0.5, what: "on its supply the wrong way round", advice: "swap 5V and GND: the driver would burn out." },
     ];
   if (p.type === SERVO)
     return [

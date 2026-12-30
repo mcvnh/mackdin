@@ -2,11 +2,11 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 110 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 111 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
-- [Passive](#passive): 16
+- [Passive](#passive): 17
 - [Switches](#switches): 10
 - [Sources](#sources): 12
 - [Sensors](#sensors): 7
@@ -176,6 +176,12 @@ A small hobby servo. Send its signal wire a pulse about 50 times a second: the l
 | Time for 60° | `speed` | `0.1` | s | at 4.8 V with no load, as data sheets give it |
 | Stall torque | `stall` | `0.18` | N·m | at 4.8 V. 1 kg·cm is 0.098 N·m |
 | Load torque | `load` | `0` | N·m | against its movement. At the stall torque it no longer turns |
+
+### Stepper motor with driver (28BYJ-48)
+
+A small geared stepper motor on its ULN2003 driver board. Turn on IN1 to IN4 one after the other, and the shaft moves on by a step each time: 2048 steps are one turn. The opposite order turns it back. With two inputs on at a time it is stronger, and with one and two in turn it makes half steps, 4096 to a turn. Wait at least 2 ms after each step: quicker than that it can't follow, and stands still or loses steps. Power it from 5 V: each coil that is on takes about 85 mA, also while it stands still. The inputs take the 3.3 V of an ESP32 board's pins. The shaft turns in Running mode and in transient runs.
+
+**Type** `stepper` · **Pins** `IN1`, `IN2`, `IN3`, `IN4`, `5V`, `GND`
 
 ### Appliance (AC load)
 

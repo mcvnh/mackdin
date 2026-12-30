@@ -24,6 +24,7 @@ import { LCD, LCD_SCREEN, OLED, SCREEN } from "../parts/i2c";
 import { NEOPIXEL, pixelCells, pixelCount } from "../parts/neopixel";
 import { maySpare } from "../parts/types";
 import { SERVO, servoNode } from "../parts/servo";
+import { STEPPER, stepperNode } from "../parts/stepper";
 import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
 import { LED_COLORS } from "../parts/models";
@@ -661,7 +662,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               overload={over.has(p.id)}
               rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, textOp?.nodeV) : undefined}
-              angle={p.type === SERVO && live ? servoAngle(p, liveOp?.nodeV) : undefined}
+              angle={(p.type === SERVO || p.type === STEPPER) && live ? shaftAngle(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               reading={readings.get(p.id)?.display}
               pinNets={nets.pinNets.get(p.id)}
@@ -808,9 +809,9 @@ function motorRpm(p: PartInstance, nodeV: Record<string, number> | undefined): n
   return w === undefined ? undefined : (w * 60) / (2 * Math.PI);
 }
 
-/** Where a servo's horn stands, in whole degrees. */
-function servoAngle(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
-  const a = nodeV?.[servoNode(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
+/** Where the shaft of a servo or a stepper stands, in whole degrees. */
+function shaftAngle(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
+  const a = nodeV?.[(p.type === SERVO ? servoNode : stepperNode)(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
   return a === undefined ? undefined : Math.round(a);
 }
 
@@ -940,7 +941,7 @@ interface PartViewProps {
   lit?: string;
   overload?: boolean;
   rpm?: number;
-  /** a servo's horn (°) */
+  /** the shaft of a servo or a stepper (°) */
   angle?: number;
   probeColor?: string;
   /** a meter's display lines */

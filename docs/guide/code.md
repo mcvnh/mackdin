@@ -234,6 +234,25 @@ print(sensor.temperature(), sensor.humidity())
 - `OSError: ETIMEDOUT` means that nothing answers. Look at the wiring and the power.
 - DATA needs a pull-up of about 10 kΩ. Modules with three pins have one; a bare sensor with four doesn't.
 
+## A stepper motor
+
+The **Stepper motor with driver (28BYJ-48)** turns by exact steps: 2048 are one turn of its shaft. Connect **IN1** to **IN4** to four pins, **5V** to the board's 5V, and **GND** to ground. Example: **ESP32: stepper motor**.
+
+```python
+from machine import Pin
+import time
+
+coils = [Pin(n, Pin.OUT) for n in (19, 18, 5, 17)]
+for i in range(512):  # a quarter of a turn
+    for k in range(4):
+        coils[k].value(k == i % 4 or k == (i + 1) % 4)
+    time.sleep_ms(3)
+```
+
+- Go through the coils in the opposite order to turn back.
+- **Leave at least 2 ms for each step.** Quicker than that, the motor loses steps or stands still, as a real one does.
+- Switch all four pins off when it has arrived. Coils that stay on take about 85 mA each and get warm.
+
 ## A distance sensor
 
 The **Distance sensor (HC-SR04)** measures 2 cm to 4 m by ultrasound. A 10 µs pulse on **TRIG** starts it, and **ECHO** then stays high for 58 µs for each centimetre. Example: **ESP32: parking sensor**.
