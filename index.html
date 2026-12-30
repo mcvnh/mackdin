@@ -88,7 +88,7 @@
     </script>
     <script>
       // The page's HTML holds the home page (scripts/home-html.ts), and the editor is the same file: hide it
-      // there until the app draws the editor. The same rule as `landing` in src/App.tsx.
+      // there while it loads, and then take it out (vite.config.ts). The same rule as `landing` in src/App.tsx.
       if (location.pathname !== "/" || /[#&]c=/.test(location.hash) || location.hash.indexOf("#/") === 0) document.documentElement.classList.add("not-home");
     </script>
     <style>

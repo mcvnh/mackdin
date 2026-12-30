@@ -158,7 +158,7 @@ const home: Plugin = {
     handler: async (html) => {
       if (!html.includes(HOME)) throw new Error("index.html has no place for the home page");
       const page = await homeHtml();
-      return html.replace(HOME, () => `<!-- home --><div id="home-html">${page}</div><!-- /home -->`);
+      return html.replace(HOME, () => `<!-- home --><div id="home-html">${page}</div><script>if (document.documentElement.classList.contains("not-home")) document.getElementById("home-html").remove();</script><!-- /home -->`);
     },
   },
 };
