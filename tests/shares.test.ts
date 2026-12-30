@@ -28,7 +28,12 @@ describe("share pages: link previews", () => {
   const meta = { id: "ab3dEf9h", title: `RC "filter" <b>`, description: "", image: true, listed: false };
 
   it("puts the link's title, description and picture in the page, escaped", () => {
-    const out = sharePage(html, meta, "https://oc.test", "open");
+    const home = html.replace("<!-- home -->", "<!-- home --><h1>Build a circuit.</h1>");
+    expect(home).not.toBe(html);
+    const out = sharePage(home, meta, "https://oc.test", "open");
+    // the home page's text is not this page's
+    expect(out).not.toContain("Build a circuit.");
+    expect(out).toContain('<div id="root"></div>');
     expect(out).toContain(`<title>RC &quot;filter&quot; &lt;b&gt; · MackDin</title>`);
     expect(out).toContain(`<meta property="og:title" content="RC &quot;filter&quot; &lt;b&gt;" />`);
     expect(out).toContain(`<meta property="og:image" content="https://oc.test/api/shares/ab3dEf9h/image" />`);

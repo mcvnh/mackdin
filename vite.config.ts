@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import type { Plugin } from "vite";
 import { previewFiles } from "./scripts/blog-site.ts";
 import { readFilter } from "./worker/blogPages.ts";
+import { homeHtml } from "./scripts/home-html.ts";
 import { helpFiles, helpUrls } from "./scripts/help-site.ts";
 
 // With OC_API set (`pnpm dev:accounts`), /api goes to the Worker running under `pnpm dev:api`, so
@@ -52,7 +53,7 @@ Use MackDin to draw a circuit, watch it work live and analyse it: DC operating p
 - Analyses: DC operating point, DC sweep, AC magnitude and phase, transient, and "sweep a value" (a list, a log or linear range, a tolerance, or a Monte-Carlo run) with the curves overlaid.
 - Results: plots with cursors, automatic measurements (−3 dB corner, peak and Q, roll-off slope; peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot), a spectrum view, CSV export, and playback of a transient run on the schematic.
 - Parts (103): resistors, capacitors, inductors, potentiometers, transformers, switches, relays, breakers and RCDs, DC/sine/pulse/piecewise-linear sources, batteries, a ±V split supply, sensors (LDR, NTC), diodes, LEDs, BJTs and MOSFETs with vendor models, op-amps (LM358, LM741, TL072, NE5532, OPA2134, LMV358, OPA333, AD8605, OPA356 and more), comparators, the 555 timer, 78xx, LM317 and AMS1117 regulators, logic gates, flip-flops and counters, controlled sources, an ESP32 board, meters and probes.
-- Programmable board: an ESP32 (DevKitC) that runs MicroPython in the browser while the circuit is simulated: digital pins, analog inputs, PWM, I2C (an OLED display and a temperature sensor), time and print(). Buttons on the schematic reach the code, and its pins drive the circuit ([guide](${site}/help/code)). No Wi-Fi, Bluetooth, SPI or Arduino C++.
+- Programmable board: an ESP32 (DevKitC) that runs MicroPython in the browser while the circuit is simulated: digital pins, analog inputs, PWM, I2C (an OLED display and a temperature sensor), interrupts, timers, asyncio, NeoPixel strips, servos, DHT22 and HC-SR04 sensors, time and print(). Buttons on the schematic reach the code, and its pins drive the circuit ([guide](${site}/help/code)). No Wi-Fi, Bluetooth, SPI or Arduino C++.
 - Own parts: import SPICE models (.model / .subckt) and turn a circuit into a reusable component with its own symbol.
 - Saving and sharing: circuits are kept in the browser (export all to a file), or in an account when signed in. Share a circuit as a link or embed it in a web page.
 - Breadboard layout: turn a schematic into a layout on a 400 or 830 point solderless breadboard, with parts placed and jumper wires worked out automatically ([guide](${site}/help/breadboard)).
@@ -147,9 +148,24 @@ const katexAssets: Plugin = {
   },
 };
 
+// The home page's text in index.html itself (scripts/home-html.ts), in the build only
+const HOME = "<!-- home --><!-- /home -->";
+const home: Plugin = {
+  name: "home-html",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler: async (html) => {
+      if (!html.includes(HOME)) throw new Error("index.html has no place for the home page");
+      const page = await homeHtml();
+      return html.replace(HOME, () => `<!-- home --><div id="home-html">${page}</div><!-- /home -->`);
+    },
+  },
+};
+
 // A plain object (no casts), so tools that read this file, such as Cloudflare's Wrangler, can parse it.
 export default defineConfig({
-  plugins: [react(), cleanUrls, seo, help, blog, katexAssets],
+  plugins: [react(), cleanUrls, seo, home, help, blog, katexAssets],
   server: api ? { proxy: { "/api": { target: api } } } : {},
   optimizeDeps: { exclude: ["eecircuit-engine"] },
   worker: { format: "es" },

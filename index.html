@@ -87,6 +87,20 @@
       } catch (e) {}
     </script>
     <script>
+      // The page's HTML holds the home page (scripts/home-html.ts), and the editor is the same file: hide it
+      // there until the app draws the editor. The same rule as `landing` in src/App.tsx.
+      if (location.pathname !== "/" || /[#&]c=/.test(location.hash) || location.hash.indexOf("#/") === 0) document.documentElement.classList.add("not-home");
+    </script>
+    <style>
+      .not-home #home-html {
+        display: none;
+      }
+      /* the demo's circuit has no size to fit yet */
+      #home-html .stage > * {
+        visibility: hidden;
+      }
+    </style>
+    <script>
       // While a release spreads, this page can name a script or stylesheet that the server asked for it
       // doesn't have (worker/assets.ts). Wait a moment and load the page again, three times at most.
       // It is here, not in the app, because the app itself can be what is missing.
@@ -147,7 +161,7 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><!-- home --><!-- /home --></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
