@@ -115,6 +115,14 @@ describe("varistor", () => {
     expect(mains({})).toEqual([]);
     expect(mains({ vn: "240", v: "120" })).toEqual([]);
     expect(mains({ vn: "240" })[0]).toMatch(/240 V, is too low for 230 V mains.*Use 400 V or more/);
+    // through the line's own resistance, a surge source and a switch, as in the example
+    const example = (vn: string) => {
+      const c = EXAMPLES.find((e) => e.id === "mains-surge")!.build();
+      Object.assign(c.parts.find((p) => p.type === "varistor")!.params, { vn, vc: String(1.65 * Number(vn)) });
+      return generateNetlist(c).warnings.filter((w) => /varistor|supply side/.test(w));
+    };
+    expect(example("430")).toEqual([]);
+    expect(example("330")[0]).toMatch(/330 V, is too low for 230 V mains/);
     expect(mains({ before: true })[0]).toMatch(/supply side of the fuse/);
   });
 

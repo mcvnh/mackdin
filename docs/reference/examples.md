@@ -207,7 +207,7 @@ Things to try:
 
 - Zoom in on 5 ms, and measure the peak at the load. Then open S1 and run again.
 - Select RV1 to see its worst surge and the energy it took in.
-- Set RV1's varistor voltage to 330 V: MackDin warns that it's too low for 230 V mains.
+- Set RV1's varistor voltage to 330 V and its clamping voltage to 545 V. The load gets a lower peak, but MackDin warns: on 230 V mains such a varistor can burn.
 - Double the surge to 4 kV and see how much more the varistor has to take.
 
 ## Sensors
@@ -487,7 +487,7 @@ Things to try:
 
 **Id** `esp32-stepper`
 
-Each step moves the magnet inside to the next pair of coils. A gear makes 2048 such steps one turn of the shaft, so the program knows the angle without any sensor.
+Each step moves the magnet inside to the next pair of coils. A gear makes 2048 such steps one turn of the shaft, so the program knows the angle without any sensor. Many real motors have a slightly different gear and need about 2038: let yours turn ten times, and correct the number.
 
 A pin of the board can't drive a coil: each takes about 85 mA. The ULN2003 on the driver board has a transistor for each, and a diode that catches the coil's kick when it is switched off.
 
@@ -549,7 +549,7 @@ Things to try:
 
 Each LED has a chip inside. It keeps the first 24 bits it gets, eight for each colour, and hands the rest on to the next LED. That is how one wire sets them all: 8 LEDs take 0.24 ms.
 
-One colour at its brightest takes 20 mA, so a white LED takes 60 mA and this strip 0.48 A. A USB port gives 0.5 A. For more LEDs use a 5 V supply of their own, and connect the grounds.
+One colour at its brightest takes 20 mA, so a white LED takes 60 mA and this strip 0.48 A. With the board's own 55 mA that is already more than the 0.5 A of a USB port. The rainbow here takes far less. For white light or more LEDs, use a 5 V supply of their own, and connect the grounds.
 
 Things to try:
 

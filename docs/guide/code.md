@@ -94,7 +94,7 @@ The **LCD 16×2 (HD44780, I2C)** shows two lines of 16 characters. Connect it li
 from machine import Pin, I2C
 from i2c_lcd import I2cLcd
 
-i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=100000)
 lcd = I2cLcd(i2c, 0x27, 2, 16)  # address, lines, columns
 lcd.putstr("Hello")
 lcd.move_to(0, 1)               # column, line
@@ -120,7 +120,7 @@ strip.write()
 ```
 
 - Nothing changes on the strip before `write()`.
-- One LED takes 60 mA when it is fully white, and 8 take 0.48 A, about all a USB port gives. For more LEDs, use a 5 V supply of their own, with its ground connected to the board's.
+- One LED takes 60 mA when it is fully white, and 8 take 0.48 A. With the board itself, that is more than the 0.5 A of a USB port. For that many white LEDs, use a 5 V supply of their own, with its ground connected to the board's.
 - To make a longer strip, connect **DOUT** of one to **DIN** of the next.
 - The data sheet asks for 3.5 V on **DIN** when the strip has 5 V, and the board gives 3.3 V. Most strips work with that, and so does the simulated one. If a real one flickers, put a 74AHCT125 in between.
 - On a scope each message is one long pulse, as long as its bits would take.
@@ -274,7 +274,7 @@ def scan():
             return "123A456B789C*0#D"[r * 4 + down[0]]
 ```
 
-Hold a key on the schematic or in the **Actions** list. Only one can be held at a time.
+Hold a key on the schematic or in the **Actions** list. Only one can be held at a time here. On a real keypad, two keys held in one column connect two rows. With `Pin.OPEN_DRAIN` in place of `Pin.OUT` for the rows, that does no harm, and here it works the same.
 
 ## A rotary encoder
 
@@ -299,7 +299,7 @@ clk.irq(turned, Pin.IRQ_FALLING)
 
 ## A stepper motor
 
-The **Stepper motor with driver (28BYJ-48)** turns by exact steps: 2048 are one turn of its shaft. Connect **IN1** to **IN4** to four pins, **5V** to the board's 5V, and **GND** to ground. Example: **ESP32: stepper motor**.
+The **Stepper motor with driver (28BYJ-48)** turns in small steps: 2048 are one turn of its shaft. (Many real ones need about 2038. Count yours before you rely on the angle.) Connect **IN1** to **IN4** to four pins, **5V** to the board's 5V, and **GND** to ground. Example: **ESP32: stepper motor**.
 
 ```python
 from machine import Pin

@@ -11,6 +11,10 @@ export const HC595_VCC = 5;
 export const HC595_GND = 6;
 /** Most supply it is made for (V), and the least it works from here. */
 export const HC595_MAX_V = 6;
+export const HC595_OUT = 7;
+/** The most current one output takes, and all of them together (A). */
+export const HC595_PIN_A = 0.035;
+export const HC595_ALL_A = 0.07;
 const V_ON = 1.5;
 /** An output's resistance (Ω): at 4.5 V and 6 mA it loses about 0.3 V. */
 const R_OUT = 50;

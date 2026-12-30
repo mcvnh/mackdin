@@ -48,6 +48,8 @@ export const keypad: PartDef = {
       // a node needs a way to somewhere, also when nothing is pressed
       ...[0, 1, 2, 3].map((k) => `${k ? `${s}_o${k}` : s} ${n[k]} ${n[4 + k]} 1G`),
       ...(r < 0 ? [] : [`${s}_k ${n[r]} ${n[4 + KEYS[r].indexOf(i.params.key)]} ${R_KEY}`]),
+      // and one to ground, or keys with nothing on their wires hang in the air
+      ...n.map((net, k) => `${s}_g${k} ${net} 0 10G`),
     ];
   },
 };

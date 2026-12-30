@@ -3,6 +3,7 @@
  * and the highest and lowest voltage across it. Ratings are checked against these, not against the
  * t = 0 operating point: a supply's steady state, or a switch's on-state, *is* the design.
  */
+import { HC595 } from "../parts/shiftRegister";
 import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
@@ -318,6 +319,7 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     }
     const dur = x[i1] - x[i0] || 1;
     if (p.type === ESP32 && pinVecs?.every(Boolean)) s.boardPins = pinVecs.map((i, k) => (BOARD_PINS[k].gpio === undefined ? meanOf(x, i!, i0, i1) : heldCurrent(x, i!, i0, i1)));
+    if (p.type === HC595 && pinVecs?.every(Boolean)) s.boardPins = pinVecs.map((i) => heldCurrent(x, i!, i0, i1));
     if (isRegulator(p) && pinVecs?.every(Boolean)) {
       // pins IN, OUT, GND/ADJ; a pin current is positive flowing into the part
       const [vi, vo, vg] = pins.map((n) => at(node(n)));

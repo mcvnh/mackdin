@@ -819,7 +819,7 @@ Trigger diode: it blocks either way until the voltage across it reaches the brea
 
 ### NeoPixel strip (WS2812B)
 
-A strip of colour LEDs that an ESP32 board sets one by one through a single wire. Connect DIN to one of the board's pins, best through 330 Ω, and use NeoPixel from the module neopixel in the code. Each LED takes up to 60 mA when it is fully white, so power more than eight from a 5 V supply of their own, with its ground connected to the board's. DOUT goes to the DIN of the next strip. The data sheet asks for 3.5 V on DIN when the strip has 5 V. Most strips also work with the board's 3.3 V, and here they do. The colours show while a program runs. The data is simulated message by message: on a scope each message is one long pulse.
+A strip of colour LEDs that an ESP32 board sets one by one through a single wire. Connect DIN to one of the board's pins, best through 330 Ω, and use NeoPixel from the module neopixel in the code. Each LED takes up to 60 mA when it is fully white, so power eight or more white ones from a 5 V supply of their own, with its ground connected to the board's. DOUT goes to the DIN of the next strip. The data sheet asks for 3.5 V on DIN when the strip has 5 V. Most strips also work with the board's 3.3 V, and here they do. The colours show while a program runs. The data is simulated message by message: on a scope each message is one long pulse.
 
 **Type** `neopixel` · **Pins** `GND`, `5V`, `DIN`, `DOUT`
 

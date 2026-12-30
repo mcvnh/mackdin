@@ -585,7 +585,9 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "neopixel":
       return header(4, "NeoPixel strip (GND, 5V, DIN, DOUT)");
     case "dht":
-      return header(3, "DHT22 module (VCC, DATA, GND)");
+      return p.pull === "no"
+        ? { ...header(4, "DHT22, bare sensor (VCC, DATA, not connected, GND)"), pads: ["1", "2", "4"] }
+        : header(3, "DHT22 module (VCC, DATA, GND)", W_MODULE);
     case "ds18b20":
       return { fp: TO92, sym: "Sensor_Temperature:DS18B20", pads: ["1", "2", "3"], value: "DS18B20" };
     case "sonar":

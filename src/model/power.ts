@@ -7,8 +7,12 @@ import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel, varistorModel } from "../parts/library";
 import { opampStresses } from "./opamp";
-import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
-import { HC595, HC595_GND, HC595_MAX_V, HC595_VCC } from "../parts/shiftRegister";
+import { BOARD_OWN_A, BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
+import { HC595, HC595_ALL_A, HC595_GND, HC595_MAX_V, HC595_OUT, HC595_PIN_A, HC595_VCC } from "../parts/shiftRegister";
+import { DHT, DHT_PINS } from "../parts/dht";
+import { DS18B20, DS_PINS } from "../parts/ds18b20";
+import { I2C_PINS } from "../parts/i2c";
+import { SONAR, SONAR_PINS } from "../parts/sonar";
 import { NEOPIXEL, PIXEL_MAX_V, PIXEL_PINS } from "../parts/neopixel";
 import { SERVO, SERVO_MAX_V } from "../parts/servo";
 import { STEPPER, STEPPER_MAX_V, STEPPER_PINS } from "../parts/stepper";
@@ -266,12 +270,33 @@ function boardStresses(p: PartInstance): Stress[] {
   });
 }
 
+/** A 74HC595 whose outputs, one or all together, carry more than its data sheet allows. */
+function registerOverload(p: PartInstance, pinI: number[]): Overload | null {
+  const at = (k: number) => Math.abs(pinI[k] || 0);
+  const all = Math.max(at(HC595_VCC), at(HC595_GND));
+  const one = Math.max(...pinI.slice(HC595_OUT).map((_, k) => at(HC595_OUT + k)));
+  const advice = "use bigger series resistors, or switch the load with transistors.";
+  if (one > HC595_PIN_A) return { actual: eng(one, "A", 3), limit: `${eng(HC595_PIN_A, "A")} an output`, message: `One output of ${p.name} carries ${eng(one, "A", 3)}, over the ${eng(HC595_PIN_A, "A")} a 74HC595's output can take: ${advice}` };
+  if (all > HC595_ALL_A) return { actual: eng(all, "A", 3), limit: `${eng(HC595_ALL_A, "A")} for the whole chip`, message: `${p.name}'s outputs carry ${eng(all, "A", 3)} together, over the ${eng(HC595_ALL_A, "A")} a whole 74HC595 can take: ${advice}` };
+  return null;
+}
+
+/** Modules and sensors: the most supply they take (V), and how to say which pins to swap. */
+const SUPPLY_MAX: Record<string, { gnd: number; vcc: number; max: number; pins: string }> = {
+  ...Object.fromEntries(Object.entries(I2C_PINS).map(([type, k]) => [type, { gnd: k.gnd, vcc: k.vcc, max: 5.5, pins: "VCC and GND" }])),
+  [DHT]: { ...DHT_PINS, max: 5.5, pins: "VCC and GND" },
+  [SONAR]: { ...SONAR_PINS, max: 5.5, pins: "VCC and GND" },
+  [DS18B20]: { gnd: DS_PINS.gnd, vcc: DS_PINS.vdd, max: 6, pins: "VDD and GND" },
+};
+
 /** A board's pin that carries too much, from the current into each of its pins. */
 export function boardOverload(p: PartInstance, pinI: number[] | undefined): Overload | null {
+  if (p.type === HC595 && pinI) return registerOverload(p, pinI);
   if (p.type !== ESP32 || !pinI) return null;
   // current out of 5V and 3V3 together comes from the USB socket
   const given = -[PIN_5V, PIN_3V3].reduce((s, k) => s + Math.min(0, pinI[k] || 0), 0);
-  if (onUsb(p) && given > USB_MAX_A) return { actual: eng(given, "A", 3), limit: `${eng(USB_MAX_A, "A")} from USB`, message: `${p.name} gives ${eng(given, "A", 3)} from its 5V and 3V3 pins, more than the ${eng(USB_MAX_A, "A")} a USB port usually has: give the load a supply of its own.` };
+  const usb = given + BOARD_OWN_A;
+  if (onUsb(p) && usb > USB_MAX_A) return { actual: eng(usb, "A", 3), limit: `${eng(USB_MAX_A, "A")} from USB`, message: `${p.name} takes ${eng(usb, "A", 3)} from USB, ${eng(given, "A", 3)} of it for what is on its 5V and 3V3 pins. That is more than the ${eng(USB_MAX_A, "A")} a USB port usually has: give the load a supply of its own.` };
   const worst = busiestPin(pinI);
   if (!worst || worst.i <= PIN_MAX_A) return null;
   const actual = eng(worst.i, "A", 3);
@@ -320,6 +345,12 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [
       { pins: [PIXEL_PINS.vcc, PIXEL_PINS.gnd], max: PIXEL_MAX_V, what: "on its supply", advice: `WS2812B LEDs take ${PIXEL_MAX_V} V at most.` },
       { pins: [PIXEL_PINS.gnd, PIXEL_PINS.vcc], max: 0.5, what: "on its supply the wrong way round", advice: "swap 5V and GND: a real strip would burn out." },
+    ];
+  const supply = SUPPLY_MAX[p.type];
+  if (supply)
+    return [
+      { pins: [supply.vcc, supply.gnd], max: supply.max, what: "on its supply", advice: `it takes ${supply.max} V at most, and a real one would be destroyed.` },
+      { pins: [supply.gnd, supply.vcc], max: 0.5, what: "on its supply the wrong way round", advice: `swap ${supply.pins}: a real one would be destroyed.` },
     ];
   if (p.type === STEPPER)
     return [

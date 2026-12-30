@@ -8,9 +8,21 @@
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit } from "../model/types";
 import { parseSpice } from "../model/units";
+import type { NetResult } from "../model/nets";
+import { boardOf, PIN_3V3 } from "./esp32";
 import type { PartDef } from "./types";
 
 export const SONAR = "sonar";
+/** The usual model on 3.3 V never answers, and nothing else would say why. */
+export function sonarWarnings(c: Circuit, nets: NetResult): string[] {
+  const board = boardOf(c);
+  const v33 = board && nets.pinNets.get(board.id)?.[PIN_3V3];
+  if (!v33 || nets.dangling.has(v33)) return [];
+  return c.parts
+    .filter((p) => p.type === SONAR && p.params.model !== "HC-SR04P" && nets.pinNets.get(p.id)?.[SONAR_PINS.vcc] === v33)
+    .map((p) => `${p.name} is an HC-SR04 on 3.3 V, and it needs 5 V to answer. Power it from ${board.name}'s 5V pin, with a divider of 1 kΩ and 2 kΩ on ECHO, or choose the HC-SR04P, which works at 3.3 V.`);
+}
+
 export const SONAR_PINS = { vcc: 0, trig: 1, echo: 2, gnd: 3 };
 export const SOUND = 343;
 /** Farthest it hears (cm), and how long ECHO is high when nothing comes back (ms). */

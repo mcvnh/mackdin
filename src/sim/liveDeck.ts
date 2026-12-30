@@ -4,6 +4,7 @@
  * up front, so a running simulation is a chain of transient runs. Each one starts from the voltages
  * and inductor currents the one before had reached, with its sources shifted in time to match.
  */
+import { ENCODER, ENCODER_STEP } from "../parts/encoder";
 import type { Circuit, PartInstance } from "../model/types";
 import { generateNetlist, spiceName, type NetlistResult } from "../model/netlist";
 import { parseSpice } from "../model/units";
@@ -429,5 +430,5 @@ export function stepFor(c: Circuit, rate: number): number {
   const asked = c.analysis.kind === "tran" ? parseSpice(c.analysis.tran.step) : NaN;
   // the user's own step, unless it is so fine that it would only slow the picture down
   const own = asked > 0 ? Math.max(asked, rate / 5000) : Infinity;
-  return Number(Math.min(rate / 200, fastest, own).toPrecision(3));
+  return Number(Math.min(rate / 200, fastest, own, c.parts.some((p) => p.type === ENCODER) ? ENCODER_STEP : Infinity).toPrecision(3));
 }

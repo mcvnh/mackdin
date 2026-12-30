@@ -1351,17 +1351,26 @@ def _days(y, m, d):
     return 365 * y + y // 4 - y // 100 + y // 400 + (153 * m - 457) // 5 + d - 730426
 
 
+def _floor(s):
+    n = int(s)
+    return n - 1 if n > s else n
+
+
 def _mktime(t):
+    if len(t) not in (8, 9):
+        raise TypeError("mktime needs a tuple of length 8 or 9 (%d given)" % len(t))
     y, mo, d, h, mi, s = [int(v) for v in t[:6]]
     return _days(y, mo, d) * 86400 + h * 3600 + mi * 60 + s
 
 
 # (year, month, day, hour, minute, second, weekday from Monday, day of the year)
 def _gmtime(s=None):
-    s = int(_seconds() if s is None else s)
+    s = _floor(_seconds() if s is None else s)
     n = s // 86400
     s %= 86400
-    y = 2000 + n // 366
+    y = 2000 + n // 366 - (n < 0)
+    while _days(y, 1, 1) > n:
+        y -= 1
     while _days(y + 1, 1, 1) <= n:
         y += 1
     m = 12
@@ -1379,10 +1388,10 @@ class RTC:
         if t is None:
             s = _seconds()
             g = _gmtime(s)
-            return (g[0], g[1], g[2], g[6], g[3], g[4], g[5], int((s - int(s)) * 1000000))
+            return (g[0], g[1], g[2], g[6], g[3], g[4], g[5], int((s - _floor(s)) * 1000000))
         if len(t) != 8:
             raise TypeError("datetime() needs 8 values: (year, month, day, weekday, hours, minutes, seconds, microseconds)")
-        _clock[0] = _mktime((t[0], t[1], t[2], t[4], t[5], t[6])) + t[7] / 1000000 - _hw.seconds()
+        _clock[0] = _mktime((t[0], t[1], t[2], t[4], t[5], t[6], 0, 0)) + t[7] / 1000000 - _hw.seconds()
 
     def init(self, t):
         self.datetime(t)

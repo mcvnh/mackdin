@@ -708,6 +708,27 @@ print(ow.crc8(b) != 0)`, undefined, 1e-3);
     expect(r.out).toEqual(["[21.5, 30.0]", "True"]);
   });
 
+  it("forgets everything without power, and keeps its number when it is renamed", async () => {
+    const c = withBoard({ GND: "0", "3V3": "v", "4": "d", "5": "p" }, {}, (b) => (b.part("ds18b20", ["0", "d", "p"], { temp: "20" }, "U5"), R(b, "p", "d", "4.7k"))).c;
+    const named = structuredClone(c);
+    named.parts.find((p) => p.type === "ds18b20")!.name = "Room";
+    let sent = false;
+    const r = await run(c, `${HEAD}p = Pin(5, Pin.OUT, value=1); time.sleep_ms(100)
+rom = ds.scan()[0]
+ds.write_scratch(rom, b"\\x00\\x00\\x1f"); ds.convert_temp(); time.sleep_ms(100)
+print(ds.read_temp(rom))
+time.sleep_ms(300)
+print(ds.read_temp(rom))
+p.off(); time.sleep_ms(500); p.on(); time.sleep_ms(200)
+print(ds.read_temp(rom), ds.read_scratch(rom)[4])`, (e, h) => {
+      if (e.type !== "out" || sent) return;
+      sent = true;
+      h.edit(named, 1e-3, 1, 2);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["20.0", "20.0", "85.0 127"]);
+  });
+
   it("doesn't answer without power or a pull-up, and warns about a weak one", async () => {
     const notes = (r: Awaited<ReturnType<typeof run>>) => JSON.stringify(r.events.filter((e) => e.type === "note"));
     const off = await run(wired(["20"], (b) => (R(b, "v", "d", "4.7k"), R(b, "p", "0", "1k")), "p"), `${HEAD}print(ds.scan())\nds.convert_temp()`, undefined, 1e-3);
@@ -725,7 +746,7 @@ print(ow.crc8(b) != 0)`, undefined, 1e-3);
 
 it("has a clock that starts in 2000 and can be set", async () => {
   const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
-  const days = [[2000, 1, 1], [2000, 2, 29], [2000, 12, 31], [2024, 2, 29], [2024, 3, 1], [2026, 12, 30], [2099, 12, 31], [2100, 3, 1]];
+  const days = [[1970, 1, 1], [1980, 12, 31], [1998, 12, 31], [1999, 1, 1], [2000, 1, 1], [2000, 2, 29], [2000, 12, 31], [2024, 2, 29], [2024, 3, 1], [2026, 12, 30], [2099, 12, 31], [2100, 3, 1]];
   const r = await run(c, `import time, machine
 print(time.localtime())
 r = machine.RTC()
@@ -735,6 +756,12 @@ print(r.datetime()[:7], time.localtime(time.time()))
 for d in ${JSON.stringify(days)}:
   s = time.mktime((d[0], d[1], d[2], 12, 34, 56, 0, 0))
   print(s, list(time.gmtime(s)))
+r.datetime((1970, 1, 1, 0, 0, 0, 0, 500000))
+print(r.datetime()[:7], r.datetime()[7] // 100000)
+try:
+  time.mktime((2026, 1, 1, 0, 0, 0))
+except TypeError:
+  print("no")
 print(len(machine.unique_id()))`, undefined, 1e-3);
   expect(r.error).toBeNull();
   expect(r.out.slice(0, 2)).toEqual(["(2000, 1, 1, 0, 0, 0, 5, 1)", "(2027, 1, 1, 4, 0, 0, 1) (2027, 1, 1, 0, 0, 1, 4, 1)"]);
@@ -743,7 +770,7 @@ print(len(machine.unique_id()))`, undefined, 1e-3);
     const year = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400e3) + 1;
     expect(r.out[k + 2]).toBe(`${(at - Date.UTC(2000, 0, 1)) / 1000} [${[y, m, d, 12, 34, 56, (new Date(at).getUTCDay() + 6) % 7, year].join(", ")}]`);
   });
-  expect(r.out.at(-1)).toBe("6");
+  expect(r.out.slice(-3)).toEqual(["(1970, 1, 1, 3, 0, 0, 0) 5", "no", "6"]);
 });
 
 describe("keypad and encoder", () => {

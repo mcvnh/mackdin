@@ -251,6 +251,8 @@ export const onUsb = (b: PartInstance) => b.params.usb !== "no";
 
 /** A USB port's usual limit (A). */
 export const USB_MAX_A = 0.5;
+/** What the board takes for itself, with its radio off (A). */
+export const BOARD_OWN_A = 0.055;
 
 /** The most current in any of its pins, from the current into each one (A); pins with nothing on them have none. */
 export function busiestPin(pinI: number[] | undefined): { name: string; i: number } | null {

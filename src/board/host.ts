@@ -594,6 +594,7 @@ export class BoardHost {
     this.flushed = now();
     if (this.run.chunks.length) {
       this.bus.watch(this.circuit, this.run.netlist, this.volt);
+      this.wires.watch(this.circuit, this.run.netlist, this.volt);
       if (this.strips.watch(this.circuit, this.run.netlist, this.volt)) this.relight();
     }
     for (const pixels of this.strips.news()) this.emit({ type: "pixels", pixels });

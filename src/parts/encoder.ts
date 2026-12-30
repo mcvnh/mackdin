@@ -12,6 +12,8 @@ const PINS = ["CLK", "DT", "SW", "+", "GND"];
 const CLICKS = 20;
 /** How quickly the knob is turned (clicks/s). */
 const SPEED = 40;
+/** Longest step in time that misses none of its pulses, which last 10 ms (s). */
+export const ENCODER_STEP = 2e-3;
 /** The module's pull-ups (Ω). */
 const PULL = "10k";
 const R_ON = 0.1;

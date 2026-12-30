@@ -50,7 +50,12 @@ class Sensor {
   /** the wire says whether it is done */
   private tells = false;
 
-  constructor(private p: PartInstance) {}
+  /** its number, which stays when it is renamed */
+  readonly rom: Uint8Array;
+
+  constructor(private p: PartInstance, rom: Uint8Array) {
+    this.rom = rom;
+  }
 
   update(p: PartInstance) {
     this.p = p;
@@ -79,11 +84,11 @@ class Sensor {
     this.settle(now);
     if (this.next === "rom") {
       this.next = v === 0xcc ? "command" : v === 0x55 ? "match" : "none";
-      if (v === 0x33) this.send([...romOf(this.p)]);
+      if (v === 0x33) this.send([...this.rom]);
     } else if (this.next === "match") {
       this.got.push(v);
       if (this.got.length < 8) return;
-      this.next = romOf(this.p).every((b, k) => b === this.got[k]) ? "command" : "none";
+      this.next = this.rom.every((b, k) => b === this.got[k]) ? "command" : "none";
       this.got = [];
     } else if (this.next === "command") {
       this.next = "none";
@@ -120,6 +125,16 @@ type Volt = (net: string) => number;
 
 export class OneWireSensors {
   private sensors = new Map<string, Sensor>();
+  private roms = new Map<string, Uint8Array>();
+
+  /** Without power a sensor forgets what it measured and how it was set. */
+  watch(c: Circuit, nl: NetlistResult, volt: Volt) {
+    for (const id of this.sensors.keys()) {
+      const pins = c.parts.some((p) => p.id === id) ? nl.nets.pinNets.get(id) : undefined;
+      if (!pins || volt(pins[DS_PINS.vdd]) - volt(pins[DS_PINS.gnd]) < V_MIN) this.sensors.delete(id);
+    }
+  }
+
   /** the ones that saw the wire low, at the end of the reset pulse */
   private called = new Set<string>();
 
@@ -144,7 +159,9 @@ export class OneWireSensors {
       return false;
     });
     const there = awake.map(({ p }) => {
-      const s = this.sensors.get(p.id) ?? new Sensor(p);
+      const rom = this.roms.get(p.id) ?? romOf(p);
+      this.roms.set(p.id, rom);
+      const s = this.sensors.get(p.id) ?? new Sensor(p, rom);
       s.update(p);
       this.sensors.set(p.id, s);
       return s;
@@ -157,7 +174,7 @@ export class OneWireSensors {
       this.called.clear();
       return { v: up.length ? 1 : 0 };
     }
-    if (w.op === "scan") return { v: 0, data: Uint8Array.from(awake.filter((s) => s.dq > 0.7 * s.vdd).flatMap((s) => [...romOf(s.p)])) };
+    if (w.op === "scan") return { v: 0, data: Uint8Array.from(there.filter((_, k) => awake[k].dq > 0.7 * awake[k].vdd).flatMap((s) => [...s.rom])) };
     if (w.op === "write") {
       for (const v of w.data) for (const s of there) s.take(v, now);
       return { v: 0 };

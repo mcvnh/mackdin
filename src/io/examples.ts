@@ -247,7 +247,7 @@ const LOCK = `from machine import Pin
 import time
 
 KEYS = ("123A", "456B", "789C", "*0#D")
-rows = [Pin(n, Pin.OUT, value=1) for n in (23, 22, 21, 19)]
+rows = [Pin(n, Pin.OPEN_DRAIN, value=1) for n in (23, 22, 21, 19)]
 cols = [Pin(n, Pin.IN, Pin.PULL_UP) for n in (18, 5, 17, 16)]
 led = Pin(2, Pin.OUT)
 CODE = "1234"
@@ -336,7 +336,7 @@ from i2c_lcd import I2cLcd
 from dht import DHT22
 import time
 
-i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=100000)
 lcd = I2cLcd(i2c, 0x27, 2, 16)
 sensor = DHT22(Pin(4))
 
