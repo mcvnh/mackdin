@@ -103,7 +103,7 @@ const VIDEOS: Video[] = [
 const ESP32_VIDEO = { src: "/videos/esp32.mp4", poster: "/videos/esp32.jpg" };
 const PROGRAMS: { name: string; text: string }[] = [
   { name: "Your code meets a real circuit", text: "Press a button on the schematic and the program reads it. Set a pin and the LED, the MOSFET and the motor behind it follow, simulated by ngspice." },
-  { name: "Pins, analog inputs, PWM and I2C", text: "Read a light sensor, set a fan's speed, or show a temperature on an OLED display. Mistakes come back with the line they are on." },
+  { name: "Sensors, servos, displays and LED strips", text: "Read humidity or distance, turn a servo, light a NeoPixel strip, or show a temperature on an OLED display. Mistakes come back with the line they are on." },
   { name: "Then plug in the real one", text: "The same MicroPython runs on an ESP32 DevKitC. MackDin warns about what would damage it, and lays the circuit out on a breadboard." },
 ];
 const BOARDS_VIDEO = { src: "/videos/boards.mp4", poster: "/videos/boards.jpg" };

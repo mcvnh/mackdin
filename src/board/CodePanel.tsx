@@ -210,7 +210,7 @@ export default function CodePanel() {
             ? "The program is in a loop without time.sleep(), or in a long calculation: simulated time stands still until it goes on."
             : tooLong
               ? `Too long to save: ${(size / 1024).toFixed(1)} KB of ${MAX_CODE / 1024} KB.`
-              : `MicroPython on ${part.name}: machine (Pin, ADC, PWM, I2C, Timer), time and print().`}
+              : `MicroPython on ${part.name}: machine (Pin, ADC, PWM, I2C, Timer), neopixel, dht, asyncio, time and print().`}
         </span>
         {!viewing && !code.trim() && (
           <button className="btn small" onClick={() => useStore.getState().setParam(part.id, "code", STARTER)}>
