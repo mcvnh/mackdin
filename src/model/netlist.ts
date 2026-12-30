@@ -1,3 +1,4 @@
+import { commandLine, refusal } from "../sim/safeDeck";
 import { getDef, powerNode, withNoiseModels } from "../parts/library";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
@@ -82,9 +83,6 @@ const USER_METHOD = /^\s*\.options?\b.*\bmethod\s*=/im;
 /** The simulator's own temperature, °C, used when none is set. */
 export const DEFAULT_TEMP = "27";
 const TEMP_LINE = /^\s*\.temp\b.*$/gim;
-
-/** Statements refused in extra directives: control scripts and file access. */
-export const UNSAFE = /^\s*\.(control|endc|include|inc|lib|shell|exec)\b/i;
 
 /** A typed number that can't be read ("4,7k", "10k 5"). ngspice can hang on one, so it must never get that far. */
 const unreadable = (v: string | undefined) => !!v && /^\s*[+-]?\.?\d/.test(v) && Number.isNaN(parseSpice(v));
@@ -294,11 +292,11 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   }
 
   // extra directives may come from someone else's file or link: nothing that runs outside the circuit
-  const blocked = c.analysis.extra.split("\n").find((l) => UNSAFE.test(l));
-  if (blocked) errors.push(`Extra SPICE directives can't use ${blocked.trim().split(/\s+/)[0]} (no .control blocks or file includes).`);
+  const blocked = commandLine(c.analysis.extra);
+  if (blocked) errors.push(`Extra SPICE directives can't use ${blocked.split(/\s+/)[0]} (no .control blocks or file includes).`);
 
   const deck = [
-    `* ${c.title || "MackDin"}`,
+    `* ${c.title.replace(/\s+/g, " ").trim() || "MackDin"}`,
     ...[...includes].map((f) => `.include ${f}`),
     ...lines,
     ...models,
@@ -316,6 +314,9 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     ".end",
   ].join("\n");
   const text = noise ? withNoiseModels(deck) : deck;
+  // the same from a part's value or a model
+  const hidden = !blocked && commandLine(text);
+  if (hidden) errors.push(refusal(hidden));
 
   // ngspice hangs on a name with no value. (A component's inside, "none", is checked where it's used:
   // its names are its settings.)

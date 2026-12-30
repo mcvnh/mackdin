@@ -48,7 +48,8 @@ export function parseSpice(input: string): number {
 
 /** Make a user-typed value safe to paste into a SPICE line. */
 export function spiceValue(input: string, unit?: string): string {
-  const raw = (input ?? "").trim().replace(/[µμ]/g, "u");
+  // on one line: a line break would start a statement of its own
+  const raw = (input ?? "").trim().replace(/\s+/g, " ").replace(/[µμ]/g, "u");
   // not a number as typed ("10k 5"): closing the gap could turn it into one, so leave it for SPICE to refuse
   if (/^[+-]?(\d|\.\d)/.test(raw) && Number.isNaN(parseSpice(raw))) return `{${raw}}`;
   let s = expandInfix(raw.replace(/Ω/g, "").replace(/\s+/g, ""));

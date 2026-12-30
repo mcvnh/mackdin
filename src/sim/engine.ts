@@ -2,6 +2,7 @@
  * Thin wrapper around ngspice (WASM, via eecircuit-engine).
  * Runs in a Web Worker in the browser and directly in Node for tests.
  */
+import { commandLine, refusal } from "./safeDeck";
 import type { ResultType } from "eecircuit-engine";
 import { eng, parseSpice } from "../model/units";
 
@@ -101,6 +102,8 @@ const kindOf = (plot: string): ResultKind => {
 
 /** Run a netlist. The first line (SPICE title) is replaced with a unique tag to detect stale results. */
 export async function runNetlist(netlist: string): Promise<SimResult> {
+  const bad = commandLine(netlist);
+  if (bad) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: [refusal(bad)], warnings: [], ms: 0 };
   const s = await getSim();
   const tag = `MackDin run ${++runId}`;
   const body = netlist.replace(/^\s*/, "");

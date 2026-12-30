@@ -6,6 +6,7 @@
  * instance, so the session gives it a list of its own ("stop when", "resume").
  */
 import type { ResultType } from "eecircuit-engine";
+import { commandLine, refusal } from "./safeDeck";
 
 /** New samples of a run, in its own time (0 at the start of its netlist). */
 export interface Slice {
@@ -100,6 +101,8 @@ export class LiveSession implements LiveEngine {
 
   /** Load a netlist and run it up to `to` seconds. */
   async open(deck: string, to: number): Promise<Slice> {
+    const bad = commandLine(deck);
+    if (bad) throw new Error(refusal(bad));
     const s = await this.get();
     const title = `mackdin live ${++this.runs}`;
     s.setNetList(`${title}\n${deck}`);
