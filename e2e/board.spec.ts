@@ -131,6 +131,14 @@ test("turning a knob while it is held down keeps the turn, and undo doesn't brin
   await expect(push).not.toHaveClass(/ on/);
 });
 
+test("a library goes below the program, and its errors are marked there", async ({ page }) => {
+  await open(page, "esp32-blink", true);
+  await write(page, "import helper\nprint(helper.half(8))\nhelper.half('a')\n# file: helper.py\ndef half(n):\n return n / 2\n");
+  await run(page);
+  await expect(output(page)).toContainText("4.0");
+  await expect(page.locator(".cm-error-line")).toContainText("return n / 2");
+});
+
 test("input() asks for a line under the output", async ({ page }) => {
   await open(page, "esp32-blink", true);
   await write(page, "name = input('Name? ')\nprint('Hello', name)\nn = int(input('Number? '))\nprint(n * 2)\n");

@@ -1403,7 +1403,45 @@ def _sleep_s(s):
     _pass(s * 1000000)
 
 
-machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, SPI=SPI, SoftSPI=SoftSPI, DAC=DAC, Timer=Timer, RTC=RTC, unique_id=lambda: b"\x24\x0a\xc4\x00\x00\x01", Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
+# feed it in time, or a real board starts again
+class WDT:
+    def __init__(self, id=0, timeout=5000):
+        if timeout < 1:
+            raise ValueError("WDT timeout too short")
+        self._ms = timeout
+        self._timer = Timer(-1)
+        self.feed()
+
+    def feed(self):
+        self._timer.init(mode=Timer.ONE_SHOT, period=self._ms, callback=self._bite)
+
+    def _bite(self, t):
+        raise RuntimeError("the watchdog (WDT) wasn't fed for %d ms: a real board restarts now" % self._ms)
+
+
+def _lightsleep(ms=None):
+    if ms is None:
+        raise ValueError("lightsleep() needs a time in ms here: nothing else wakes the simulated board")
+    _pass(ms * 1000)
+
+
+# sys as it is on the board
+class _Stdin:
+    def readline(self, n=-1):
+        return _input() + "\n"
+
+
+class _Sys:
+    platform = "esp32"
+    stdin = _Stdin()
+
+    def __getattr__(self, n):
+        return getattr(sys, n)
+
+
+sys.modules["sys"] = sys.modules["usys"] = _Sys()
+
+machine = _Module("machine", WDT=WDT, lightsleep=_lightsleep, idle=lambda: _pass(1000), reset_cause=lambda: 1, PWRON_RESET=1, HARD_RESET=2, WDT_RESET=3, DEEPSLEEP_RESET=4, SOFT_RESET=5, Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, SPI=SPI, SoftSPI=SoftSPI, DAC=DAC, Timer=Timer, RTC=RTC, unique_id=lambda: b"\x24\x0a\xc4\x00\x00\x01", Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
 time = _Module(
     "time",
     sleep=_sleep_s,
@@ -1445,6 +1483,7 @@ asyncio = _Module(
 )
 for _n in ("asyncio", "uasyncio"):
     sys.modules[_n] = asyncio
+sys.modules["esp"] = _Module("esp", osdebug=lambda *a: None)
 sys.modules["dht"] = _Module("dht", DHTBase=DHTBase, DHT11=DHT11, DHT22=DHT22)
 sys.modules["onewire"] = _Module("onewire", OneWire=OneWire, OneWireError=OneWireError)
 sys.modules["ds18x20"] = _Module("ds18x20", DS18X20=DS18X20)
@@ -1475,8 +1514,8 @@ def _input(prompt=""):
             return s
 
 
-_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "_thread")
-_PARTS = ("UART", "WDT", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset")
+_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp32", "espnow", "_thread")
+_PARTS = ("UART", "I2S", "TouchPad", "SDCard", "deepsleep", "reset")
 
 
 def _hint(e):
@@ -1488,6 +1527,10 @@ def _hint(e):
         for n in _MISSING:
             if "'%s'" % n in s or s.endswith(" " + n):
                 return "The module %s %s." % (n, _LIMIT)
+    if isinstance(e, ImportError) and s.startswith("no module named '"):
+        n = s[17:-1]
+        if all([k.isalpha() or k.isdigit() or k == "_" for k in n]):
+            return "This library isn't built in. Paste its code below your program, under a line that says: # file: %s.py" % n
     return None
 
 
@@ -1496,11 +1539,39 @@ def _clean(s):
     return "\n".join([l for l in s.split("\n") if "machine_py" not in l and "<stdin>" not in l and "<string>" not in l]).strip()
 
 
+# "# file: name.py" starts another file, which the program can import. Each file has blank lines for what
+# belongs to the others, so an error's line is the one in the editor. This MicroPython has no compiler to
+# machine code: the decorators that ask for one only make a real board faster.
+def _files(code):
+    files = {"main.py": []}
+    name = "main.py"
+    k = 0
+    for line in code.split("\n"):
+        w = line.split()
+        if len(w) == 3 and w[:2] == ["#", "file:"] and w[2].endswith(".py") and "/" not in w[2]:
+            name = w[2]
+            files.setdefault(name, [])
+        elif w and w[0] not in ("@micropython.native", "@micropython.viper"):
+            f = files[name]
+            f.extend([""] * (k - len(f)))
+            f.append(line)
+        k += 1
+    return files
+
+
 # returns the text of the error that ended the program, or None
 def _go():
     g = {"__name__": "__main__", "print": _print, "input": _input}
+    # for the other files too
+    builtins.print = _print
+    builtins.input = _input
     try:
-        exec(compile(_hw.code(), "main.py", "exec"), g)
+        files = _files(_hw.code())
+        for n in files:
+            if n != "main.py":
+                with open(n, "w") as f:
+                    f.write("\n".join(files[n]) + "\n")
+        exec(compile("\n".join(files["main.py"]) + "\n", "main.py", "exec"), g)
         # interrupts and timers go on after the last line, as on a board
         while _irqs or _timers:
             _pass(60000000, True)

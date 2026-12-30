@@ -34,7 +34,8 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
 | `machine.SPI`, `SoftSPI` | `write()`, `read()`, `readinto()`, `write_readinto()`, in all four modes |
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
-| `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
+| `machine.WDT` | `feed()`. When it isn't fed in time, the program stops with a message; a real board restarts |
+| `machine` | `time_pulse_us()`, `lightsleep(ms)`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
 | `machine.RTC` | `datetime()`, to read or set the clock. It starts at 1 January 2000 |
 | `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
 | `dht` | `DHT22`, `DHT11`: `measure()`, `temperature()`, `humidity()` |
@@ -48,6 +49,29 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
 
 **Not simulated:** Wi-Fi, Bluetooth, serial ports, and Arduino C++. A program that uses one of them stops with a message that says so.
+
+## Use a library
+
+A library that isn't in the list goes below your program, in the same editor. Start it with a line that gives its file name:
+
+```python
+from blinker import blink
+from machine import Pin
+
+blink(Pin(2, Pin.OUT), 3)
+
+# file: blinker.py
+import time
+
+def blink(led, times):
+    for _ in range(times):
+        led.on()
+        time.sleep(0.2)
+        led.off()
+        time.sleep(0.2)
+```
+
+On a real board, save each part as a file of that name. The program and its libraries can take 16 KB together. A library that drives a part MackDin doesn't have can be imported, but nothing answers it.
 
 ## Ask for something
 

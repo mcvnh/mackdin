@@ -35,14 +35,16 @@ const errorField = StateField.define<DecorationSet>({
 });
 
 const MEMBERS: Record<string, string[]> = {
-  machine: ["Pin", "ADC", "PWM", "I2C", "freq"],
+  machine: ["Pin", "ADC", "DAC", "PWM", "I2C", "SPI", "Timer", "RTC", "WDT", "time_pulse_us", "freq"],
   time: ["sleep", "sleep_ms", "sleep_us", "ticks_ms", "ticks_us", "ticks_diff", "ticks_add", "time"],
   I2C: [],
-  Pin: ["IN", "OUT", "OPEN_DRAIN", "PULL_UP", "PULL_DOWN"],
+  Pin: ["IN", "OUT", "OPEN_DRAIN", "PULL_UP", "PULL_DOWN", "IRQ_FALLING", "IRQ_RISING"],
+  Timer: ["ONE_SHOT", "PERIODIC"],
+  asyncio: ["run", "sleep", "sleep_ms", "create_task", "gather", "Event"],
   ADC: ["ATTN_0DB", "ATTN_2_5DB", "ATTN_6DB", "ATTN_11DB", "WIDTH_12BIT"],
 };
-const METHODS = ["value", "on", "off", "toggle", "read", "read_u16", "read_uv", "atten", "width", "freq", "duty", "duty_u16", "duty_ns", "deinit", "scan", "readfrom", "readfrom_mem", "writeto", "writeto_mem", "text", "fill", "pixel", "line", "rect", "fill_rect", "show"];
-const WORDS = ["from machine import Pin", "from machine import Pin, ADC", "from machine import Pin, PWM", "from machine import Pin, I2C", "from ssd1306 import SSD1306_I2C", "import time", "while True:", "print", "for", "range", "if", "else", "elif", "def", "return", "True", "False", "None"];
+const METHODS = ["value", "on", "off", "toggle", "irq", "write", "init", "measure", "temperature", "humidity", "read", "read_u16", "read_uv", "atten", "width", "freq", "duty", "duty_u16", "duty_ns", "deinit", "scan", "readfrom", "readfrom_mem", "writeto", "writeto_mem", "text", "fill", "pixel", "line", "rect", "fill_rect", "show"];
+const WORDS = ["from machine import Pin", "from machine import Pin, ADC", "from machine import Pin, PWM", "from machine import Pin, I2C", "from ssd1306 import SSD1306_I2C", "from neopixel import NeoPixel", "import time", "import asyncio", "input", "while True:", "print", "for", "range", "if", "else", "elif", "def", "return", "True", "False", "None"];
 
 function complete(c: CompletionContext) {
   const dot = c.matchBefore(/\w+\.\w*/);

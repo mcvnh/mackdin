@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BoardHost, type HostEvent, type Port } from "../src/board/host";
+import { errorLine } from "../src/board/program";
 import { QuickSession } from "../src/board/quickSession";
 import { EXAMPLES } from "../src/io/examples";
 import type { Circuit } from "../src/model/types";
@@ -789,6 +790,63 @@ print(len(machine.unique_id()))`, undefined, 1e-3);
     expect(r.out[k + 2]).toBe(`${(at - Date.UTC(2000, 0, 1)) / 1000} [${[y, m, d, 12, 34, 56, (new Date(at).getUTCDay() + 6) % 7, year].join(", ")}]`);
   });
   expect(r.out.slice(-3)).toEqual(["(1970, 1, 1, 3, 0, 0, 0) 5", "no", "6"]);
+});
+
+describe("programs from elsewhere", () => {
+  const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+
+  it("keeps libraries in files of their own, with the editor's line numbers", async () => {
+    const code = `import helper
+from sub_2 import N
+print(helper.half(N), __name__)
+helper.half("a")
+# file: helper.py
+import time
+def half(n):
+  print("half of", n, time.ticks_ms() >= 0)
+  return n / 2
+# file: sub_2.py
+import helper
+N = 8`;
+    const r = await run(c, code);
+    expect(r.out).toEqual(["half of 8 True", "4.0 __main__", "half of a True"]);
+    expect(r.error).toMatch(/"main\.py", line 4[^]*"helper\.py", line 9/);
+    expect(errorLine(r.error!)).toBe(9);
+  });
+
+  it("says how to add a library that isn't there", async () => {
+    const r = await run(c, "from hcsr04 import HCSR04");
+    expect(r.error).toMatch(/no module named 'hcsr04'[^]*under a line that says: # file: hcsr04\.py$/);
+  });
+
+  it("runs what only makes a real board faster or quieter", async () => {
+    const r = await run(c, `import micropython, sys, esp, machine
+esp.osdebug(None)
+@micropython.native
+def f(): return 1
+class A:
+  @micropython.viper
+  def g(self) -> int: return 2
+machine.lightsleep(5)
+print(f(), A().g(), sys.platform, sys.version_info[0], machine.reset_cause())
+print("err", file=sys.stdout)
+1 / 0`);
+    expect(r.out).toEqual(["1 2 esp32 3 1", "err"]);
+    expect(errorLine(r.error!)).toBe(11);
+  });
+
+  it("the watchdog bites when it isn't fed", async () => {
+    const r = await run(c, "from machine import WDT\nimport time\nw = WDT(timeout=50)\nfor i in range(4):\n  time.sleep_ms(30); w.feed()\nprint('fed')\ntime.sleep_ms(80)\nprint('no')");
+    expect(r.out).toEqual(["fed"]);
+    expect(r.error).toMatch(/watchdog \(WDT\) wasn't fed for 50 ms/);
+  });
+
+  it("reads a line from sys.stdin", async () => {
+    const r = await run(c, "import sys\nprint([sys.stdin.readline()])", (e, h) => {
+      if (e.type === "asks" && e.prompt !== null) setTimeout(() => h.type("hey"), 10);
+    });
+    expect(r.out.at(-1)).toBe("['hey\\n']");
+  });
 });
 
 describe("input()", () => {

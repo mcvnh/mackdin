@@ -72,5 +72,5 @@ export function clearLines() {
 export const programIn = (p: ProgramPhase) => p !== "off";
 export const programWorks = (p: ProgramPhase) => p === "loading" || p === "running" || p === "held";
 
-/** The line of main.py an error is on: the last one named, where it happened. */
-export const errorLine = (error: string) => Number([...error.matchAll(/"main\.py", line (\d+)/g)].at(-1)?.[1]) || null;
+/** The line an error is on: the last one named, where it happened. A line of another file ("# file: …") counts like the editor's, too. */
+export const errorLine = (error: string) => Number([...error.matchAll(/"\w+\.py", line (\d+)/g)].at(-1)?.[1]) || null;
