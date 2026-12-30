@@ -40,7 +40,7 @@ Before you send a change, run `pnpm typecheck`, `pnpm test` and `pnpm test:e2e`.
 
 `tests/` runs in Node with the real ngspice engine, so a simulation test checks real numbers. Prefer comparing with a hand calculation over comparing with a stored result. The API tests run the Worker's handlers on SQLite with the real migrations.
 
-`e2e/` drives the app in Chromium, Firefox and WebKit (Safari's engine). Add `--project=chromium` to run one. Use it for what needs a browser: dragging, dialogs, storage and links.
+`e2e/` drives the app in Chromium, Firefox and WebKit (Safari's engine). Add `--project=chromium` to run one. The tests use whatever is already served on port 5181, so in a second checkout choose another port: `E2E_PORT=5182 pnpm test:e2e`. Use it for what needs a browser: dragging, dialogs, storage and links.
 
 ## Add a part
 

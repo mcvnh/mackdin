@@ -23,7 +23,6 @@
 
 - Without an account, use **Export all** now and then. Clearing browser data deletes circuits.
 - Use **Save as copy** before a big change.
-- Copy a [custom netlist](netlist.md) somewhere else. It isn't saved with the circuit.
 
 ## Common mistakes
 

@@ -1,6 +1,6 @@
 // the default import: Node, which builds the blog with this file (scripts/blog-site.ts), finds no named ones
 import lz from "lz-string";
-import { DEFAULT_TOLERANCE, NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
+import { DEFAULT_TOLERANCE, NETLIST_MAX, NOTES_MAX, defaultAnalysis, emptyCircuit, type AnalysisConfig, type Circuit, type ComponentDef, type PortSide, type SymbolStyle } from "../model/types";
 import { MAX_SPICE, parseSpice } from "../parts/spiceImport";
 import { defaultParams, getDef, knownType } from "../parts/library";
 import { cleanGroups, GROUP_NAME_MAX } from "../model/groups";
@@ -174,6 +174,8 @@ export function parseCircuit(data: unknown, depth = 0): Circuit {
   if (board) c.perfboard = board;
   const bread = depth ? undefined : parseBoard(raw.breadboard, c.parts, "bread");
   if (bread) c.breadboard = bread;
+  // one too long to keep whole is left out: half a netlist would run as another circuit
+  if (!depth && typeof raw.netlist === "string" && raw.netlist.trim() && raw.netlist.length <= NETLIST_MAX) c.netlist = raw.netlist;
   if (typeof raw.makes === "string" && /^[\w-]{1,64}$/.test(raw.makes)) c.makes = raw.makes;
   return c;
 }
@@ -264,6 +266,7 @@ export function shareUrl(c: Circuit, base = window.location.href): string {
       : {}),
     ...(collectComponents(c) ? { k: collectComponents(c) } : {}),
     ...(c.makes ? { m: c.makes } : {}),
+    ...(c.netlist ? { s: c.netlist } : {}),
     ...(c.perfboard ? { b: packBoard(c) } : {}),
     ...(c.breadboard ? { bb: packBoard(c, c.breadboard) } : {}),
   };
@@ -287,12 +290,14 @@ export function fromShareHash(hash: string): Circuit | null {
       g?: [number[], number[], string?][];
       k?: Circuit["components"];
       m?: string;
+      s?: string;
       b?: PackedBoard;
       bb?: PackedBoard;
     };
     return parseCircuit({
       components: d.k,
       makes: d.m,
+      netlist: d.s,
       perfboard: unpackBoard(d.b),
       breadboard: unpackBoard(d.bb),
       title: d.t,

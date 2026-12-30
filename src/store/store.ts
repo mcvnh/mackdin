@@ -144,7 +144,6 @@ interface State {
   /** why an expression has no value in the present result */
   exprErrors: Record<string, string>;
   netlistMode: "schematic" | "custom";
-  customNetlist: string;
   traces: Record<string, TraceStyle>;
   /** spectrum: amplitude against frequency (transient runs only) */
   plotMode: "overlay" | "stack" | "xy" | "spectrum" | "power";
@@ -232,6 +231,11 @@ interface Actions {
    * on the wire. Returns an error message instead when the name can't be used.
    */
   nameNet(wireId: string, name: string): string | null;
+  /**
+   * The text of the circuit's own netlist, or undefined to go back to the drawing's. Typing in a row
+   * is one undo step. In the read-only view it can be tried out, and isn't saved.
+   */
+  setNetlist(text: string | undefined): void;
   /** Changes a part's state by using the circuit (a switch flipped, a fuse blown), not by editing it: also works read-only. */
   operate(fn: (d: Draft<Circuit>) => void): void;
   toggleSwitch(partId: string): void;
@@ -265,6 +269,10 @@ function tidyGroups(d: Draft<Circuit>) {
   if (g) d.groups = g;
   else delete d.groups;
 }
+
+/** Edits keep the parts of a circuit that they don't touch, so comparing the fields is enough. */
+const onlyNetlistDiffers = (a: Circuit, b: Circuit) =>
+  ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Circuit)[]).every((k) => k === "netlist" || a[k] === b[k]);
 
 function centerOf(parts: PartInstance[]): Pt {
   const xs = parts.map((p) => p.x);
@@ -328,7 +336,6 @@ export const useStore = create<Store>()((set, get) => ({
   exprs: [],
   exprErrors: {},
   netlistMode: "schematic",
-  customNetlist: "",
   traces: {},
   plotMode: "overlay",
   bottomTab: "plot",
@@ -744,6 +751,16 @@ export const useStore = create<Store>()((set, get) => ({
       if (dc.source.toLowerCase() === old) dc.source = now;
       for (const k of ["out", "source", "ref"] as const) if (noise?.[k]?.toLowerCase() === old) noise[k] = now;
     });
+  },
+  setNetlist(text) {
+    const { circuit, past, viewing } = get();
+    if (circuit.netlist === text) return;
+    const next = { ...circuit };
+    if (text === undefined) delete next.netlist;
+    else next.netlist = text;
+    const last = past.at(-1);
+    const typing = !!last && last !== circuit && onlyNetlistDiffers(last, circuit);
+    set({ circuit: next, ...(viewing ? {} : { future: [], ...(typing ? {} : { past: [...past, circuit].slice(-HISTORY_LIMIT) }) }) });
   },
   operate(fn) {
     // a read-only share link can still be operated (switches, breakers, fuses): no history, nothing saved

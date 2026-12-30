@@ -6,8 +6,7 @@ import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
 import { useStore } from "../store/store";
-import { noiseOf } from "../model/types";
-import { generateNetlist } from "../model/netlist";
+import { drawnNetlist } from "./text";
 import { spiceCompletions, spiceLanguage } from "./spice";
 import { runMain } from "../sim/runner";
 
@@ -24,13 +23,15 @@ const highlight = HighlightStyle.define([
 export function NetlistEditor() {
   const circuit = useStore((s) => s.circuit);
   const mode = useStore((s) => s.netlistMode);
-  const custom = useStore((s) => s.customNetlist);
   const set = useStore((s) => s.set);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const readOnly = useRef(new Compartment());
-  const noise = noiseOf(circuit);
-  const generated = useMemo(() => generateNetlist(circuit, { analysis: "main", saveCurrents: true, ...(noise.on ? { noise } : {}) }), [circuit, noise]);
+  // typing here changes the circuit too, but nothing its drawing's netlist is made from
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const generated = useMemo(() => drawnNetlist(circuit), [circuit.title, circuit.parts, circuit.wires, circuit.analysis, circuit.components]);
+  const text = mode === "custom" ? (circuit.netlist ?? generated.text) : generated.text;
+  const syncing = useRef(false);
   const nodesRef = useRef<string[]>([]);
   nodesRef.current = [...generated.nets.netPoints.keys()];
 
@@ -56,7 +57,7 @@ export function NetlistEditor() {
           ]),
           readOnly.current.of(EditorState.readOnly.of(true)),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged && useStore.getState().netlistMode === "custom") useStore.setState({ customNetlist: u.state.doc.toString() });
+            if (u.docChanged && !syncing.current && useStore.getState().netlistMode === "custom") useStore.getState().setNetlist(u.state.doc.toString());
           }),
           EditorView.theme({ "&": { height: "100%" }, ".cm-scroller": { fontFamily: "var(--mono)", fontSize: "12.5px" } }),
         ],
@@ -66,14 +67,17 @@ export function NetlistEditor() {
     return () => v.destroy();
   }, []);
 
-  // keep the document in sync with the mode
+  // keep the document in sync with the mode (its own typing is already there)
   useEffect(() => {
     const v = view.current;
     if (!v) return;
-    const text = mode === "schematic" ? generated.text : custom;
+    syncing.current = true;
     if (v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
-    v.dispatch({ effects: readOnly.current.reconfigure(EditorState.readOnly.of(mode === "schematic")) });
-  }, [mode, generated.text, custom]);
+    syncing.current = false;
+  }, [text]);
+  useEffect(() => {
+    view.current?.dispatch({ effects: readOnly.current.reconfigure(EditorState.readOnly.of(mode === "schematic")) });
+  }, [mode]);
 
   return (
     <div className="netlist">
@@ -84,17 +88,22 @@ export function NetlistEditor() {
           </button>
           <button
             className={mode === "custom" ? "on" : ""}
-            onClick={() => set({ netlistMode: "custom", customNetlist: custom.trim() ? custom : generated.text })}
+            onClick={() => {
+              if (circuit.netlist !== undefined && !circuit.netlist.trim()) useStore.getState().setNetlist(undefined);
+              set({ netlistMode: "custom" });
+            }}
           >
             Custom netlist
           </button>
         </div>
         {mode === "schematic" ? (
-          <span className="muted small">Generated from the schematic (read-only). Switch to Custom to write SPICE by hand: noise, distortion, .meas, your own models.</span>
+          <span className="muted small">{circuit.netlist?.trim()
+              ? "Generated from the schematic (read-only). This circuit also has its own netlist: choose Custom netlist to see and run it."
+              : "Generated from the schematic (read-only). Switch to Custom to write SPICE by hand: noise, distortion, .meas, your own models."}</span>
         ) : (
           <>
-            <span className="muted small">The custom netlist is what runs. Ctrl+Space for suggestions.</span>
-            <button className="btn small" onClick={() => set({ customNetlist: generated.text })}>
+            <span className="muted small">The custom netlist is what runs, and it is saved with the circuit. Ctrl+Space for suggestions.</span>
+            <button className="btn small" disabled={circuit.netlist === undefined} onClick={() => useStore.getState().setNetlist(undefined)}>
               Reset from schematic
             </button>
           </>

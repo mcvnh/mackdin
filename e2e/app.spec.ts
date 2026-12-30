@@ -1260,3 +1260,28 @@ test("an op-amp on more than its datasheet's supply gets a warning", async ({ pa
   await page.getByLabel("Model").selectOption("OPA333");
   await expect(page.locator(".warn-text").filter({ hasText: /between its supply pins, over 7 V/ })).toBeVisible();
 });
+
+test("a custom netlist is kept with the circuit across a reload, and runs only when chosen", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  const showNetlist = async () => {
+    const tab = page.getByRole("tab", { name: "Netlist" });
+    if (!(await tab.isVisible()) || (await tab.getAttribute("aria-selected")) !== "true" || !(await page.locator(".netlist").isVisible())) await tab.click();
+    await expect(page.locator(".netlist")).toBeVisible();
+  };
+  await showNetlist();
+  await page.getByRole("button", { name: "Custom netlist" }).click();
+  await expect(page.getByRole("button", { name: "Reset from schematic" })).toBeDisabled();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText("* kept text\nV1 in 0 2\nR1 in out 1k\nR2 out 0 1k\n.op\n.end");
+  await expect(page.getByRole("button", { name: "Reset from schematic" })).toBeEnabled();
+  await page.waitForTimeout(1500); // autosave
+  await page.reload();
+  await showNetlist();
+  await expect(page.locator(".cm-content")).not.toContainText("kept text");
+  await expect(page.getByText("This circuit also has its own netlist")).toBeVisible();
+  await page.getByRole("button", { name: "Custom netlist" }).click();
+  await expect(page.locator(".cm-content")).toContainText("kept text");
+  await page.getByRole("button", { name: "Reset from schematic" }).click();
+  await expect(page.locator(".cm-content")).not.toContainText("kept text");
+});

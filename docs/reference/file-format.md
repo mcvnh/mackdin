@@ -41,6 +41,7 @@ A 5 V source into a divider. Save this as `divider.json` and open it with **Impo
 | `groups` | Optional. Each has an `id`, an optional `name`, and lists of part and wire ids. A part or wire is in one group at most |
 | `analysis` | See [Analysis](#analysis) |
 | `components` | Optional. The user components the circuit uses, by type |
+| `netlist` | Optional. The user's own SPICE netlist, up to 200,000 characters. It runs only when someone chooses **Custom netlist** |
 | `makes` | Optional. When the circuit is the inside of a component, that component's id |
 | `perfboard`, `breadboard` | Optional. See [Board layouts](#board-layouts) |
 

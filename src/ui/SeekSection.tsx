@@ -56,7 +56,7 @@ export function SeekSection() {
   const about = useMemo(() => (last && part && param ? seekSignature(circuit, part.id, param.key, cursors) : ""), [last, circuit, part?.id, param?.key, cursors]); // eslint-disable-line react-hooks/exhaustive-deps
   const res = last && last.sig === about ? last : null;
   const want = parseSpice(ask.want);
-  const stale = useMemo(() => !!sig && sig !== runSignature(circuit, "schematic", ""), [sig, circuit]);
+  const stale = useMemo(() => !!sig && sig !== runSignature(circuit, "schematic"), [sig, circuit]);
   const swept = r?.vectors.map((v) => splitSwept(v.name)).find((v) => v.base === signal)?.run;
   const upd = (p: Partial<SeekAsk>) => set({ seek: { part: part.id, param: param.key, signal: signal ? name(signal) : "", measure: of?.label ?? "", want: ask.want, ...p }, seekResult: null });
 

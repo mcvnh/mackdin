@@ -1,3 +1,4 @@
+import { customText } from "../netlist/text";
 import { useStore, PALETTE, type SeekAsk, type SeekResult, type TraceStyle } from "../store/store";
 import { generateNetlist, type NetlistResult } from "../model/netlist";
 import { EngineRestarted, simulate, warm } from "./client";
@@ -61,8 +62,8 @@ const simulateMain = async (nl: NetlistResult, c: Circuit) => withNoise(await wi
  * Everything a run's results depend on, as text: the netlist (moving or renaming nothing electrical
  * leaves it alone) and the sweep, or the custom netlist.
  */
-export function runSignature(circuit: Circuit, mode: string, custom: string): string {
-  if (mode === "custom") return `custom\n${custom}`;
+export function runSignature(circuit: Circuit, mode: string): string {
+  if (mode === "custom") return `custom\n${customText(circuit)}`;
   const nl = generateNetlist(circuit, options(circuit));
   const sweep = sweepTarget(circuit)?.dims.map((d) => `${d.part.name}.${d.param.key}=${d.values.join(" ")}`);
   // the first line is the circuit's title
@@ -77,12 +78,15 @@ let seq = 0;
 let liveSeq = 0;
 let lastMainMs = 0;
 
+/** What a simulation of the drawing doesn't depend on: board layouts, and the user's own netlist. */
+const NOT_ELECTRIC: (keyof Circuit)[] = ["perfboard", "breadboard", "netlist"];
 /**
- * Did only a perfboard or breadboard layout change, which no simulation depends on? Everything else counts, also
- * fields added later. Edits keep the parts of a circuit that they don't touch.
+ * Did only one of those change? Everything else counts, also fields added later. Edits keep the parts of a
+ * circuit that they don't touch.
  */
 export const sameElectrics = (a: Circuit, b: Circuit) =>
-  a === b || ((a.perfboard !== b.perfboard || a.breadboard !== b.breadboard) && ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Circuit)[]).every((k) => k === "perfboard" || k === "breadboard" || a[k] === b[k]));
+  a === b ||
+  (NOT_ELECTRIC.some((k) => a[k] !== b[k]) && ([...new Set([...Object.keys(a), ...Object.keys(b)])] as (keyof Circuit)[]).every((k) => NOT_ELECTRIC.includes(k) || a[k] === b[k]));
 
 /** Pretty names for result vectors: probe labels, I(R1), etc. */
 export function vectorLabels(nl: NetlistResult | null, circuit = useStore.getState().circuit): Record<string, string> {
@@ -332,7 +336,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
   // tolerance runs take the place of a sweep: both at once would be hundreds of curves
   const sweep = st.netlistMode === "custom" || varied.length ? null : sweepTarget(st.circuit);
   if (st.netlistMode === "custom") {
-    text = st.customNetlist;
+    text = customText(st.circuit);
     // ngspice hangs on a name with no value: say which it is instead
     const undef = undefinedNames(text);
     if (undef.length) {
@@ -377,7 +381,7 @@ export async function runMain(opts: { fromLive?: boolean } = {}) {
     useStore.setState({
       result: r.ok ? result : useStore.getState().result,
       exprErrors,
-      ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode, st.customNetlist) } : {}),
+      ...(r.ok ? { resultSig: runSignature(st.circuit, st.netlistMode) } : {}),
       ...(r.ok ? { plotCursors: keepCursors(useStore.getState().plotCursors, useStore.getState().result, r) } : {}),
       resultNetlist: nl,
       status: r.ok ? "done" : "error",
@@ -441,7 +445,7 @@ export function stopTolerance() {
 }
 
 /** What the answers of a search depend on: everything but the value that was looked for. */
-export const seekSignature = (c: Circuit, part: string, param: string, cursors: CursorPair) => JSON.stringify([part, param, cursors, runSignature(withValue(c, part, param, "1"), "schematic", "")]);
+export const seekSignature = (c: Circuit, part: string, param: string, cursors: CursorPair) => JSON.stringify([part, param, cursors, runSignature(withValue(c, part, param, "1"), "schematic")]);
 
 /** What a signal is called on screen: its label, or the expression itself. */
 export const signalName = (vector: string, labels: Record<string, string>) => labels[vector] ?? vector.replace(/^expr:/, "");

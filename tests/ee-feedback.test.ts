@@ -79,7 +79,7 @@ describe("out-of-date results", () => {
     b.c.analysis.sweep = { on: true, part: res, param: "R", values };
     return b.c;
   };
-  const sig = (c: ReturnType<typeof make>) => runSignature(c, "schematic", "");
+  const sig = (c: ReturnType<typeof make>) => runSignature(c, "schematic");
   it("differ for a new value or sweep, but not for a moved part or a new title", () => {
     expect(sig(make("3k"))).not.toBe(sig(make()));
     expect(sig(make("2k", "2k ±2%"))).not.toBe(sig(make()));

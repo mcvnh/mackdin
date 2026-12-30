@@ -149,7 +149,7 @@ function Task({ step, passed, onPass }: { step: LessonStep & { kind: "do" }; pas
   const done = useMemo(() => {
     if (passed) return true;
     // results from before the last edit prove nothing about the circuit as it is now
-    const fresh = result && mode === "schematic" && runSignature(circuit, mode, "") === sig;
+    const fresh = result && mode === "schematic" && runSignature(circuit, mode) === sig;
     const state: LessonState = { circuit, liveOp: liveOp?.circuit === circuit ? liveOp : null, result: fresh ? result : null, netlist: fresh ? netlist : null };
     return step.done(state);
   }, [passed, step, circuit, liveOp, result, sig, netlist, mode]);

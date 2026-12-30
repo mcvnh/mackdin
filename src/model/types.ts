@@ -86,6 +86,8 @@ export const toleranceOf = (c: Pick<Circuit, "analysis">): ToleranceSettings => 
 
 /** Longest circuit notes kept, in characters. */
 export const NOTES_MAX = 5000;
+/** Longest custom netlist kept, in characters. */
+export const NETLIST_MAX = 200_000;
 
 export interface Circuit {
   title: string;
@@ -103,6 +105,8 @@ export interface Circuit {
   components?: Record<string, ComponentDef>;
   /** When this circuit is the inside of a component in the user's library: that component's id. */
   makes?: string;
+  /** The user's own SPICE netlist (Netlist tab, Custom); absent until its text differs from the drawing's. Runs only when chosen. */
+  netlist?: string;
   /** how the circuit is laid out on a perfboard; absent until someone opens the board view */
   perfboard?: Perfboard;
   /** the same on a solderless breadboard */

@@ -94,7 +94,6 @@ A run that stops early is tried once more with looser settings. If that helped, 
 
 - A run is limited to 30 seconds.
 - Models are simplified. Regulators, for example, don't show oscillation from a missing output capacitor.
-- A custom netlist isn't saved with the circuit.
 - An account holds 3 boards of up to 20 parts.
 - On a phone, parts of the shortcuts and PCB windows run off the right side. Swipe sideways inside them.
 

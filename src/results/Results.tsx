@@ -139,11 +139,11 @@ function ResizeHandle() {
  * refresh them: live mode re-runs a fast analysis by itself, but not a slow one.
  */
 function useStale(): boolean {
-  const { has, sig, circuit, mode, custom, live, status } = useStore(
-    useShallow((s) => ({ has: !!s.result, sig: s.resultSig, circuit: s.circuit, mode: s.netlistMode, custom: s.customNetlist, live: s.live, status: s.status })),
+  const { has, sig, circuit, mode, live, status } = useStore(
+    useShallow((s) => ({ has: !!s.result, sig: s.resultSig, circuit: s.circuit, mode: s.netlistMode, live: s.live, status: s.status })),
   );
   const now = useDeferredValue(circuit);
-  const differs = useMemo(() => has && sig !== null && runSignature(now, mode, custom) !== sig, [has, sig, now, mode, custom]);
+  const differs = useMemo(() => has && sig !== null && runSignature(now, mode) !== sig, [has, sig, now, mode]);
   return differs && status !== "running" && status !== "loading" && !(live && mode !== "custom" && !lastRunWasSlow());
 }
 

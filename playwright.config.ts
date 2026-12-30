@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// End-to-end tests run against the production build, served on its own port.
-const PORT = 5181;
+// End-to-end tests run against the production build, served on its own port. A server already on that port
+// is used as it is, so a second checkout needs another one: E2E_PORT=5182 pnpm test:e2e
+const PORT = Number(process.env.E2E_PORT) || 5181;
 
 export default defineConfig({
   testDir: "e2e",

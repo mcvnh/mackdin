@@ -365,7 +365,7 @@ function recorded(stop: number) {
   useStore.setState({
     liveMode: "steady",
     result: { ...r, plotName: "Transient" },
-    resultSig: runSignature(circuit, "schematic", ""),
+    resultSig: runSignature(circuit, "schematic"),
     resultNetlist: nl,
     status: "done",
     simError: null,

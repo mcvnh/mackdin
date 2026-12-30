@@ -28,12 +28,14 @@ C1 out 0 1u
 
 The plot shows about 4 nV/√Hz at low frequencies, falling above the filter's corner.
 
-To go back to your drawing, choose **From schematic**. **Reset from schematic** replaces your text with a fresh copy.
+To go back to your drawing, choose **From schematic**. **Reset from schematic** drops your text for a fresh copy; `Ctrl Z` on the drawing brings it back.
 
 ## Important
 
-- **A custom netlist isn't saved with the circuit.** Opening another circuit discards it. Keep a copy of the text somewhere.
-- While a custom netlist is active, it is what runs. Changes to the drawing have no effect on the results.
+- **Your text is saved with the circuit**, and goes along in files and share links. Up to 200,000 characters.
+- A circuit always opens on **From schematic**. Choose **Custom netlist** to run your text. If you got the circuit from someone else, read its netlist before you run it.
+- Until you change the text, it follows the drawing.
+- Once you have changed the text, changes to the drawing have no effect on it or on its results.
 - The first line is always a title, never a part.
 - `M` means *milli* here. Write `Meg` for a million. Forms like `4k7` don't work in a netlist.
 
