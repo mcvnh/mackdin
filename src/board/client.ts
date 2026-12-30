@@ -184,6 +184,7 @@ export class BoardClient {
   start = (circuit: Circuit, step: number, rate: number) => this.circuitMessage("start", circuit, step, rate);
   edit = (circuit: Circuit, step: number, rate: number) => this.circuitMessage("edit", circuit, step, rate);
   pause = (on: boolean) => this.ask({ type: "pause", on });
+  type = (line: string) => this.ask({ type: "type", line });
 
   /** Start a program: `begin` runs at the moment it is ready to. Any program before it is stopped. */
   async program(code: string, begin?: () => void) {

@@ -1463,8 +1463,16 @@ def _print(*a, sep=" ", end="\n", file=None):
     _pass(0)
 
 
-def _input(*a):
-    raise NotImplementedError("input() " + _LIMIT)
+# the line comes from the field under the program's output
+def _input(prompt=""):
+    _hw.text(str(prompt))
+    _hw.listen()
+    while True:
+        _pass(20000)
+        s = _hw.typed()
+        if s is not None:
+            _hw.text(s + "\n")
+            return s
 
 
 _MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "_thread")

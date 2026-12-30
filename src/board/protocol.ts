@@ -30,6 +30,8 @@ export interface Ask {
   dht: { gpio: number; start: boolean } | null;
   /** 1-Wire: the end of a reset pulse, the answer to it, bytes to send, bits to read, or the numbers of all sensors */
   wire: { gpio: number; op: WireOp; data: Uint8Array; bits: number } | null;
+  /** input(): it waits for a line, after this prompt */
+  input: string | null;
   /** GPIOs whose changes end the wait early, and are told with every answer */
   watch: number[];
   /** lines printed */
@@ -38,7 +40,7 @@ export interface Ask {
   mem: number;
 }
 /** The program is over. */
-export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "dht" | "wire" | "watch"> {
+export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "dht" | "wire" | "input" | "watch"> {
   end: true;
   error: string | null;
 }
@@ -47,6 +49,8 @@ export interface Answer {
   t: number;
   v: number;
   data?: string;
+  /** what the user typed for input() */
+  line?: string;
   /** changes of the watched GPIOs since the last answer: [GPIO, new level, µs since the program started] */
   edges?: [number, 0 | 1, number][];
 }
@@ -142,6 +146,7 @@ export function parseAsk(raw: unknown): Ask | End | null {
   const dht = parseDht(m.dht);
   const wire = parseWire(m.wire);
   if (bus === undefined || pixels === undefined || dht === undefined || wire === undefined) return null;
+  if (m.input !== null && typeof m.input !== "string") return null;
   if (!Array.isArray(m.watch) || m.watch.length > GPIO_PINS.size || !m.watch.every((g) => typeof g === "number" && GPIO_PINS.has(g))) return null;
-  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, dht, wire, out, mem: m.mem };
+  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, dht, wire, input: m.input === null ? null : m.input.slice(0, MAX_LINE), out, mem: m.mem };
 }

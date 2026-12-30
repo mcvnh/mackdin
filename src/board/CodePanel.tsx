@@ -9,7 +9,7 @@ import { Decoration, drawSelection, EditorView, highlightActiveLine, keymap, lin
 import { tags as t } from "@lezer/highlight";
 import { boardOf, codeSize, MAX_CODE, STARTER } from "../parts/esp32";
 import { eng } from "../model/units";
-import { recordCode, recordLength, runCode, stopCode } from "../sim/running";
+import { recordCode, recordLength, runCode, stopCode, typeLine } from "../sim/running";
 import { useStore } from "../store/store";
 import { programWorks, useProgram, useRecording, type ProgramState } from "./program";
 
@@ -226,7 +226,34 @@ export default function CodePanel() {
   );
 }
 
+/** The program waits in input(): a line to type in. */
+function Answer({ prompt }: { prompt: string }) {
+  const [text, setText] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // unless the user is typing somewhere else
+    if (!document.activeElement?.closest("input, textarea, select, .cm-editor, [contenteditable=true]")) field.current?.focus();
+  }, []);
+  return (
+    <form
+      className="console-ask"
+      onSubmit={(e) => {
+        e.preventDefault();
+        typeLine(text);
+        setText("");
+      }}
+    >
+      <label>
+        <span>{prompt.trim() || "The program waits for a line:"}</span>
+        <input ref={field} value={text} maxLength={1000} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <button className="btn small">Send</button>
+    </form>
+  );
+}
+
 function Console() {
+  const asks = useProgram((s) => s.asks);
   const lines = useProgram((s) => s.lines);
   const box = useRef<HTMLDivElement>(null);
   /** follows new lines while it is scrolled to the end */
@@ -260,8 +287,9 @@ function Console() {
             {l.text || "\u00a0"}
           </div>
         ))}
-        {!lines.length && <span className="muted small">What the code prints appears here.</span>}
+        {!lines.length && asks === null && <span className="muted small">What the code prints appears here.</span>}
       </div>
+      {asks !== null && <Answer prompt={asks} />}
     </div>
   );
 }

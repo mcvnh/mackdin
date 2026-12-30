@@ -17,6 +17,8 @@ export interface Line {
 }
 
 export interface ProgramState {
+  /** input() waits for a line, after this prompt */
+  asks: string | null;
   phase: ProgramPhase;
   /** the code that runs, which may not be what the editor has now */
   code: string | null;
@@ -28,7 +30,7 @@ export interface ProgramState {
   errorLine: number | null;
 }
 
-const OFF: ProgramState = { phase: "off", code: null, stuck: false, heldBy: "EN", lines: [], errorLine: null };
+const OFF: ProgramState = { phase: "off", code: null, stuck: false, heldBy: "EN", lines: [], errorLine: null, asks: null };
 /** A recording that is being made: how far it is, and how far it goes (s). */
 export const useRecording = create<{ t: number; stop: number } | null>(() => null);
 

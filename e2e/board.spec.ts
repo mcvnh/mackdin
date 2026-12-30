@@ -131,6 +131,21 @@ test("turning a knob while it is held down keeps the turn, and undo doesn't brin
   await expect(push).not.toHaveClass(/ on/);
 });
 
+test("input() asks for a line under the output", async ({ page }) => {
+  await open(page, "esp32-blink", true);
+  await write(page, "name = input('Name? ')\nprint('Hello', name)\nn = int(input('Number? '))\nprint(n * 2)\n");
+  await run(page);
+  await page.getByLabel("Name?").fill("Ada");
+  await page.keyboard.press("Enter");
+  await expect(output(page)).toContainText("Name? Ada");
+  await expect(output(page)).toContainText("Hello Ada");
+  const number = page.getByLabel("Number?");
+  await number.fill("21");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(output(page).locator("div").last()).toHaveText("42");
+  await expect(number).toHaveCount(0);
+});
+
 test("an endless loop leaves the page alone, and can be stopped and run again", async ({ page }) => {
   await open(page, "esp32-blink", true);
   await write(page, "print('start')\nwhile True: pass\n");

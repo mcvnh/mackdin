@@ -37,6 +37,8 @@ export type HostEvent =
   | { type: "screen"; screen: Screen }
   /** the colours of a strip now */
   | { type: "pixels"; pixels: Pixels }
+  /** input() waits for a line, after this prompt; null: no more */
+  | { type: "asks"; prompt: string | null }
   /** something the reader should know about the program, once */
   | { type: "note"; text: string }
   /** over: the program came to its end, with an error or without */
@@ -86,6 +88,7 @@ interface Work {
   pixels: Ask["pixels"];
   dht: Ask["dht"];
   wire: Ask["wire"];
+  input: boolean;
   answer: boolean;
 }
 
@@ -192,6 +195,7 @@ export class BoardHost {
     this.from = this.run.end;
     this.busy = 0;
     this.watched.clear();
+    this.typed = [];
     this.edges = [];
     this.noted.clear();
     this.asked = now();
@@ -207,7 +211,23 @@ export class BoardHost {
     this.port = null;
     this.work = null;
     this.watched.clear();
+    this.asks(null);
     this.unstick();
+  }
+
+  /** lines typed for input() that the program hasn't taken yet */
+  private typed: string[] = [];
+  private prompt: string | null = null;
+
+  /** The user has typed a line for input(). */
+  type(line: string) {
+    if (this.prompt !== null) this.typed.push(line.replace(/[\r\n]+/g, " ").slice(0, 1000));
+  }
+
+  private asks(prompt: string | null) {
+    if (prompt === this.prompt) return;
+    this.prompt = prompt;
+    this.emit({ type: "asks", prompt });
   }
 
   private hear(raw: unknown) {
@@ -221,16 +241,18 @@ export class BoardHost {
     if (m.mem > MEM_WARN) this.note("memory", "This program holds over 64 MB of memory. It can have 128 MB at most, and a real ESP32 has less than 1 MB.");
     if ("end" in m) {
       const last = m.ops.at(-1)?.at ?? 0;
-      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, dht: null, wire: null, answer: false } : null;
+      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, dht: null, wire: null, input: false, answer: false } : null;
       const port = this.port!;
       port.onmessage = null;
       port.close();
       this.port = null;
       this.watched.clear();
+      this.asks(null);
       this.emit({ type: "over", error: m.error });
     } else {
+      this.asks(m.input);
       this.watch(m.watch);
-      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, dht: m.dht, wire: m.wire, answer: true };
+      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, dht: m.dht, wire: m.wire, input: m.input !== null, answer: true };
     }
     this.poke?.();
   }
@@ -503,7 +525,10 @@ export class BoardHost {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };
       const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s));
       this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: hex(got) });
-    } else this.port.postMessage({ t, ...edges, v: w.read === null ? 0 : this.sense(w.read, w.analog) });
+    } else {
+      const line = w.input ? this.typed.shift() : undefined;
+      this.port.postMessage({ t, ...edges, v: w.read === null ? 0 : this.sense(w.read, w.analog), ...(line === undefined ? {} : { line }) });
+    }
   }
 
   /** The strips' current follows their colours. */

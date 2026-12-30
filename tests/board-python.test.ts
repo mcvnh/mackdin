@@ -408,7 +408,7 @@ describe("while a program runs", () => {
     while (!events.length) await new Promise((r) => setTimeout(r, 2));
     const { port1, port2 } = new MessageChannel();
     host.attach(port1 as unknown as Port);
-    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, pixels: null, dht: null, watch: [], out: [], mem: 0 });
+    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, pixels: null, dht: null, wire: null, input: null, watch: [], out: [], mem: 0 });
     while (!events.some((e) => e.type === "cut")) await new Promise((r) => setTimeout(r, 2));
     host.stop();
     await loop;
@@ -771,6 +771,38 @@ print(len(machine.unique_id()))`, undefined, 1e-3);
     expect(r.out[k + 2]).toBe(`${(at - Date.UTC(2000, 0, 1)) / 1000} [${[y, m, d, 12, 34, 56, (new Date(at).getUTCDay() + 6) % 7, year].join(", ")}]`);
   });
   expect(r.out.slice(-3)).toEqual(["(1970, 1, 1, 3, 0, 0, 0) 5", "no", "6"]);
+});
+
+describe("input()", () => {
+  it("waits for a line while the circuit goes on, and interrupts still work", async () => {
+    const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+    const answers = ["Ada", "", " 4\n2 "];
+    const r = await run(c, `from machine import Pin, Timer
+led = Pin(2, Pin.OUT)
+Timer(0).init(period=5, callback=lambda t: led.toggle())
+name = input("Name? ")
+print("Hello", name)
+print([input()])
+print([input("n: ")])
+Timer(0).deinit()`, (e, h) => {
+      if (e.type === "asks" && e.prompt !== null) setTimeout(() => h.type(answers.shift()!), 20);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["Name? Ada", "Hello Ada", "", "['']", "n:  4 2 ", "[' 4 2 ']"]);
+    expect(r.events.flatMap((e) => (e.type === "asks" ? [e.prompt] : []))).toEqual(["Name? ", null, "", null, "n: ", null]);
+    // the timer went on blinking meanwhile
+    expect(rises(r.t, r.v("x")).length).toBeGreaterThan(1);
+  }, 20_000);
+
+  it("takes nothing that was typed when nobody asked", async () => {
+    const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+    let n = 0;
+    const r = await run(c, "import time\nprint('a')\ntime.sleep_ms(50)\nprint(input())", (e, h) => {
+      if (e.type === "out" && !n++) h.type("early");
+      if (e.type === "asks" && e.prompt !== null) setTimeout(() => h.type("late"), 20);
+    }, 1e-3);
+    expect(r.out).toEqual(["a", "late", "late"]);
+  });
 });
 
 describe("keypad and encoder", () => {

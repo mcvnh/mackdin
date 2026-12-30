@@ -43,11 +43,24 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `i2c_lcd` | `I2cLcd`, to write on the 16×2 LCD |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time`, `localtime`, `mktime` |
-| Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
+| Built in | `print()`, `input()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
 
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
 
 **Not simulated:** Wi-Fi, Bluetooth, serial ports, and Arduino C++. A program that uses one of them stops with a message that says so.
+
+## Ask for something
+
+`input()` waits for a line, as on a real board. A field appears under the output: type in it and press `Enter`. The circuit goes on meanwhile.
+
+```python
+from machine import Pin, PWM
+
+led = PWM(Pin(2), freq=1000, duty_u16=0)
+while True:
+    percent = int(input("Brightness (0 to 100)? "))
+    led.duty_u16(max(0, min(100, percent)) * 65535 // 100)
+```
 
 ## The pins
 

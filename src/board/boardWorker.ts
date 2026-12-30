@@ -8,6 +8,7 @@ export type BoardRequest =
   | { type: "warm"; until?: number }
   | { type: "start" | "edit"; circuit: Circuit; step: number; rate: number; epoch: number }
   | { type: "pause"; on: boolean }
+  | { type: "type"; line: string }
   /** a program is about to start, at the other end of this port */
   | { type: "program"; port: MessagePort }
   | { type: "stop" };
@@ -28,6 +29,7 @@ self.onmessage = (e: MessageEvent<BoardRequest>) => {
   }
   else if (m.type === "pause") host.pause(m.on);
   else if (m.type === "program") host.attach(m.port);
+  else if (m.type === "type") host.type(m.line);
   else if (m.type === "stop") host.detach();
   else {
     // the page's own components aren't known here

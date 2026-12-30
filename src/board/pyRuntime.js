@@ -41,6 +41,9 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let pixels = null;
   let dht = null;
   let wire = null;
+  /** input() waits, after this prompt; then what was typed */
+  let input = null;
+  let typed = null;
   /** what pin() has put each pin in */
   const pins = new Map();
   let bytes = "";
@@ -111,6 +114,16 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       wait = us;
       read = null;
       wire = [gpio, op, hex, bits];
+    },
+    // input(): the prompt is what stands on the line that isn't finished yet
+    // It stays asked while interrupts and timers do their work
+    listen() {
+      input = line;
+      typed = null;
+    },
+    typed() {
+      if (typed !== null) input = null;
+      return typed;
     },
     // pins whose changes end a wait: "4,18"
     watch(list) {
@@ -215,7 +228,7 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ex.asyncify_stop_unwind();
       const got = await new Promise((r) => {
         resume = r;
-        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, dht, wire, watch: watched });
+        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, dht, wire, input, watch: watched });
         bus = null;
         pixels = null;
         dht = null;
@@ -225,6 +238,7 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       since = 0;
       answer = got.v;
       bytes = got.data ?? "";
+      typed = got.line ?? typed;
       for (const e of got.edges ?? []) edges += `${e.join(",")};`;
       ex._emscripten_stack_restore(sp);
       // Everything the program holds is in memory while it is paused, so now it can lose what it doesn't.

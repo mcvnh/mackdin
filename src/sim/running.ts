@@ -383,7 +383,7 @@ export function stopCode() {
   if (useRecording.getState()) return giveUp("Stopped.");
   if (!programWorks(useProgram.getState().phase)) return;
   board?.halt();
-  useProgram.setState({ phase: "off", stuck: false });
+  useProgram.setState({ phase: "off", stuck: false, asks: null });
   say("note", ["Stopped."]);
   // stopped before anything ran
   if (useRunning.getState().phase === "loading") begin();
@@ -396,8 +396,11 @@ function closeBoard() {
   useRecording.setState(null, true);
   useScreens.setState({}, true);
   usePixels.setState({}, true);
-  useProgram.setState({ phase: "off", stuck: false });
+  useProgram.setState({ phase: "off", stuck: false, asks: null });
 }
+
+/** The user has typed a line for the program's input(). */
+export const typeLine = (line: string) => board?.type(line);
 
 const boardStep = (rate: number) => Math.min(1e-3 * Math.min(1, rate), stepFor(useStore.getState().circuit, rate));
 
@@ -413,7 +416,7 @@ function startBoard(code: string, record?: { stop: number; step: number }) {
   const rate = wantedRate(speed);
   useRunning.setState({ ...OFF, speed, phase: "loading", rate });
   useStore.setState({ liveOp: null, playT: null, playing: false });
-  useProgram.setState({ phase: "loading", code, stuck: false, lines: [], errorLine: null });
+  useProgram.setState({ phase: "loading", code, stuck: false, lines: [], errorLine: null, asks: null });
   const mine: BoardClient = new BoardClient((e) => board === mine && heard(e), record?.stop);
   board = mine;
   run = mine.run;
@@ -502,6 +505,7 @@ function heard(e: HostEvent) {
   if (!works) return;
   if (e.type === "out") say("out", e.lines);
   else if (e.type === "note") say("note", [e.text]);
+  else if (e.type === "asks") useProgram.setState({ asks: e.prompt });
   else if (e.type === "stuck") useProgram.setState({ stuck: e.on });
   else if (e.type === "over" || e.type === "cut") {
     const error = e.type === "cut" ? e.why : e.error;

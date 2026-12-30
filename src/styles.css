@@ -1398,6 +1398,28 @@ a.tbtn {
   padding: 4px 10px;
   flex: none;
 }
+.console-ask {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  flex: none;
+}
+.console-ask label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+}
+.console-ask label span {
+  display: block;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.console-ask input {
+  width: 100%;
+  font-family: var(--mono);
+}
 .console-lines {
   flex: 1;
   min-height: 0;
