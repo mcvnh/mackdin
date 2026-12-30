@@ -1424,6 +1424,18 @@ a.tbtn {
 .oled-pixels {
   fill: #7dd3fc;
 }
+.lcd-glass {
+  fill: #1b2a4a;
+}
+.lcd-dots {
+  fill: #33456b;
+}
+.lcd.on .lcd-glass {
+  fill: #1d4ed8;
+}
+.lcd.on .lcd-dots {
+  fill: #fff;
+}
 .pixel:not(.lit) {
   fill: #1c2432;
 }

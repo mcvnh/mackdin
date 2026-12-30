@@ -1,6 +1,6 @@
 import { csvText } from "./csv";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
-import { LM75, OLED } from "../parts/i2c";
+import { LCD, LM75, OLED } from "../parts/i2c";
 import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { HC595, HC595_PADS } from "../parts/shiftRegister";
@@ -578,6 +578,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
 
     case OLED:
       return header(4, "OLED 128x64 SSD1306 I2C", W_MODULE);
+    case LCD:
+      return header(4, "LCD 16x2 with I2C backpack (GND, VCC, SDA, SCL)", "The display is much bigger than the pin header shown: about 80 by 36 mm. Leave room for it");
     case LM75:
       return header(4, "LM75A module", W_MODULE);
     case "neopixel":

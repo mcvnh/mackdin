@@ -220,6 +220,18 @@ test("the thermometer draws the sensor's temperature on the display", async ({ p
   await expect(picture).not.toHaveAttribute("d", warm!);
 });
 
+test("the weather example writes on its LCD, and follows the sensor", async ({ page }) => {
+  await open(page, "esp32-weather", true);
+  await run(page);
+  const picture = page.getByTestId("lcd");
+  await expect(picture).toHaveAttribute("d", /M/);
+  await expect(page.locator(".lcd.on")).toHaveCount(1);
+  await page.waitForTimeout(700);
+  const dry = await picture.getAttribute("d");
+  await page.getByRole("slider", { name: "U3 humidity" }).fill("88");
+  await expect(picture).not.toHaveAttribute("d", dry!);
+});
+
 test("the code is in the right panel, beside the results, and can be made wider", async ({ page }) => {
   await page.goto("/app?example=esp32-button");
   const side = page.getByRole("complementary", { name: "Properties and simulation" });

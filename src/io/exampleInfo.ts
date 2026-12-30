@@ -367,6 +367,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Change the 2 in time.sleep(2) to 0.5 and read the note in the output.",
     ],
   },
+  "esp32-weather": {
+    group: "Programmable board",
+    details: [
+      "The display's controller, an HD44780, wants six wires. A PCF8574 on its back gets them over two: each byte the board sends sets eight outputs, and one of those switches the backlight.",
+      "The controller has its own set of characters. Number 223 is the degree sign, and numbers 0 to 7 are yours to draw with custom_char().",
+      "Text on an LCD stays until something is written over it. The program writes whole lines, with spaces at the end, so nothing old is left.",
+    ],
+    tryIt: [
+      "Set U2 to Made for: 5 V. It still answers, but at 3.3 V nobody can read it.",
+      "Add lcd.backlight_off() at the end of the program and look closely.",
+      "Take the spaces out of a text and change the number of its digits.",
+    ],
+  },
   "esp32-shift-register": {
     group: "Programmable board",
     details: [

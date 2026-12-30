@@ -5,7 +5,9 @@
  */
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit, PartInstance } from "../model/types";
-import { I2C_PINS, I2C_TYPES, i2cAddress, LM75, OLED } from "../parts/i2c";
+import { I2C_PINS, I2C_TYPES, i2cAddress, LCD, lcdNeeds5V, OLED } from "../parts/i2c";
+
+import { Lcd1602 } from "./hd44780";
 
 /** What MicroPython's OSError carries. */
 export const ENODEV = 19;
@@ -24,7 +26,7 @@ export interface Transfer {
 export interface Screen {
   id: string;
   on: boolean;
-  /** 128×64, a bit for each pixel, by rows, the leftmost first */
+  /** 128×64 (an LCD uses the top left of it), a bit for each pixel, by rows, the leftmost first */
   bits: Uint8Array<ArrayBuffer>;
 }
 
@@ -166,8 +168,12 @@ export class I2cBus {
     if (!awake.length) return ENODEV;
     if (awake.length > 1) note("i2c-twice", `${awake.map(({ p }) => p.name).join(" and ")} have the same I2C address: give one of them another.`);
     let got: Uint8Array = new Uint8Array(0);
-    for (const { p } of awake) {
+    for (const { p, pins, k } of awake) {
       const d = this.device(p);
+      if (d instanceof Lcd1602) {
+        d.faint = lcdNeeds5V(p) && volt(pins[k.vcc]) - volt(pins[k.gnd]) < 4.2;
+        if (d.faint) note(`lcd-faint-${p.id}`, `${p.name} answers, but it is made for 5 V: at this supply its text is too faint to read.`);
+      }
       if (t.write.length) d.write(t.write);
       if (t.read) got = d.read(t.read, p);
       if (d.screen && t.write.length) this.changed.add(p.id);
@@ -177,7 +183,7 @@ export class I2cBus {
 
   private device(p: PartInstance): Device {
     let d = this.devices.get(p.id);
-    if (!d) this.devices.set(p.id, (d = p.type === OLED ? new Ssd1306() : new Lm75()));
+    if (!d) this.devices.set(p.id, (d = p.type === OLED ? new Ssd1306() : p.type === LCD ? new Lcd1602() : new Lm75()));
     return d;
   }
 
@@ -186,7 +192,7 @@ export class I2cBus {
     for (const id of this.devices.keys()) {
       const p = c.parts.find((q) => q.id === id);
       const pins = p && nl.nets.pinNets.get(id);
-      if (pins && (p.type === OLED || p.type === LM75) && volt(pins[I2C_PINS[p.type].vcc]) - volt(pins[I2C_PINS[p.type].gnd]) >= V_MIN) continue;
+      if (pins && I2C_TYPES.has(p.type) && volt(pins[I2C_PINS[p.type].vcc]) - volt(pins[I2C_PINS[p.type].gnd]) >= V_MIN) continue;
       this.devices.delete(id);
       this.changed.add(id);
     }

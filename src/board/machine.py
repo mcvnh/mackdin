@@ -659,6 +659,114 @@ class SSD1306_I2C(framebuf.FrameBuffer):
         self.write_data(self.buffer)
 
 
+# with the names of the i2c_lcd driver most programs use (I2cLcd); on a real board, copy that to it
+class I2cLcd:
+    def __init__(self, i2c, i2c_addr, num_lines, num_columns):
+        if (num_lines, num_columns) != (2, 16):
+            raise ValueError("The simulated display has 2 lines of 16 characters: I2cLcd(i2c, 0x27, 2, 16)")
+        self.i2c = i2c
+        self.i2c_addr = i2c_addr
+        self.num_lines = num_lines
+        self.num_columns = num_columns
+        self.cursor_x = 0
+        self.cursor_y = 0
+        self.implied_newline = False
+        self.backlight = 8
+        i2c.writeto(i2c_addr, b"\0")
+        _pass(20000)
+        # from eight wires, or whatever it was left at, to four
+        for c in (3, 3, 3, 2):
+            self._send(bytes((c << 4 | 4, c << 4)))
+            _pass(5000)
+        self._show = 4
+        self.hal_write_command(0x28)
+        self.display_off()
+        self.clear()
+        self.hal_write_command(0x06)
+        self.hide_cursor()
+        self.display_on()
+
+    def _send(self, b):
+        self.i2c.writeto(self.i2c_addr, bytes([v | self.backlight for v in b]))
+
+    def _byte(self, v, rs):
+        h, l = v & 0xF0 | rs, (v & 15) << 4 | rs
+        self._send((h | 4, h, l | 4, l))
+
+    def hal_write_command(self, cmd):
+        self._byte(cmd, 0)
+        if cmd <= 3:
+            _pass(5000)
+
+    def hal_write_data(self, data):
+        self._byte(data, 1)
+
+    def _switch(self, on, off=0):
+        self._show = self._show & ~off | on
+        self.hal_write_command(8 | self._show)
+
+    def display_on(self):
+        self._switch(4)
+
+    def display_off(self):
+        self._switch(0, 4)
+
+    def show_cursor(self):
+        self._switch(2, 1)
+
+    def hide_cursor(self):
+        self._switch(0, 3)
+
+    def blink_cursor_on(self):
+        self._switch(3)
+
+    def blink_cursor_off(self):
+        self._switch(2, 1)
+
+    def backlight_on(self):
+        self.backlight = 8
+        self._send(b"\0")
+
+    def backlight_off(self):
+        self.backlight = 0
+        self._send(b"\0")
+
+    def clear(self):
+        self.hal_write_command(1)
+        self.hal_write_command(2)
+        self.cursor_x = 0
+        self.cursor_y = 0
+
+    def move_to(self, cursor_x, cursor_y):
+        self.cursor_x = cursor_x
+        self.cursor_y = cursor_y
+        self.hal_write_command(0x80 | cursor_x & 0x3F | (0x40 if cursor_y & 1 else 0))
+
+    def putchar(self, char):
+        if char == "\n":
+            # one that comes right at a line's end has happened already
+            if not self.implied_newline:
+                self.cursor_x = self.num_columns
+        else:
+            self.hal_write_data(ord(char) & 255)
+            self.cursor_x += 1
+        self.implied_newline = self.cursor_x >= self.num_columns and char != "\n"
+        if self.cursor_x >= self.num_columns:
+            self.cursor_x = 0
+            self.cursor_y = (self.cursor_y + 1) % self.num_lines
+        self.move_to(self.cursor_x, self.cursor_y)
+
+    def putstr(self, string):
+        for char in string:
+            self.putchar(char)
+
+    def custom_char(self, location, charmap):
+        self.hal_write_command(0x40 | (location & 7) << 3)
+        for i in range(8):
+            self.hal_write_data(charmap[i])
+        self.move_to(self.cursor_x, self.cursor_y)
+
+
 # A strip's bits are too short to simulate one by one: the pin stays high for as long as they take
 def _bitstream(pin, encoding, timing, buf):
     if encoding != 0:
@@ -1153,6 +1261,7 @@ for _n in ("asyncio", "uasyncio"):
     sys.modules[_n] = asyncio
 sys.modules["dht"] = _Module("dht", DHTBase=DHTBase, DHT11=DHT11, DHT22=DHT22)
 sys.modules["neopixel"] = _Module("neopixel", NeoPixel=NeoPixel)
+sys.modules["i2c_lcd"] = _Module("i2c_lcd", I2cLcd=I2cLcd)
 sys.modules["ssd1306"] = _Module("ssd1306", SSD1306_I2C=SSD1306_I2C)
 
 

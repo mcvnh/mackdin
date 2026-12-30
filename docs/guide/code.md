@@ -38,6 +38,7 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
 | `dht` | `DHT22`, `DHT11`: `measure()`, `temperature()`, `humidity()` |
 | `neopixel` | `NeoPixel`: `strip[i] = (r, g, b)`, `fill()`, `write()` |
+| `i2c_lcd` | `I2cLcd`, to write on the 16×2 LCD |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
 | Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
@@ -82,6 +83,25 @@ oled.show()
 - On a real board, install the display's driver once: `import mip; mip.install("ssd1306")`.
 - `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
 - The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
+
+## A text display
+
+The **LCD 16×2 (HD44780, I2C)** shows two lines of 16 characters. Connect it like the OLED display. Example: **ESP32: weather on an LCD**.
+
+```python
+from machine import Pin, I2C
+from i2c_lcd import I2cLcd
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+lcd = I2cLcd(i2c, 0x27, 2, 16)  # address, lines, columns
+lcd.putstr("Hello")
+lcd.move_to(0, 1)               # column, line
+lcd.putstr("21.5 " + chr(223) + "C")
+```
+
+- On a real board, copy the driver to it: the files `lcd_api.py` and an `i2c_lcd.py` for the ESP32, from the python_lcd library.
+- **Most kits have a 5 V display.** On 3V3 its text is too faint to read. On 5V its pull-ups put 5 V on the board's pins, so put a level shifter in SDA and SCL. In its properties, **Made for** sets which kind you have.
+- The address is 0x27 or 0x3F on most displays. `i2c.scan()` finds it.
 
 ## A strip of colour LEDs
 

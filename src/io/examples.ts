@@ -221,6 +221,24 @@ while True:
     time.sleep(2)  # a DHT22 measures once in 2 s
 `;
 
+const WEATHER = `from machine import Pin, I2C
+from i2c_lcd import I2cLcd
+from dht import DHT22
+import time
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+lcd = I2cLcd(i2c, 0x27, 2, 16)
+sensor = DHT22(Pin(4))
+
+while True:
+    sensor.measure()
+    lcd.move_to(0, 0)  # column, line
+    lcd.putstr("Temp   %5.1f %sC " % (sensor.temperature(), chr(223)))
+    lcd.move_to(0, 1)
+    lcd.putstr("Humid  %5.1f %%  " % sensor.humidity())
+    time.sleep(2)
+`;
+
 const DIGIT = `from machine import Pin
 import time
 
@@ -1104,6 +1122,27 @@ export const EXAMPLES: Example[] = [
       b.wire([u, gpio(4)], [s, 1]).wire([s, 2], [b.add("ground", 540, 200), 0]);
       b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 470, 390), 0]);
       b.wire([u, GND_LEFT], [b.add("ground", 130, 300), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-weather",
+    title: "ESP32: weather on an LCD",
+    blurb: "A DHT22 measures the room, and the program writes temperature and humidity on an LCD with two lines of 16 characters. Press Run code, then drag U3's sliders: the display follows every two seconds.",
+    build() {
+      const b = new CircuitBuilder("ESP32: weather on an LCD");
+      const u = b.add("esp32", 240, 240, { params: { code: WEATHER } });
+      const lcd = b.add("lcd1602", 470, 60);
+      const s = b.add("dht", 680, 80);
+      // GND, VCC, SDA, SCL
+      b.wire([u, gpio(21)], [lcd, 2]).wire([u, gpio(22)], [lcd, 3]).wire([u, gpio(4)], [s, 1]);
+      for (const [m, g, v] of [[lcd, 0, 1], [s, 2, 0]] as const) {
+        const [at, up] = [b.pin([m, g]), b.pin([m, v])];
+        b.wire([m, g], [b.add("ground", at.x, at.y + 20), 0]);
+        b.add("label", up.x, up.y, { rot: 1, params: { net: "3V3" } });
+      }
+      b.add("label", 170, 150, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 400), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

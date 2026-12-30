@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 109 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 110 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
@@ -13,7 +13,7 @@ All 109 built-in parts, by the group they are in. In the app, **i** next to a pa
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
-- [ICs](#ics): 7
+- [ICs](#ics): 8
 - [Logic](#logic): 21
 - [Probes & wiring](#probes--wiring): 10
 
@@ -913,6 +913,17 @@ A small display that an ESP32 board writes text and pictures on over I2C. Connec
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | I2C address | `addr` | `0x3C` |  | One of `0x3C`, `0x3D` |
+
+### LCD 16×2 (HD44780, I2C)
+
+Two lines of 16 characters that an ESP32 board writes over I2C, through the small board (PCF8574) on the display's back. In the code, I2cLcd from the module i2c_lcd writes on it. Displays for 3.3 V go on 3V3. Most kits have the 5 V kind: on 3V3 its text is too faint to read, and on 5V its pull-ups put 5 V on the board's pins, which damages them, so put a level shifter in the two wires. The text shows while a program runs. The bus is simulated message by message: its wires stay high, so you won't see clock pulses on a scope.
+
+**Type** `lcd1602` · **Pins** `GND`, `VCC`, `SDA`, `SCL`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Made for | `supply` | `3.3` |  | One of `3.3` (3.3 V), `5` (5 V (most kits)) |
+| I2C address | `addr` | `0x27` |  | One of `0x27`, `0x3F`, `0x26`, `0x25`, `0x24`, `0x23`, `0x22`, `0x21`, `0x20` |
 
 ### Voltage regulator (78xx)
 

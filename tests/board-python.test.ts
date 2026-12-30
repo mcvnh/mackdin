@@ -545,6 +545,33 @@ describe("I2C", () => {
     expect(lit.at(-1)).toEqual([127, 63]);
   });
 
+  it("writes text, a degree sign and its own characters on the LCD", async () => {
+    const lcd = (params = {}, vcc = "3V3") => withBoard({ GND: "0", [vcc]: "v", "22": "scl", "21": "sda" }, {}, (b) => void b.part("lcd1602", ["0", "v", "sda", "scl"], params, "U7")).c;
+    const code = (rest: string) => `${HEAD}from i2c_lcd import I2cLcd\nlcd = I2cLcd(i2c, 0x27, 2, 16)\n${rest}`;
+    /** the characters as rows of dots */
+    const cell = (s: { bits: Uint8Array }, col: number, row: number) =>
+      Array.from({ length: 8 }, (_, y) => Array.from({ length: 5 }, (_, x) => ((s.bits[(row * 9 + y) * 16 + ((col * 6 + x) >> 3)] << ((col * 6 + x) & 7)) & 0x80 ? "#" : ".")).join(""));
+    const r = await run(lcd(), code(`lcd.custom_char(0, bytearray([0, 10, 31, 31, 14, 4, 0, 0]))\nlcd.putstr("Hi there, world!2nd" + chr(223) + chr(0))\nprint(lcd.cursor_x, lcd.cursor_y)`), undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["5 1"]);
+    const s = screens(r.events).at(-1)!;
+    expect(s.on).toBe(true);
+    expect(cell(s, 0, 0)).toEqual(["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#", "....."]);
+    expect(cell(s, 0, 1)).toEqual([".###.", "#...#", "....#", ".###.", "#....", "#....", "#####", "....."]);
+    expect(cell(s, 3, 1).slice(0, 4)).toEqual([".###.", ".#.#.", ".###.", "....."]);
+    expect(cell(s, 4, 1)).toEqual([".....", ".#.#.", "#####", "#####", ".###.", "..#..", ".....", "....."]);
+    expect(cell(s, 5, 1).join("")).not.toContain("#");
+
+    const off = await run(lcd(), code(`lcd.putstr("a\\nb")\nlcd.backlight_off()`), undefined, 1e-3);
+    expect(screens(off.events).at(-1)!.on).toBe(false);
+    expect(cell(screens(off.events).at(-1)!, 0, 1).join("")).toContain("#");
+    // one made for 5 V answers at 3.3 V, and shows nothing
+    const faint = await run(lcd({ supply: "5" }), code(`lcd.putstr("a")`), undefined, 1e-3);
+    expect(faint.error).toBeNull();
+    expect(screens(faint.events).at(-1)!.bits.some((v) => v)).toBe(false);
+    expect(JSON.stringify(faint.events)).toMatch(/U7 answers, but it is made for 5 V/);
+  }, 20_000);
+
   it("nothing answers without power, with swapped wires or at another address, and it says why", async () => {
     const ask = `${HEAD}i2c.writeto(0x3C, b"\\x00\\xaf")`;
     const dead = withBoard({ GND: "0", "22": "scl", "21": "sda" }, {}, (b) => {

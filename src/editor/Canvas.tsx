@@ -20,7 +20,7 @@ import { showsRunning } from "../sim/liveMode";
 import { runCode, useRunning } from "../sim/running";
 import { usePixels, useProgram, useScreens, type ProgramPhase } from "../board/program";
 import { ESP32, hasProgram } from "../parts/esp32";
-import { OLED, SCREEN } from "../parts/i2c";
+import { LCD, LCD_SCREEN, OLED, SCREEN } from "../parts/i2c";
 import { NEOPIXEL, pixelCells, pixelCount } from "../parts/neopixel";
 import { maySpare } from "../parts/types";
 import { SERVO, servoNode } from "../parts/servo";
@@ -992,11 +992,10 @@ function BoardState({ part, at }: { part: PartInstance; at: Pt }) {
   );
 }
 
-/** The picture on a display: a rectangle for each run of lit pixels in a row. */
-function OledPicture({ part }: { part: PartInstance }) {
-  const screen = useScreens((s) => s[part.id]);
-  const d = useMemo(() => {
-    if (!screen?.on) return "";
+/** The dots of a display: a rectangle for each run of lit pixels in a row. */
+function useDots(screen: { on: boolean; bits: Uint8Array } | undefined, always = false) {
+  return useMemo(() => {
+    if (!screen || (!screen.on && !always)) return "";
     const out: string[] = [];
     for (let y = 0; y < 64; y++)
       for (let x = 0; x < 128; x++) {
@@ -1005,7 +1004,26 @@ function OledPicture({ part }: { part: PartInstance }) {
         if (x > from) out.push(`M${from} ${y}h${x - from}v1h${from - x}z`);
       }
     return out.join("");
-  }, [screen]);
+  }, [screen, always]);
+}
+
+/** An LCD's text is there without its backlight too, only hard to see. */
+function LcdPicture({ part }: { part: PartInstance }) {
+  const screen = useScreens((s) => s[part.id]);
+  const d = useDots(screen, true);
+  const { x, y, w, h, dot } = LCD_SCREEN;
+  return (
+    <g className={`lcd${screen?.on ? " on" : ""}`}>
+      <rect x={x - 4} y={y - 5} width={w + 8} height={h + 10} className="lcd-glass" />
+      <path d={d} className="lcd-dots" data-testid="lcd" transform={`translate(${x} ${y}) scale(${dot})`} />
+    </g>
+  );
+}
+
+/** The picture on an OLED display. */
+function OledPicture({ part }: { part: PartInstance }) {
+  const screen = useScreens((s) => s[part.id]);
+  const d = useDots(screen);
   return (
     <>
       <rect x={SCREEN.x - 2} y={SCREEN.y - 2} width={SCREEN.w + 4} height={SCREEN.h + 4} className="oled-glass" />
@@ -1115,6 +1133,11 @@ export const PartView = memo(function PartView({
       {part.type === OLED && (
         <g transform={`translate(${part.x} ${part.y}) rotate(${part.rot * 90})`}>
           <OledPicture part={part} />
+        </g>
+      )}
+      {part.type === LCD && (
+        <g transform={`translate(${part.x} ${part.y}) rotate(${part.rot * 90})`}>
+          <LcdPicture part={part} />
         </g>
       )}
       {labelEl}

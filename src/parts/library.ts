@@ -3,7 +3,7 @@ import { DIODES, LED_COLORS, ledModel, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS
 import { parseSpice, spiceValue as sv, eng } from "../model/units";
 import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 import { esp32 } from "./esp32";
-import { lm75, oled } from "./i2c";
+import { lcd, lm75, oled } from "./i2c";
 import { hc595 } from "./shiftRegister";
 import { dht } from "./dht";
 import { neopixel } from "./neopixel";
@@ -3457,6 +3457,7 @@ export const PARTS: PartDef[] = [
   esp32,
   neopixel,
   oled,
+  lcd,
   lm75,
   sonar,
   dht,
