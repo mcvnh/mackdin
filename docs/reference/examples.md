@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 37 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 38 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -468,6 +468,20 @@ Things to try:
 - Look at V(U1.19) and V(U1.18) on the scope while you drag the slider.
 - Swap CLK and DT in the code: the knob works the wrong way round.
 - Real contacts bounce. Ignore a second edge within 2 ms with time.ticks_diff().
+
+### ESP32: two thermometers on one wire
+
+**Id** `esp32-ds18b20`
+
+Each sensor has a number of 64 bits from the factory. The program first asks for all the numbers, then reads the sensors one by one with theirs.
+
+A measurement takes 750 ms. Read sooner, a sensor gives its last value, and right after power-up that is 85 °C.
+
+Things to try:
+
+- Take out sleep_ms(750): the first line then says 85.0 C.
+- Delete R1. The wire has only the weak pull-up inside the board then, and a note says what a real one needs.
+- Copy a sensor onto the same wire and run it again: the code needs no change.
 
 ### ESP32: stepper motor
 

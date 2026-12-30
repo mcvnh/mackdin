@@ -877,6 +877,122 @@ class DHT22(DHTBase):
         return -t if self.buf[2] & 0x80 else t
 
 
+class OneWireError(Exception):
+    pass
+
+
+# as MicroPython's onewire module, a byte at a time
+class OneWire:
+    SEARCH_ROM = 0xF0
+    MATCH_ROM = 0x55
+    SKIP_ROM = 0xCC
+
+    def __init__(self, pin):
+        if not isinstance(pin, Pin):
+            raise TypeError("give the wire a Pin, like OneWire(Pin(4))")
+        if pin._n in _INPUT_ONLY:
+            raise ValueError("GPIO %d can only be an input: this wire needs a pin that can drive" % pin._n)
+        self.pin = pin
+        pin.init(Pin.OPEN_DRAIN, Pin.PULL_UP, value=1)
+
+    # a bit takes about 65 us
+    def _do(self, op, data="", bits=0):
+        _hw.wire(self.pin._n, op, data, bits, max(10, 65 * (bits or 4 * len(data))))
+        _hw.pause()
+
+    def reset(self, required=False):
+        self.pin.init(Pin.OPEN_DRAIN, Pin.PULL_UP, value=0)
+        _hw.wire(self.pin._n, "low", "", 0, 480)
+        _hw.pause()
+        self.pin.value(1)
+        _hw.wire(self.pin._n, "reset", "", 0, 480)
+        _hw.pause()
+        there = bool(_hw.answer())
+        if required and not there:
+            raise OneWireError("no 1-Wire sensor answers on GPIO %d" % self.pin._n)
+        return there
+
+    def readbit(self):
+        self._do("read", "", 1)
+        return int(_hw.data(), 16)
+
+    def readbyte(self):
+        self._do("read", "", 8)
+        return int(_hw.data(), 16)
+
+    def readinto(self, buf):
+        if len(buf):
+            self._do("read", "", 8 * len(buf))
+            buf[:] = bytes.fromhex(_hw.data())
+
+    def writebit(self, value):
+        raise NotImplementedError("writebit() " + "isn't simulated: write whole bytes, with writebyte()")
+
+    def writebyte(self, value):
+        self._do("write", "%02x" % (value & 255))
+
+    def write(self, buf):
+        if len(buf):
+            self._do("write", bytes(memoryview(buf)).hex())
+
+    def select_rom(self, rom):
+        self.reset()
+        self.writebyte(self.MATCH_ROM)
+        self.write(rom)
+
+    def scan(self):
+        if not self.reset():
+            return []
+        self._do("scan")
+        got = bytes.fromhex(_hw.data())
+        roms = [bytearray(got[k : k + 8]) for k in range(0, len(got), 8)]
+        # the search takes about 13 ms for each
+        _pass(13000 * len(roms))
+        return roms
+
+    def crc8(self, data):
+        crc = 0
+        for v in data:
+            crc ^= v
+            for _ in range(8):
+                crc = (crc >> 1) ^ 0x8C if crc & 1 else crc >> 1
+        return crc
+
+
+class DS18X20:
+    def __init__(self, onewire):
+        self.ow = onewire
+        self.buf = bytearray(9)
+
+    def scan(self):
+        return [rom for rom in self.ow.scan() if rom[0] in (0x10, 0x22, 0x28)]
+
+    def convert_temp(self):
+        self.ow.reset(True)
+        self.ow.writebyte(self.ow.SKIP_ROM)
+        self.ow.writebyte(0x44)
+
+    def read_scratch(self, rom):
+        self.ow.reset(True)
+        self.ow.select_rom(rom)
+        self.ow.writebyte(0xBE)
+        self.ow.readinto(self.buf)
+        if self.ow.crc8(self.buf):
+            raise Exception("CRC error")
+        return self.buf
+
+    def write_scratch(self, rom, buf):
+        self.ow.reset(True)
+        self.ow.select_rom(rom)
+        self.ow.writebyte(0x4E)
+        self.ow.write(buf)
+
+    def read_temp(self, rom):
+        buf = self.read_scratch(rom)
+        t = buf[1] << 8 | buf[0]
+        return (t - 65536 if t & 0x8000 else t) / 16
+
+
 # asyncio, as MicroPython's: tasks take turns at each await, and the time in between passes in the simulation
 class CancelledError(BaseException):
     pass
@@ -1216,9 +1332,60 @@ def _ticks_diff(a, b):
     return ((a - b + 0x20000000) & 0x3FFFFFFF) - 0x20000000
 
 
+# what machine.RTC has added to the time since the start
+_clock = [0]
+
+
 def _seconds():
     _pass(2)
-    return _hw.seconds()
+    return _clock[0] + _hw.seconds()
+
+
+# days since 2000-01-01, where a board's clock starts
+def _days(y, m, d):
+    y += (m - 1) // 12
+    m = (m - 1) % 12 + 1
+    if m < 3:
+        y -= 1
+        m += 12
+    return 365 * y + y // 4 - y // 100 + y // 400 + (153 * m - 457) // 5 + d - 730426
+
+
+def _mktime(t):
+    y, mo, d, h, mi, s = [int(v) for v in t[:6]]
+    return _days(y, mo, d) * 86400 + h * 3600 + mi * 60 + s
+
+
+# (year, month, day, hour, minute, second, weekday from Monday, day of the year)
+def _gmtime(s=None):
+    s = int(_seconds() if s is None else s)
+    n = s // 86400
+    s %= 86400
+    y = 2000 + n // 366
+    while _days(y + 1, 1, 1) <= n:
+        y += 1
+    m = 12
+    while _days(y, m, 1) > n:
+        m -= 1
+    return (y, m, n - _days(y, m, 1) + 1, s // 3600, s // 60 % 60, s % 60, (n + 5) % 7, n - _days(y, 1, 1) + 1)
+
+
+class RTC:
+    def __init__(self, id=0):
+        pass
+
+    # (year, month, day, weekday, hours, minutes, seconds, microseconds)
+    def datetime(self, t=None):
+        if t is None:
+            s = _seconds()
+            g = _gmtime(s)
+            return (g[0], g[1], g[2], g[6], g[3], g[4], g[5], int((s - int(s)) * 1000000))
+        if len(t) != 8:
+            raise TypeError("datetime() needs 8 values: (year, month, day, weekday, hours, minutes, seconds, microseconds)")
+        _clock[0] = _mktime((t[0], t[1], t[2], t[4], t[5], t[6])) + t[7] / 1000000 - _hw.seconds()
+
+    def init(self, t):
+        self.datetime(t)
 
 
 def _sleep_s(s):
@@ -1227,7 +1394,7 @@ def _sleep_s(s):
     _pass(s * 1000000)
 
 
-machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, SPI=SPI, SoftSPI=SoftSPI, DAC=DAC, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
+machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, SPI=SPI, SoftSPI=SoftSPI, DAC=DAC, Timer=Timer, RTC=RTC, unique_id=lambda: b"\x24\x0a\xc4\x00\x00\x01", Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
 time = _Module(
     "time",
     sleep=_sleep_s,
@@ -1239,6 +1406,9 @@ time = _Module(
     ticks_add=_ticks_add,
     ticks_diff=_ticks_diff,
     time=lambda: int(_seconds()),
+    gmtime=_gmtime,
+    localtime=_gmtime,
+    mktime=_mktime,
     time_ns=lambda: int(_seconds() * 1000000) * 1000,
 )
 for _n in ("machine", "umachine"):
@@ -1267,6 +1437,8 @@ asyncio = _Module(
 for _n in ("asyncio", "uasyncio"):
     sys.modules[_n] = asyncio
 sys.modules["dht"] = _Module("dht", DHTBase=DHTBase, DHT11=DHT11, DHT22=DHT22)
+sys.modules["onewire"] = _Module("onewire", OneWire=OneWire, OneWireError=OneWireError)
+sys.modules["ds18x20"] = _Module("ds18x20", DS18X20=DS18X20)
 sys.modules["neopixel"] = _Module("neopixel", NeoPixel=NeoPixel)
 sys.modules["i2c_lcd"] = _Module("i2c_lcd", I2cLcd=I2cLcd)
 sys.modules["ssd1306"] = _Module("ssd1306", SSD1306_I2C=SSD1306_I2C)
@@ -1286,8 +1458,8 @@ def _input(*a):
     raise NotImplementedError("input() " + _LIMIT)
 
 
-_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "onewire", "ds18x20", "_thread")
-_PARTS = ("UART", "RTC", "WDT", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
+_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "_thread")
+_PARTS = ("UART", "WDT", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset")
 
 
 def _hint(e):

@@ -11,6 +11,9 @@ export type Pull = 0 | 1 | 2;
 
 export type PinOp = { at: number; gpio: number } & ({ kind: "pin"; drive: Drive; pull: Pull } | { kind: "pwm"; freq: number; duty: number } | { kind: "dac"; share: number });
 
+export const WIRE_OPS = ["low", "reset", "write", "read", "scan"] as const;
+export type WireOp = (typeof WIRE_OPS)[number];
+
 /** The program has stopped until the simulation is `wait` µs further. */
 export interface Ask {
   ops: PinOp[];
@@ -25,6 +28,8 @@ export interface Ask {
   pixels: { gpio: number; data: Uint8Array } | null;
   /** a DHT sensor: at the end of the start pulse, or for the answer after it */
   dht: { gpio: number; start: boolean } | null;
+  /** 1-Wire: the end of a reset pulse, the answer to it, bytes to send, bits to read, or the numbers of all sensors */
+  wire: { gpio: number; op: WireOp; data: Uint8Array; bits: number } | null;
   /** GPIOs whose changes end the wait early, and are told with every answer */
   watch: number[];
   /** lines printed */
@@ -33,7 +38,7 @@ export interface Ask {
   mem: number;
 }
 /** The program is over. */
-export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "dht" | "watch"> {
+export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "dht" | "wire" | "watch"> {
   end: true;
   error: string | null;
 }
@@ -98,6 +103,15 @@ function parseDht(raw: unknown): Ask["dht"] | undefined {
   return Array.isArray(raw) && isOut(raw[0]) && typeof raw[1] === "boolean" ? { gpio: raw[0], start: raw[1] } : undefined;
 }
 
+function parseWire(raw: unknown): Ask["wire"] | undefined {
+  if (raw === null) return null;
+  if (!Array.isArray(raw)) return undefined;
+  const [gpio, op, hex, bits] = raw as unknown[];
+  const data = parseHex(hex);
+  if (!isOut(gpio) || !WIRE_OPS.includes(op as WireOp) || !data || !num(bits, 0, 8 * MAX_BYTES) || !Number.isInteger(bits)) return undefined;
+  return { gpio, op: op as WireOp, data, bits };
+}
+
 /** A message from the sandbox, or null when it isn't one it could honestly send. */
 export function parseAsk(raw: unknown): Ask | End | null {
   if (!raw || typeof raw !== "object") return null;
@@ -126,7 +140,8 @@ export function parseAsk(raw: unknown): Ask | End | null {
   const bus = parseBus(m.bus);
   const pixels = parsePixels(m.pixels);
   const dht = parseDht(m.dht);
-  if (bus === undefined || pixels === undefined || dht === undefined) return null;
+  const wire = parseWire(m.wire);
+  if (bus === undefined || pixels === undefined || dht === undefined || wire === undefined) return null;
   if (!Array.isArray(m.watch) || m.watch.length > GPIO_PINS.size || !m.watch.every((g) => typeof g === "number" && GPIO_PINS.has(g))) return null;
-  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, dht, out, mem: m.mem };
+  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, dht, wire, out, mem: m.mem };
 }

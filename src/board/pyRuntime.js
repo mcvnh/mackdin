@@ -40,6 +40,7 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let bus = null;
   let pixels = null;
   let dht = null;
+  let wire = null;
   /** what pin() has put each pin in */
   const pins = new Map();
   let bytes = "";
@@ -104,6 +105,12 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       wait = us;
       read = null;
       dht = [gpio, start];
+    },
+    // 1-Wire: op is "low", "reset", "write", "read" or "scan"
+    wire(gpio, op, hex, bits, us) {
+      wait = us;
+      read = null;
+      wire = [gpio, op, hex, bits];
     },
     // pins whose changes end a wait: "4,18"
     watch(list) {
@@ -208,10 +215,11 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ex.asyncify_stop_unwind();
       const got = await new Promise((r) => {
         resume = r;
-        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, dht, watch: watched });
+        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, dht, wire, watch: watched });
         bus = null;
         pixels = null;
         dht = null;
+        wire = null;
       });
       t = got.t;
       since = 0;

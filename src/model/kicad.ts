@@ -586,6 +586,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(4, "NeoPixel strip (GND, 5V, DIN, DOUT)");
     case "dht":
       return header(3, "DHT22 module (VCC, DATA, GND)");
+    case "ds18b20":
+      return { fp: TO92, sym: "Sensor_Temperature:DS18B20", pads: ["1", "2", "3"], value: "DS18B20" };
     case "sonar":
       return header(4, "HC-SR04 module", "The HC-SR04 is wider than the pin header shown: about 45 by 20 mm. Leave room for it");
     case ESP32:

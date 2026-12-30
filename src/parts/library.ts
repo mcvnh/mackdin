@@ -6,6 +6,7 @@ import { esp32 } from "./esp32";
 import { lcd, lm75, oled } from "./i2c";
 import { hc595 } from "./shiftRegister";
 import { dht } from "./dht";
+import { ds18b20 } from "./ds18b20";
 import { neopixel } from "./neopixel";
 import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
@@ -3467,6 +3468,7 @@ export const PARTS: PartDef[] = [
   lm75,
   sonar,
   dht,
+  ds18b20,
   reg78,
   ldo,
   vsplit,

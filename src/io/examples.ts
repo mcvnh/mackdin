@@ -314,6 +314,23 @@ while True:
     time.sleep_ms(20)
 `;
 
+const TANK = `from machine import Pin
+import onewire, ds18x20, time
+
+wire = ds18x20.DS18X20(onewire.OneWire(Pin(4)))
+fan = Pin(2, Pin.OUT)
+sensors = wire.scan()
+print(len(sensors), "sensors on one wire")
+
+while True:
+    wire.convert_temp()  # all of them measure at once
+    time.sleep_ms(750)
+    temps = [wire.read_temp(rom) for rom in sensors]
+    print("  ".join("%.1f C" % t for t in temps))
+    fan.value(max(temps) > 30)
+    time.sleep_ms(250)
+`;
+
 const WEATHER = `from machine import Pin, I2C
 from i2c_lcd import I2cLcd
 from dht import DHT22
@@ -1233,6 +1250,33 @@ export const EXAMPLES: Example[] = [
       b.add("label", 150, 150, { rot: 2, params: { net: "3V3" } });
       b.wire([u, PIN_3V3], { x: 150, y: 150 });
       b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 450, 440), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 400), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-ds18b20",
+    title: "ESP32: two thermometers on one wire",
+    blurb: "Two DS18B20 sensors share GPIO 4, and the program tells them apart by the number each one has. The LED lights when one of them is over 30 °C. Press Run code, then drag their sliders. R1 is the pull-up that the shared wire needs.",
+    build() {
+      const b = new CircuitBuilder("ESP32: two thermometers on one wire");
+      const u = b.add("esp32", 240, 240, { params: { code: TANK } });
+      const one = b.add("ds18b20", 500, 110, { params: { temp: "21.5" } });
+      const two = b.add("ds18b20", 620, 110, { params: { temp: "26" } });
+      const up = b.add("resistor", 400, 160, { rot: 1, name: "R1", params: { R: "4.7k" } });
+      const r = b.add("resistor", 400, 330, { name: "R2", params: { R: "330" } });
+      const led = b.add("led", 470, 370, { rot: 1 });
+      b.wire([up, 0], { x: 400, y: 110 });
+      b.add("label", 400, 110, { rot: 3, params: { net: "3V3" } });
+      b.wire([u, gpio(4)], { x: 500, y: 270 }).wire({ x: 500, y: 270 }, [one, 1]).wire([up, 1], { x: 400, y: 270 }).wire({ x: 500, y: 270 }, { x: 620, y: 270 }).wire({ x: 620, y: 270 }, [two, 1]);
+      for (const [s, x] of [[one, 500], [two, 620]] as const) {
+        b.wire([s, 0], [b.add("ground", x - 20, 180), 0]);
+        b.wire([s, 2], { x: x + 20, y: 170 });
+        b.add("label", x + 20, 170, { rot: 1, params: { net: "3V3" } });
+      }
+      b.add("label", 150, 150, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, PIN_3V3], { x: 150, y: 150 });
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 470, 430), 0]);
       b.wire([u, GND_LEFT], [b.add("ground", 130, 400), 0]);
       return b.analysis({ kind: "op" }).c;
     },

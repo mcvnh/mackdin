@@ -379,6 +379,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Real contacts bounce. Ignore a second edge within 2 ms with time.ticks_diff().",
     ],
   },
+  "esp32-ds18b20": {
+    group: "Programmable board",
+    details: [
+      "Each sensor has a number of 64 bits from the factory. The program first asks for all the numbers, then reads the sensors one by one with theirs.",
+      "A measurement takes 750 ms. Read sooner, a sensor gives its last value, and right after power-up that is 85 °C.",
+    ],
+    tryIt: [
+      "Take out sleep_ms(750): the first line then says 85.0 C.",
+      "Delete R1. The wire has only the weak pull-up inside the board then, and a note says what a real one needs.",
+      "Copy a sensor onto the same wire and run it again: the code needs no change.",
+    ],
+  },
   "esp32-stepper": {
     group: "Programmable board",
     details: [

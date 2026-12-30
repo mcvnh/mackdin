@@ -2,14 +2,14 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 113 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 114 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
 - [Switches](#switches): 12
 - [Sources](#sources): 12
-- [Sensors](#sensors): 7
+- [Sensors](#sensors): 8
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
@@ -633,6 +633,17 @@ Measures temperature and humidity and sends them over one wire. In MicroPython, 
 | Humidity | `hum` | `50` | % | Slider, 0 to 100 |
 | Model | `model` | `DHT22` |  | One of `DHT22` (DHT22 (AM2302)), `DHT11` |
 | Pull-up on DATA | `pull` | `yes` |  | One of `yes` (10 kΩ, on the module), `no` (None (bare sensor)) |
+
+### Temperature sensor (DS18B20)
+
+A thermometer that needs one pin of the board, and shares it: each sensor has a number of its own, so many can be on the same wire. In MicroPython, ds18x20.DS18X20(onewire.OneWire(Pin(4))) reads them: scan(), convert_temp(), then 750 ms later read_temp(). Read sooner, it gives the old value, and that is 85 °C right after power-up. Connect VDD to 3V3, and put 4.7 kΩ from DQ to 3V3: one for the whole wire. Drag its slider while the program runs. The messages are simulated whole: on a scope the wire shows the board's reset pulses only.
+
+**Type** `ds18b20` · **Pins** `GND`, `DQ`, `VDD`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Temperature | `temp` | `22` | °C | Slider, -55 to 125 |
+| Pull-up on DQ | `pull` | `no` |  | One of `no` (None (bare sensor or probe)), `yes` (4.7 kΩ, on a module) |
 
 ## Semiconductors
 

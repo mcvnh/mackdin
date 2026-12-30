@@ -35,12 +35,14 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `machine.SPI`, `SoftSPI` | `write()`, `read()`, `readinto()`, `write_readinto()`, in all four modes |
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
 | `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
+| `machine.RTC` | `datetime()`, to read or set the clock. It starts at 1 January 2000 |
 | `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
 | `dht` | `DHT22`, `DHT11`: `measure()`, `temperature()`, `humidity()` |
+| `onewire`, `ds18x20` | `OneWire`, and `DS18X20`: `scan()`, `convert_temp()`, `read_temp()` |
 | `neopixel` | `NeoPixel`: `strip[i] = (r, g, b)`, `fill()`, `write()` |
 | `i2c_lcd` | `I2cLcd`, to write on the 16×2 LCD |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
-| `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
+| `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time`, `localtime`, `mktime` |
 | Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
 
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
@@ -233,6 +235,25 @@ print(sensor.temperature(), sensor.humidity())
 - Wait 2 s between two readings, or 1 s for a DHT11. Read sooner, it gives its old values.
 - `OSError: ETIMEDOUT` means that nothing answers. Look at the wiring and the power.
 - DATA needs a pull-up of about 10 kΩ. Modules with three pins have one; a bare sensor with four doesn't.
+
+## Several thermometers on one wire
+
+The **Temperature sensor (DS18B20)** shares its pin with others of its kind. Connect **DQ** of all of them to one pin, **VDD** to **3V3** and **GND** to ground, and put one 4.7 kΩ resistor from DQ to 3V3. Example: **ESP32: two thermometers on one wire**.
+
+```python
+from machine import Pin
+import onewire, ds18x20, time
+
+wire = ds18x20.DS18X20(onewire.OneWire(Pin(4)))
+sensors = wire.scan()
+wire.convert_temp()
+time.sleep_ms(750)
+for rom in sensors:
+    print(wire.read_temp(rom))
+```
+
+- **Wait 750 ms after `convert_temp()`.** Read sooner, a sensor gives its old value, which is 85 °C right after power-up.
+- `OneWireError` means that nothing answers. Look at the wiring, the power and the pull-up.
 
 ## A keypad
 

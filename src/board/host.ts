@@ -12,6 +12,7 @@ import { EN_OFF, EN_ON, V_BROWNOUT, VDD } from "../parts/esp32";
 import { LiveRun, NotReady, type Chunk } from "../sim/liveRun";
 import { echoNets } from "../parts/sonar";
 import { DhtSensors } from "./dht";
+import { OneWireSensors } from "./oneWire";
 import { ETIMEDOUT, I2cBus, type Screen } from "./i2c";
 import { PixelStrips, type Pixels } from "./pixels";
 import { PinBank, wiringOf, type Wiring } from "./pins";
@@ -84,6 +85,7 @@ interface Work {
   bus: Ask["bus"];
   pixels: Ask["pixels"];
   dht: Ask["dht"];
+  wire: Ask["wire"];
   answer: boolean;
 }
 
@@ -92,6 +94,7 @@ export class BoardHost {
   readonly bank = new PinBank();
   private bus = new I2cBus();
   private dhts = new DhtSensors();
+  private wires = new OneWireSensors();
   private strips = new PixelStrips();
   private wiring: Wiring | null = null;
   private circuit!: Circuit;
@@ -218,7 +221,7 @@ export class BoardHost {
     if (m.mem > MEM_WARN) this.note("memory", "This program holds over 64 MB of memory. It can have 128 MB at most, and a real ESP32 has less than 1 MB.");
     if ("end" in m) {
       const last = m.ops.at(-1)?.at ?? 0;
-      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, dht: null, answer: false } : null;
+      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, dht: null, wire: null, answer: false } : null;
       const port = this.port!;
       port.onmessage = null;
       port.close();
@@ -227,7 +230,7 @@ export class BoardHost {
       this.emit({ type: "over", error: m.error });
     } else {
       this.watch(m.watch);
-      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, dht: m.dht, answer: true };
+      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, dht: m.dht, wire: m.wire, answer: true };
     }
     this.poke?.();
   }
@@ -460,7 +463,7 @@ export class BoardHost {
   /** A pin with an interrupt has changed, and the program does nothing but wait. */
   private interrupted(): boolean {
     const w = this.work;
-    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && !w.pixels && !w.dht && this.edges.length > 0;
+    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && !w.pixels && !w.dht && !w.wire && this.edges.length > 0;
   }
 
   /** The moment the program asked for: change a pin, or answer. */
@@ -491,6 +494,10 @@ export class BoardHost {
         const got = this.dhts.answer(this.wiring?.nets.get(w.dht.gpio), this.run.end, this.circuit, this.run.netlist, this.volt, (k, s) => this.note(k, s));
         return this.port.postMessage({ t, ...edges, v: got ? 0 : ETIMEDOUT, data: got ? hex(got) : "" });
       }
+    }
+    if (w.wire) {
+      const got = this.wires.answer(w.wire, this.wiring?.nets.get(w.wire.gpio), this.run.end, this.circuit, this.run.netlist, this.volt, (k, s) => this.note(k, s));
+      return this.port.postMessage({ t, ...edges, v: got.v, data: got.data ? hex(got.data) : "" });
     }
     if (w.bus) {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };

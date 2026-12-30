@@ -672,6 +672,80 @@ it("a stepper's GND can come loose while it runs", async () => {
   expect(r.error).toBeNull();
 }, 30_000);
 
+describe("DS18B20 on 1-Wire", () => {
+  const HEAD = "import onewire, ds18x20, time\nfrom machine import Pin\now = onewire.OneWire(Pin(4))\nds = ds18x20.DS18X20(ow)\n";
+  const wired = (temps: string[], more: (b: NetBuilder) => void = (b) => R(b, "v", "d", "4.7k"), vdd = "v") =>
+    withBoard({ GND: "0", "3V3": "v", "4": "d" }, {}, (b) => {
+      temps.forEach((temp, k) => b.part("ds18b20", ["0", "d", vdd], { temp }, `U${k + 5}`));
+      more(b);
+    }).c;
+
+  it("reads each of several sensors, below zero too, and gives 85 before the first measurement", async () => {
+    const r = await run(wired(["21.5", "-10.125", "125"]), `${HEAD}roms = sorted(ds.scan(), key=bytes)
+print(len(roms), [r[0] == 0x28 and ow.crc8(r) == 0 for r in roms])
+print([ds.read_temp(r) for r in roms])
+ds.convert_temp()
+time.sleep_ms(700)
+print(ow.readbit(), [ds.read_temp(r) for r in roms])
+time.sleep_ms(60)
+print(sorted([ds.read_temp(r) for r in roms]))`, undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["3 [True, True, True]", "[85.0, 85.0, 85.0]", "0 [85.0, 85.0, 85.0]", "[-10.125, 21.5, 125.0]"]);
+    expect(Math.min(...r.v("d"))).toBeLessThan(0.2);
+    expect(JSON.stringify(r.events.filter((e) => e.type === "note"))).toBe("[]");
+  });
+
+  it("is quicker and coarser with fewer bits, and two that answer at once spoil the sum", async () => {
+    const r = await run(wired(["21.9375", "30"]), `${HEAD}a = [r for r in ds.scan()]
+for r in a: ds.write_scratch(r, b"\\x00\\x00\\x1f")
+ds.convert_temp()
+time.sleep_ms(95)
+print(sorted([ds.read_temp(r) for r in a]))
+ow.reset(); ow.writebyte(ow.SKIP_ROM); ow.writebyte(0xBE)
+b = bytearray(9); ow.readinto(b)
+print(ow.crc8(b) != 0)`, undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["[21.5, 30.0]", "True"]);
+  });
+
+  it("doesn't answer without power or a pull-up, and warns about a weak one", async () => {
+    const notes = (r: Awaited<ReturnType<typeof run>>) => JSON.stringify(r.events.filter((e) => e.type === "note"));
+    const off = await run(wired(["20"], (b) => (R(b, "v", "d", "4.7k"), R(b, "p", "0", "1k")), "p"), `${HEAD}print(ds.scan())\nds.convert_temp()`, undefined, 1e-3);
+    expect(off.out).toEqual(["[]"]);
+    expect(off.error).toMatch(/OneWireError: no 1-Wire sensor answers on GPIO 4/);
+    expect(notes(off)).toMatch(/U5 can't answer: it needs 3\.3 V/);
+    const low = await run(wired(["20"], (b) => R(b, "d", "0", "10k")), `${HEAD}print(ds.scan())`, undefined, 1e-3);
+    expect(low.out).toEqual(["[]"]);
+    expect(notes(low)).toMatch(/Nothing pulls the wire of U5 up/);
+    const weak = await run(wired(["20"], () => {}), `${HEAD}print(len(ds.scan()))`, undefined, 1e-3);
+    expect(weak.out).toEqual(["1"]);
+    expect(notes(weak)).toMatch(/a real sensor needs 4\.7 kΩ/);
+  });
+});
+
+it("has a clock that starts in 2000 and can be set", async () => {
+  const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
+  const days = [[2000, 1, 1], [2000, 2, 29], [2000, 12, 31], [2024, 2, 29], [2024, 3, 1], [2026, 12, 30], [2099, 12, 31], [2100, 3, 1]];
+  const r = await run(c, `import time, machine
+print(time.localtime())
+r = machine.RTC()
+r.datetime((2026, 12, 31, 3, 23, 59, 59, 0))
+time.sleep(2)
+print(r.datetime()[:7], time.localtime(time.time()))
+for d in ${JSON.stringify(days)}:
+  s = time.mktime((d[0], d[1], d[2], 12, 34, 56, 0, 0))
+  print(s, list(time.gmtime(s)))
+print(len(machine.unique_id()))`, undefined, 1e-3);
+  expect(r.error).toBeNull();
+  expect(r.out.slice(0, 2)).toEqual(["(2000, 1, 1, 0, 0, 0, 5, 1)", "(2027, 1, 1, 4, 0, 0, 1) (2027, 1, 1, 0, 0, 1, 4, 1)"]);
+  days.forEach(([y, m, d], k) => {
+    const at = Date.UTC(y, m - 1, d, 12, 34, 56);
+    const year = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400e3) + 1;
+    expect(r.out[k + 2]).toBe(`${(at - Date.UTC(2000, 0, 1)) / 1000} [${[y, m, d, 12, 34, 56, (new Date(at).getUTCDay() + 6) % 7, year].join(", ")}]`);
+  });
+  expect(r.out.at(-1)).toBe("6");
+});
+
 describe("keypad and encoder", () => {
   const code = (id: string) => EXAMPLES.find((e) => e.id === id)!.build();
   const setting = (c: Circuit, type: string, params: Record<string, string>) => {
