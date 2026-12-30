@@ -1293,6 +1293,26 @@ test("a custom netlist is kept with the circuit across a reload, and runs only w
   await expect(page.locator(".cm-content")).not.toContainText("kept text");
 });
 
+test("undo in the netlist editor stays with its own text, and one too long is refused", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  const tab = page.getByRole("tab", { name: "Netlist" });
+  if ((await tab.getAttribute("aria-selected")) !== "true" || !(await page.locator(".netlist").isVisible())) await tab.click();
+  await page.getByRole("button", { name: "Custom netlist" }).click();
+  const text = page.locator(".cm-content");
+  await text.click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(text).toContainText(".end");
+  await expect(page.getByRole("button", { name: "Reset from schematic" })).toBeDisabled();
+  await page.keyboard.insertText("* mine");
+  await expect(text).toContainText("* mine");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(text).not.toContainText("* mine");
+  await expect(text).toContainText(".end");
+  await page.keyboard.insertText("* ".repeat(100_001));
+  await expect(page.locator(".toast")).toContainText("200,000 characters at most");
+  await expect(text).toContainText(".end");
+});
+
 test("a link that leads nowhere says so", async ({ page }) => {
   for (const [path, text] of [["/nope", "There's no page at that address"], ["/app#c=garbage", "This link's circuit can't be read"], ["/app#/parts/nope", "There's no part called “nope”"]]) {
     await page.goto("about:blank");

@@ -759,7 +759,8 @@ export const useStore = create<Store>()((set, get) => ({
     if (text === undefined) delete next.netlist;
     else next.netlist = text;
     const last = past.at(-1);
-    const typing = !!last && last !== circuit && onlyNetlistDiffers(last, circuit);
+    // a reset is a step of its own, or undo would lose what was typed
+    const typing = text !== undefined && !!last && last !== circuit && onlyNetlistDiffers(last, circuit);
     set({ circuit: next, ...(viewing ? {} : { future: [], ...(typing ? {} : { past: [...past, circuit].slice(-HISTORY_LIMIT) }) }) });
   },
   operate(fn) {

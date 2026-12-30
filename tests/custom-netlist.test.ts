@@ -77,6 +77,16 @@ describe("a circuit's own netlist", () => {
     expect(st().circuit.netlist).toBe("ab");
   });
 
+  it("a reset is a step of its own, so undo brings the text back", () => {
+    st().setNetlist("typed");
+    st().setNetlist(undefined);
+    expect(st().circuit).not.toHaveProperty("netlist");
+    st().undo();
+    expect(st().circuit.netlist).toBe("typed");
+    st().undo();
+    expect(st().circuit).not.toHaveProperty("netlist");
+  });
+
   it("doesn't belong to the next circuit opened, and never runs by itself", () => {
     st().setNetlist(OWN);
     st().set({ netlistMode: "custom" });

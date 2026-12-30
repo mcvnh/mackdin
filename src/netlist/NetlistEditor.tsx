@@ -5,6 +5,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { autocompletion, completionKeymap } from "@codemirror/autocomplete";
 import { syntaxHighlighting, HighlightStyle } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
+import { NETLIST_MAX } from "../model/types";
 import { useStore } from "../store/store";
 import { drawnNetlist } from "./text";
 import { spiceCompletions, spiceLanguage } from "./spice";
@@ -27,6 +28,7 @@ export function NetlistEditor() {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const readOnly = useRef(new Compartment());
+  const undo = useRef(new Compartment());
   // typing here changes the circuit too, but nothing its drawing's netlist is made from
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const generated = useMemo(() => drawnNetlist(circuit), [circuit.title, circuit.parts, circuit.wires, circuit.analysis, circuit.components]);
@@ -42,7 +44,13 @@ export function NetlistEditor() {
         doc: "",
         extensions: [
           lineNumbers(),
-          history(),
+          undo.current.of(history()),
+          // a longer one couldn't be saved with the circuit
+          EditorState.changeFilter.of((tr) => {
+            if (syncing.current || tr.newDoc.length <= NETLIST_MAX || tr.newDoc.length < tr.startState.doc.length) return true;
+            useStore.getState().showToast(`A netlist can have ${NETLIST_MAX.toLocaleString("en-US")} characters at most, so this wasn't added.`);
+            return false;
+          }),
           drawSelection(),
           highlightActiveLine(),
           spiceLanguage,
@@ -72,7 +80,12 @@ export function NetlistEditor() {
     const v = view.current;
     if (!v) return;
     syncing.current = true;
-    if (v.state.doc.toString() !== text) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+    if (v.state.doc.toString() !== text) {
+      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } });
+      // another text, so undo here must not bring back the one before it: that would become this circuit's own
+      v.dispatch({ effects: undo.current.reconfigure([]) });
+      v.dispatch({ effects: undo.current.reconfigure(history()) });
+    }
     syncing.current = false;
   }, [text]);
   useEffect(() => {
