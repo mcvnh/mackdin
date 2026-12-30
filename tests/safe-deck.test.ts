@@ -69,7 +69,8 @@ describe("commands to the simulator", () => {
 });
 
 it("a CSV cell is never a formula, and ordinary names stay as they are", () => {
-  for (const bad of ['=HYPERLINK("http://x")', "@SUM(1)", "+cmd|' /C calc'!A0", "-1+cmd(1)", " =1+1"]) expect(csvText(bad), bad).toMatch(/^"?'/);
+  for (const bad of ['=HYPERLINK("http://x")', "@SUM(1)", "+cmd|' /C calc'!A0", "-1+cmd(1)", "-1\n+cmd|'/C calc'!A0", " =1+1"]) expect(csvText(bad), bad).toMatch(/^"?'/);
   for (const good of ["R1", "+5V", "-12V", "-12", "10k", "4.7 µF"]) expect(csvText(good)).toBe(good);
+  expect(csvText("x;=1+1")).toBe('"x;=1+1"');
   expect(csvText('a "b", c')).toBe('"a ""b"", c"');
 });
