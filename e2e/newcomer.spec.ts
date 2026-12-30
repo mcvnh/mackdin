@@ -12,6 +12,14 @@ async function start(page: Page, circuit: object) {
   }, JSON.stringify({ format: "mackdin/1", circuit }));
   await page.goto("/app");
   await expect(parts(page).first()).toBeVisible();
+  // the view is fitted to the circuit first
+  let was = "";
+  await expect(async () => {
+    const now = JSON.stringify(await parts(page).first().boundingBox());
+    const same = now === was;
+    was = now;
+    expect(same).toBe(true);
+  }).toPass({ intervals: [150] });
 }
 
 const part = (id: string, type: string, x: number, y: number, params: Record<string, string> = {}, rot = 0, mirror = false) => ({ id, type, name: id, x, y, rot, mirror, params });
@@ -116,4 +124,29 @@ test.describe("on a phone", () => {
     const b = (await link.boundingBox())!;
     expect(b.x + b.width).toBeLessThanOrEqual(390);
   });
+
+  test("the plot's playback fits, and its buttons can be scrolled to", async ({ page }) => {
+    await page.goto("/app?example=rc-lowpass");
+    await page.locator(".header button").last().click();
+    const speed = page.getByLabel("Playback speed");
+    await expect(speed).toBeVisible();
+    const b = (await speed.boundingBox())!;
+    expect(b.x + b.width).toBeLessThanOrEqual(390);
+    await page.getByRole("button", { name: "Export CSV" }).scrollIntoViewIfNeeded();
+    const c = (await page.getByRole("button", { name: "Export CSV" }).boundingBox())!;
+    expect(c.x + c.width).toBeLessThanOrEqual(391);
+  });
+});
+
+test("the plot's buttons stay in their panel, and the header's tooltips lie over the panels", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 800 });
+  await page.goto("/app?example=rc-lowpass");
+  await page.locator(".header button").last().click();
+  const csv = page.getByRole("button", { name: "Export CSV" });
+  await expect(csv).toBeVisible();
+  const panel = (await page.locator(".bottom").boundingBox())!;
+  const b = (await csv.boundingBox())!;
+  expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width);
+  // tooltips are part of the header, which lies over the panels
+  expect(await page.locator(".header").evaluate((e) => Number(getComputedStyle(e).zIndex))).toBeGreaterThan(31);
 });

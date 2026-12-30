@@ -135,6 +135,9 @@ kbd {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   min-width: 0;
+  /* its tooltips lie over the panels below, and dialogs (50) over it */
+  position: relative;
+  z-index: 45;
 }
 .parts-panel {
   grid-row: 2;
@@ -1161,7 +1164,8 @@ a.tbtn {
 }
 .chart-toolbar {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   align-items: center;
   padding: 6px 10px;
   flex: none;
@@ -1188,7 +1192,8 @@ a.tbtn {
   width: auto;
 }
 .chart-toolbar .hint {
-  flex: 1;
+  /* the first to give way when there is little room */
+  flex: 1 1 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1985,6 +1990,24 @@ a.tbtn {
   }
   .chart-toolbar .hint {
     display: none;
+  }
+  .playback select {
+    width: 92px;
+    flex: none;
+  }
+  .playback input[type="range"] {
+    min-width: 40px;
+  }
+  .playback-time {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .chart-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .chart-toolbar > * {
+    flex: none;
   }
   .tabs-right > .muted {
     display: none;
