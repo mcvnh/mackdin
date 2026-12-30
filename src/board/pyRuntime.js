@@ -40,6 +40,8 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let bus = null;
   let pixels = null;
   let dht = null;
+  /** what pin() has put each pin in */
+  const pins = new Map();
   let bytes = "";
   let watched = [];
   /** changes of watched pins the program hasn't asked for yet: "gpio,level,time;" */
@@ -126,16 +128,23 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       sp = ex.emscripten_stack_get_current();
       ex.asyncify_start_unwind(data);
     },
+    // false when the pin is like that already: the simulation needn't stop for it
     pin(gpio, drive, pull) {
-      ops.push([since, "pin", gpio, drive, pull ?? 0]);
+      const state = `${drive} ${pull ?? 0}`;
+      const same = pins.get(gpio) === state;
+      if (!same) ops.push([since, "pin", gpio, drive, pull ?? 0]);
+      pins.set(gpio, state);
       since += 1;
+      return !same;
     },
     pwm(gpio, freq, duty) {
+      pins.delete(gpio);
       ops.push([since, "pwm", gpio, freq, duty]);
       since += 1;
     },
     // an analog output: a share of the supply
     dac(gpio, share) {
+      pins.delete(gpio);
       ops.push([since, "dac", gpio, share]);
       since += 1;
     },

@@ -20,6 +20,8 @@ _edge = {}
 _queue = []
 # whether a handler runs now, and whether they may
 _now = [False, True]
+# writes in a row that changed nothing
+_idle = [0]
 # set when a handler has something for a waiting asyncio task
 _woken = [False]
 
@@ -152,8 +154,12 @@ class Pin:
         # an open drain only pulls down: high lets go
         drive = 2 if mode == Pin.IN or (mode == Pin.OPEN_DRAIN and v) else v
         # at once: an endless loop may come next, and the pin has to change before it
-        _hw.pin(self._n, drive, pull)
-        _pass(0)
+        # A loop that only repeats what is there still lets time pass now and then
+        if _hw.pin(self._n, drive, pull) or _idle[0] >= 50:
+            _idle[0] = 0
+            _pass(0)
+        else:
+            _idle[0] += 1
 
     def value(self, v=None):
         if v is None:

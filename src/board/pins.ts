@@ -72,6 +72,9 @@ export class PinBank {
   /** the last digital level read from each pin: it holds between the two thresholds */
   private levels = new Map<number, 0 | 1>();
 
+  /** the resistance ngspice has for each pin, as far as known: most changes leave it, and each command costs time */
+  private ohms = new Map<number, number>();
+
   /** until when ngspice may still wait for a corner of the PWM a pin had before (s) */
   private stale = new Map<number, number>();
 
@@ -157,7 +160,9 @@ export class PinBank {
       const e = pinElements(w.name, g);
       const { r, pulse, v } = electrical(this.of(g), origin, this.vdd);
       const source = `alter @${e.source.toLowerCase()}`;
-      out.push(`alter ${e.res.toLowerCase()} = ${r}`, pulse ? `${source}[pulse] = [ ${pulse.join(" ")} ]` : `${source}[sin] = [ ${v} 0 1 ]`);
+      if (this.ohms.get(g) !== r) out.push(`alter ${e.res.toLowerCase()} = ${r}`);
+      this.ohms.set(g, r);
+      out.push(pulse ? `${source}[pulse] = [ ${pulse.join(" ")} ]` : `${source}[sin] = [ ${v} 0 1 ]`);
     }
     return out;
   }
@@ -165,6 +170,7 @@ export class PinBank {
   /** The deck of a new run, with the pins as they are. */
   dress(deck: string, w: Wiring, origin: number): string {
     this.stale.clear();
+    this.ohms.clear();
     const own = new Map<string, string>();
     for (const g of w.nets.keys()) {
       if (!this.states.has(g)) continue;
@@ -172,6 +178,7 @@ export class PinBank {
       const { r, pulse, v } = electrical(this.of(g), origin, this.vdd);
       own.set(e.source.toLowerCase(), pulse ? `PULSE(${pulse.join(" ")})` : `DC ${v}`);
       own.set(e.res.toLowerCase(), String(r));
+      this.ohms.set(g, r);
     }
     if (!own.size) return deck;
     return deck
