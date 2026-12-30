@@ -149,6 +149,9 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
     if (inst.type === "voltmeter" && pinNets[1] === "0" && pinNets[0] !== "0") probes.push({ label: inst.name, vector: `v(${pinNets[0].toLowerCase()})` });
     if (!def.spice) continue;
     for (const q of def.params) if (q.unit !== undefined && !q.kind && unreadable(inst.params[q.key])) errors.push(unreadableMessage(`${inst.name} ${q.label.toLowerCase()}`, inst.params[q.key]));
+    // blank counts as 0 (spiceValue), and ngspice runs a 0 Ω resistor as a very small one
+    if (inst.type === "resistor" && (!inst.params.R?.trim() || parseSpice(inst.params.R) === 0))
+      warnings.push(`${inst.name} has ${inst.params.R?.trim() ? "a resistance of 0" : "no resistance set"}, so it acts as a plain wire. Type a value, such as 1k.`);
     if (inst.type === "loop_probe") {
       const wrong = pinNets[0] === pinNets[1] ? "both its pins are on the same net" : pinNets.includes("0") ? "it is on ground" : null;
       if (wrong) {

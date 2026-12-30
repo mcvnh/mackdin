@@ -4,6 +4,7 @@ import type { BoardLink, Circuit, Perfboard, Pt } from "../model/types";
 import { getDef } from "../parts/library";
 import type { Stress } from "../sim/useStress";
 import { eng } from "../model/units";
+import { COOL_GAP, heatedCaps } from "./heat";
 import { at, type BoardCheck } from "./check";
 import { holeName, holesAlong, isBread, stripOf } from "./layout";
 import type { BoardNetlist, Placed } from "./parts";
@@ -22,6 +23,9 @@ export const JUMPER_MAX = 3;
 
 /** The spring contacts of a breadboard (A). */
 export const CONTACT_MAX = 1;
+
+/** A part that sheds this much heats what stands next to it (W). */
+export const HOT_W = 1;
 
 export interface Heat {
   text: string;
@@ -137,6 +141,12 @@ export function boardHeat(c: Circuit, nl: BoardNetlist, b: Perfboard, check: Boa
   }
   // heatsinks
   out.push(...sized.warnings.filter((w) => /heatsink/i.test(w) && !nl.warnings.includes(w) && ![...told].some((k) => w.startsWith(`${byKey.get(k)!.part.ref} `))).map((text) => ({ text, at: [] })));
+
+  // heat dries an electrolytic out. Under 1 W a part doesn't get hot enough to matter from here
+  for (const { hot, cap } of heatedCaps(check.placed, (p) => p.part.keys.reduce((w, k) => w + (stress.parts.get(k.slice(1))?.pAvg ?? 0), 0) >= HOT_W)) {
+    const w = hot.part.keys.reduce((x, k) => x + (stress.parts.get(k.slice(1))?.pAvg ?? 0), 0);
+    out.push({ text: `${hot.part.ref} turns ${eng(w, "W")} into heat right beside ${cap.part.ref}, an electrolytic capacitor, which heat wears out early. Leave at least ${COOL_GAP} free holes between them.`, at: [hot.pads[0], cap.pads[0]] });
+  }
 
   if (isBread(b)) {
     const hot = check.placed.filter((p) => p.pads.some((q) => q.net !== undefined && (padAmps(c, p, q.n, stress) ?? 0) > CONTACT_MAX));

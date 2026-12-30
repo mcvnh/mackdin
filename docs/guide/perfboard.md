@@ -46,6 +46,7 @@ After a simulation, the panel warns about what gets too hot on the board:
 - a resistor that needs a bigger size than the one drawn. Type the new **Power rating** in its properties to draw it at that size
 - a bridge rectifier whose average output current is too high for the one drawn. Choose a bigger footprint under **PCB** in its properties
 - a part over its limit, or one that needs a heatsink
+- a part that turns 1 W or more into heat within three holes of an electrolytic capacitor, which heat wears out early. The first arrangement keeps them apart where it can
 - a trace that may carry more than 1 A, or a jumper that may carry more than 3 A
 
 The currents in wires are the most they may carry, and the limits are rules of thumb. When the current of several parts at a wire isn't known, as with logic gates, the panel says so. For the best answer, run a **Transient** analysis that covers the hardest moment.

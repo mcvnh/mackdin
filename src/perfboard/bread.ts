@@ -1,7 +1,8 @@
+import { COOL_GAP, heatedCaps, runsHot } from "./heat";
 import { uid, type BoardLink, type BoardPlace, type Perfboard, type Pt, type Rot } from "../model/types";
 import { at, checkBoard, type BoardCheck } from "./check";
 import { BREAD_SIZES, emptyBread, railSign, stripHoles, stripOf } from "./layout";
-import { putAt, shapeFor, type BoardNetlist, type BoardPart, type Placed } from "./parts";
+import { placedParts, putAt, shapeFor, type BoardNetlist, type BoardPart, type Placed } from "./parts";
 import type { Routed } from "./route";
 import { onBoard, rectOnBoard, type Rect, type Shape } from "./shapes";
 
@@ -179,7 +180,8 @@ export function breadPlace(nl: BoardNetlist): Perfboard {
       const out = fill(parts, new Bench(board, nl), k ? () => rnd() * 0.8 : () => 0);
       const r = breadRoute(nl, board);
       const length = r.links.reduce((s, l) => s + Math.hypot(l.points[0].x - l.points[1].x, l.points[0].y - l.points[1].y), 0);
-      const score = (out.length + r.left) * 100 + r.jumpers * 3 + length * 0.2;
+      const warm = heatedCaps(placedParts(nl, board).placed, (p) => runsHot(p.part)).reduce((n, x) => n + COOL_GAP - x.gap, 0);
+      const score = (out.length + r.left) * 100 + r.jumpers * 3 + length * 0.2 + warm * 2;
       if (!best || score < best.score) best = { score, board };
     }
     if (best!.score < 100) break;

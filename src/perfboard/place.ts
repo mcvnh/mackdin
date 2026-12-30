@@ -4,6 +4,7 @@ import type { BoardKind } from "./state";
 import { BOARD_SIZES, emptyBoard, MAX_SIZE } from "./layout";
 import { boardNetlist, shapeFor, type BoardNetlist, type BoardPart } from "./parts";
 import { routeRest } from "./route";
+import { apart, COOL_GAP, isElectrolytic, runsHot } from "./heat";
 import { onBoard, rectOnBoard, type Rect, type Shape } from "./shapes";
 
 /**
@@ -38,6 +39,8 @@ interface Item {
   pins: { net: number; x: number; y: number }[];
   /** off-board wires go to it: it belongs at an edge */
   edge: boolean;
+  /** gets hot, or is harmed by heat: those two are kept apart */
+  heat?: "hot" | "cap";
   home: Pt;
 }
 
@@ -59,6 +62,7 @@ function itemsOf(nl: BoardNetlist, c: Circuit): Item[] {
           return net !== undefined && nets.has(net) ? [{ net: nets.get(net)!, x: q.x, y: q.y }] : [];
         }),
         edge: shape.look === "header" || shape.look === "terminal",
+        heat: isElectrolytic(part) ? "cap" : runsHot(part) ? "hot" : undefined,
         home: { x: owner?.x ?? 0, y: owner?.y ?? 0 },
       };
     });
@@ -72,6 +76,8 @@ function anneal(items: Item[], netCount: number, cols: number, rows: number): Bo
   const scale = (v: number, lo: number, hi: number, n: number) => Math.round(1 + ((v - lo) / (hi - lo || 1)) * (n - 3));
   const at: BoardPlace[] = items.map((it) => ({ x: scale(it.home.x, x0, x1, cols), y: scale(it.home.y, y0, y1, rows), rot: 0 }));
   const rooms = items.map((it, i) => rectOnBoard(it.shape.room, at[i]));
+  /** the parts each one should keep away from */
+  const away = items.map((a) => items.flatMap((b, j) => (a.heat && b.heat && a.heat !== b.heat ? [j] : [])));
   const pads = items.map((it, i) => it.pins.map((q) => ({ net: q.net, ...onBoard(q, at[i]) })));
   const onNet: number[][] = Array.from({ length: netCount }, () => []);
   items.forEach((it, i) => new Set(it.pins.map((q) => q.net)).forEach((n) => onNet[n].push(i)));
@@ -99,6 +105,7 @@ function anneal(items: Item[], netCount: number, cols: number, rows: number): Bo
       const hard = overlap(r, s, 0);
       cost += hard ? 25 + hard * 12 : overlap(r, s, 2 * GAP) * 0.8;
     }
+    for (const j of away[i]) if (j !== skip) cost += 4 * Math.max(0, COOL_GAP - apart(r, rooms[j]));
     const out = Math.max(0, -0.5 - r.x1) + Math.max(0, r.x2 - cols + 0.5) + Math.max(0, -0.5 - r.y1) + Math.max(0, r.y2 - rows + 0.5);
     if (out) cost += 25 + out * 15;
     if (items[i].edge) cost += 1.5 * Math.max(0, Math.min(r.x1, cols - 1 - r.x2, r.y1, rows - 1 - r.y2));

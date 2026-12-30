@@ -156,7 +156,7 @@ Every circuit with a 555 ends with "Done · check convergence" and "Its values c
 
 ## Missing features
 
-1, 2 and 4 were added on 2026-12-29 (test: `tests/ee-round7.test.ts`). 3 is still open.
+1, 2 and 4 were added on 2026-12-29 (test: `tests/ee-round7.test.ts`), and 3 on 2026-12-30 (test: `tests/board-heat.test.ts`): electrolytics are arranged away from hot parts, and the board warns when they are close. Room for a heatsink isn't kept.
 
 1. **Unused op-amp halves.** Job 1 leaves LM358 pins 5, 6 and 7 open. Say so under **Before you build**: join output to −, and tie + to a level.
 2. **A + rail for a regulated supply.** With AC input (job 3) no net counts as the supply, so both + rails stay empty and 5 V goes round in orange jumpers. Use the regulator's output.
