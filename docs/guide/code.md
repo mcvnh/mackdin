@@ -27,17 +27,19 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 
 | Module | What works |
 | --- | --- |
-| `machine.Pin` | `IN`, `OUT`, `OPEN_DRAIN`, `PULL_UP`, `PULL_DOWN`, `value()`, `on()`, `off()`, `toggle()` |
+| `machine.Pin` | `IN`, `OUT`, `OPEN_DRAIN`, `PULL_UP`, `PULL_DOWN`, `value()`, `on()`, `off()`, `toggle()`, `irq()` |
 | `machine.ADC` | `read()`, `read_u16()`, `read_uv()`, `atten()`, `width()` |
 | `machine.PWM` | `freq()`, `duty()`, `duty_u16()`, `duty_ns()`, `deinit()` |
 | `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
+| `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
+| `machine` | `time_pulse_us()`, `Signal`, `disable_irq()`, `enable_irq()` |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
 | Built in | `print()`, `math`, `random`, `json`, `re`, `struct`, `collections`, `framebuf` |
 
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
 
-**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, interrupts, timers, `asyncio`, and Arduino C++. A program that uses one of them stops with a message that says so.
+**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, `asyncio`, and Arduino C++. A program that uses one of them stops with a message that says so.
 
 ## The pins
 
@@ -74,6 +76,56 @@ oled.show()
 - On a real board, install the display's driver once: `import mip; mip.install("ssd1306")`.
 - `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
 - The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
+
+## Interrupts and timers
+
+A program can have a function called when a pin changes, or every so often, while it does something else:
+
+```python
+from machine import Pin, Timer
+import time
+
+presses = 0
+
+def pressed(pin):
+    global presses
+    presses += 1
+
+def show(timer):
+    print(presses, "presses")
+
+Pin(4, Pin.IN, Pin.PULL_UP).irq(handler=pressed, trigger=Pin.IRQ_FALLING)
+Timer(0).init(period=1000, mode=Timer.PERIODIC, callback=show)
+
+while True:
+    time.sleep(1)
+```
+
+- Write the function's name without brackets: `handler=pressed`, not `handler=pressed()`.
+- They are called while the program sleeps, reads a pin or prints. A loop that does nothing, such as `while True: pass`, never lets them in here, so put a `time.sleep()` in it.
+- They go on after the last line of the program, until you press **Stop**.
+- Keep these functions short. While one runs, the program and the other ones wait.
+
+## A distance sensor
+
+The **Distance sensor (HC-SR04)** measures 2 cm to 4 m by ultrasound. A 10 µs pulse on **TRIG** starts it, and **ECHO** then stays high for 58 µs for each centimetre. Example: **ESP32: parking sensor**.
+
+```python
+from machine import Pin, time_pulse_us
+import time
+
+trig = Pin(5, Pin.OUT, value=0)
+echo = Pin(18, Pin.IN)
+
+trig.on()
+time.sleep_us(10)
+trig.off()
+us = time_pulse_us(echo, 1, 30000)
+print(us * 0.0343 / 2, "cm")
+```
+
+- `time_pulse_us` gives -2 when the pulse doesn't come in time, and -1 when it doesn't end in time.
+- The usual HC-SR04 works at 5 V, and so does its **ECHO**. Put 1 kΩ between ECHO and the pin, and 2 kΩ from the pin to ground. The **HC-SR04P** works from **3V3** and needs neither: choose it under **Model**.
 
 ## A servo
 

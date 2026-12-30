@@ -8,18 +8,84 @@ _INPUT_ONLY = (34, 35, 36, 39)
 _FLASH = (6, 7, 8, 9, 10, 11)
 _GPIO = (0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33) + _INPUT_ONLY
 _ANALOG = (36, 39, 32, 33, 34, 35, 4, 0, 2, 15, 13, 12, 14, 27, 25, 26)
-_LIMIT = "isn't simulated. The simulated ESP32 has Pin, ADC, PWM, I2C, time and print()"
+_LIMIT = "isn't simulated. The simulated ESP32 has Pin, ADC, PWM, I2C, Timer, time and print()"
 
 
-def _pass(us):
-    _hw.plan(us)
-    _hw.pause()
+# interrupts: GPIO -> [handler, edges that call it, its Pin], and timers that run
+_irqs = {}
+_timers = []
+# a pin time_pulse_us measures, and each watched pin's last change: GPIO -> (level, time)
+_pulsed = []
+_edge = {}
+_queue = []
+# whether a handler runs now, and whether they may
+_now = [False, True]
+
+
+# rest: only for as long as something can still happen
+def _pass(us, rest=False):
+    if not _irqs and not _timers:
+        _hw.plan(us)
+        _hw.pause()
+        return
+    end = _hw.now() + us
+    while True:
+        wait = max(0, end - _hw.now())
+        if _now[1] and not _now[0]:
+            for t in _timers:
+                wait = min(wait, max(0, t._due - _hw.now()))
+        _hw.plan(wait)
+        _hw.pause()
+        _collect()
+        _handle()
+        if end - _hw.now() < 1 or (rest and not _irqs and not _timers):
+            return
 
 
 def _read(gpio, analog):
     _hw.ask(gpio, analog)
     _hw.pause()
-    return _hw.answer()
+    a = _hw.answer()
+    if _irqs or _timers:
+        _collect()
+        _handle()
+    return a
+
+
+# what the watched pins did during the last wait
+def _collect():
+    for e in _hw.edges().split(";")[:-1]:
+        n, level, at = [int(x) for x in e.split(",")]
+        _edge[n] = (level, at)
+        if n in _irqs and _irqs[n][1] & (1 if level else 2):
+            _queue.append(n)
+
+
+# Call the handlers whose moment has come. As on a board (soft interrupts), they run between two steps of the
+# program, and one never interrupts another.
+def _handle():
+    if _now[0] or not _now[1]:
+        return
+    _now[0] = True
+    try:
+        for n in [_queue.pop(0) for _ in range(len(_queue))]:
+            if n in _irqs:
+                _irqs[n][0](_irqs[n][2])
+        for t in list(_timers):
+            if t in _timers and t._due - _hw.now() < 1:
+                if t._mode == Timer.ONE_SHOT:
+                    _timers.remove(t)
+                else:
+                    # a tick missed while the program was busy is lost
+                    t._due = max(t._due + t._period, _hw.now())
+                if t._call:
+                    t._call(t)
+    finally:
+        _now[0] = False
+
+
+def _watch():
+    _hw.watch(",".join([str(n) for n in set(list(_irqs) + _pulsed)]))
 
 
 def _number(id):
@@ -103,8 +169,18 @@ class Pin:
     def toggle(self):
         self.value(0 if self._s[2] else 1)
 
-    def irq(self, *a, **k):
-        raise NotImplementedError("Pin.irq " + _LIMIT)
+    def irq(self, handler=None, trigger=3, *, priority=1, wake=None, hard=False):
+        if not 1 <= trigger <= 3:
+            raise ValueError("trigger must be Pin.IRQ_RISING, Pin.IRQ_FALLING or both: interrupts on a level aren't simulated")
+        if handler is None:
+            _irqs.pop(self._n, None)
+        else:
+            if not callable(handler):
+                raise ValueError("handler must be a function: write irq(handler=pressed), without brackets after its name")
+            _irqs[self._n] = [handler, trigger, self]
+        _watch()
+        # from now on, not from the next wait
+        _pass(0)
 
     def __repr__(self):
         return "Pin(%d)" % self._n
@@ -231,6 +307,115 @@ class PWM:
     def __repr__(self):
         s = self._state()
         return "PWM(Pin(%d), freq=%d, duty=%d)" % (self._n, s[0], self.duty())
+
+
+class Timer:
+    ONE_SHOT = 0
+    PERIODIC = 1
+
+    def __init__(self, id=-1, **k):
+        if not -1 <= id <= 3:
+            raise ValueError("invalid Timer number: use 0 to 3")
+        self._id = id
+        self._mode = 1
+        self._period = 0
+        self._due = 0
+        self._call = None
+        # a real timer of this number is one and the same
+        for t in list(_timers):
+            if id >= 0 and t._id == id:
+                _timers.remove(t)
+        if k:
+            self.init(**k)
+
+    def init(self, *, mode=1, freq=-1, period=-1, callback=None, tick_hz=1000, hard=False):
+        us = 1000000 / freq if freq > 0 else period * 1000000 / tick_hz
+        if us <= 0:
+            raise ValueError("give a Timer its period in ms, or its freq in Hz")
+        if us < 100:
+            raise ValueError("A Timer over 10 kHz takes too long to simulate")
+        if callback is not None and not callable(callback):
+            raise ValueError("callback must be a function: write callback=tick, without brackets after its name")
+        self.deinit()
+        self._mode = mode
+        self._period = us
+        self._call = callback
+        self._due = _hw.now() + us
+        _timers.append(self)
+
+    def deinit(self):
+        if self in _timers:
+            _timers.remove(self)
+
+    def value(self):
+        return max(0, int((self._period - self._due + _hw.now()) / 1000)) if self in _timers else 0
+
+    def __repr__(self):
+        return "Timer(%d)" % self._id
+
+
+class Signal:
+    def __init__(self, pin, *a, invert=False):
+        self._p = pin if isinstance(pin, Pin) else Pin(pin, *a)
+        self._i = 1 if invert else 0
+
+    def value(self, v=None):
+        if v is None:
+            return self._p.value() ^ self._i
+        self._p.value((1 if v else 0) ^ self._i)
+
+    __call__ = value
+
+    def on(self):
+        self.value(1)
+
+    def off(self):
+        self.value(0)
+
+
+# handlers don't run meanwhile, as on a board
+def _until(n, level, want, us):
+    if level == want:
+        return _hw.now()
+    end = _hw.now() + us
+    _edge.pop(n, None)
+    while True:
+        left = end - _hw.now()
+        if left < 1:
+            return None
+        _hw.plan(left)
+        _hw.pause()
+        _collect()
+        if n in _edge and _edge[n][0] == want:
+            return _edge[n][1]
+
+
+def _time_pulse_us(pin, pulse_level, timeout_us=1000000):
+    n = pin._n
+    level = 1 if pulse_level else 0
+    now = int(_read(n, False))
+    _pulsed.append(n)
+    _watch()
+    try:
+        start = _until(n, now, level, timeout_us)
+        if start is None:
+            return -2
+        end = _until(n, level, 1 - level, timeout_us)
+        return -1 if end is None else end - start
+    finally:
+        _pulsed.remove(n)
+        _watch()
+
+
+def _disable_irq():
+    was = _now[1]
+    _now[1] = False
+    return was
+
+
+def _enable_irq(state=True):
+    _now[1] = bool(state)
+    _pass(0)
 
 
 class I2C:
@@ -394,7 +579,7 @@ def _sleep_s(s):
     _pass(s * 1000000)
 
 
-machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, freq=lambda *a: 160000000)
+machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
 time = _Module(
     "time",
     sleep=_sleep_s,
@@ -430,7 +615,7 @@ def _input(*a):
 
 
 _MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "neopixel", "dht", "onewire", "ds18x20", "asyncio", "uasyncio", "_thread")
-_PARTS = ("SPI", "SoftSPI", "UART", "Timer", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "Signal", "time_pulse_us", "deepsleep", "lightsleep", "reset", "disable_irq", "enable_irq", "unique_id")
+_PARTS = ("SPI", "SoftSPI", "UART", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
 
 
 def _hint(e):
@@ -450,6 +635,9 @@ def _go():
     g = {"__name__": "__main__", "print": _print, "input": _input}
     try:
         exec(compile(_hw.code(), "main.py", "exec"), g)
+        # interrupts and timers go on after the last line, as on a board
+        while _irqs or _timers:
+            _pass(60000000, True)
     except SystemExit:
         pass
     except BaseException as e:

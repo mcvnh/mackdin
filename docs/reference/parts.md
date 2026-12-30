@@ -2,14 +2,14 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 105 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 106 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 16
 - [Switches](#switches): 10
 - [Sources](#sources): 12
-- [Sensors](#sensors): 5
+- [Sensors](#sensors): 6
 - [Semiconductors](#semiconductors): 16
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
@@ -582,6 +582,18 @@ A digital temperature sensor on a small module, read by an ESP32 board over I2C.
 | Temperature | `temp` | `25` | °C | Slider, -40 to 125 |
 | I2C address | `addr` | `0x48` |  | One of `0x48`, `0x49`, `0x4A`, `0x4B`, `0x4C`, `0x4D`, `0x4E`, `0x4F` |
 
+### Distance sensor (HC-SR04)
+
+Measures the distance to an object, 2 cm to 4 m, by ultrasound. Give TRIG a pulse of 10 µs, then measure how long ECHO stays high: 58 µs for each centimetre. In MicroPython, time_pulse_us measures it. Drag the distance slider while the program runs. When nothing is in range ECHO stays high for 38 ms. ECHO is as high as the supply: at 5 V it needs two resistors (1 kΩ and 2 kΩ) before a 3.3 V board. The HC-SR04P works from 3.3 V and connects directly.
+
+**Type** `sonar` · **Pins** `VCC`, `TRIG`, `ECHO`, `GND`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Distance | `d` | `50` | cm | Slider, 2 to 400 |
+| Object | `object` | `yes` |  | One of `yes` (In front of it), `no` (Nothing in range) |
+| Model | `model` | `HC-SR04` |  | One of `HC-SR04` (HC-SR04 (5 V)), `HC-SR04P` (HC-SR04P (3 to 5.5 V)) |
+
 ## Semiconductors
 
 ### Diode
@@ -860,7 +872,7 @@ The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a hig
 
 ### ESP32 board (DevKitC)
 
-An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, time and print(). Wi-Fi, Bluetooth, SPI, interrupts and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
+An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, interrupts, timers, time and print(). Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
 
 **Type** `esp32` · **Pins** `3V3`, `EN`, `36`, `39`, `34`, `35`, `32`, `33`, `25`, `26`, `27`, `14`, `12`, `GND`, `13`, `D2`, `D3`, `CMD`, `5V`, `GND2`, `23`, `22`, `1`, `3`, `21`, `GND3`, `19`, `18`, `5`, `17`, `16`, `4`, `0`, `2`, `15`, `D1`, `D0`, `CLK`
 

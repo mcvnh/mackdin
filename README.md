@@ -53,7 +53,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-105 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+106 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
@@ -270,7 +270,7 @@ There are 27 ready-made circuits under **Examples**. Search them by name, part o
 
 ### Programming an ESP32 board
 
-Place an **ESP32 board**, wire it, double-click it to write MicroPython, and press **Run code**: the program and the circuit then run together in real time. It has digital pins, analog inputs, PWM, I2C with an OLED display and a temperature sensor, `time` and `print()`; Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. The [guide](docs/guide/code.md) has the details. The program runs in a sandboxed frame, and only when you press the button.
+Place an **ESP32 board**, wire it, double-click it to write MicroPython, and press **Run code**: the program and the circuit then run together in real time. It has digital pins, analog inputs, PWM, interrupts, timers, I2C with an OLED display and a temperature sensor, `time` and `print()`; Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. The [guide](docs/guide/code.md) has the details. The program runs in a sandboxed frame, and only when you press the button.
 
 ### Lessons
 

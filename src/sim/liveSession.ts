@@ -55,6 +55,14 @@ export class LiveSession implements LiveEngine {
   private points = 0;
   private runs = 0;
   private fixed = 0;
+  /** conditions that end a stretch early, as ngspice writes them: "v(n001) > 2.4" */
+  guard: string[] = [];
+  /**
+   * The next stretch may be this short (s). After a stop ngspice takes a tenth of its last step, or of the
+   * time to the next stop it knows of, and has settled on that before it is told where to go next: up to
+   * 0.1 ms, however little was asked for.
+   */
+  brief = 0;
 
   protected async get(): Promise<RawSim> {
     if (this.sim) return this.sim;
@@ -98,6 +106,7 @@ export class LiveSession implements LiveEngine {
     // the sample at 0 is the starting point as it was solved, while everything was held in place
     this.last = 0;
     this.points = 0;
+    this.guard = [];
     const { r, msgs } = await this.command(s, [
       // before the netlist is read: this also forgets which currents a netlist asks to save
       "delete all",
@@ -119,6 +128,8 @@ export class LiveSession implements LiveEngine {
     const { r, msgs } = await this.command(s, [
       "delete all",
       `stop when time > ${to}`,
+      ...(this.brief ? [`stop when time > ${to + this.brief}`] : []),
+      ...this.guard.map((g) => `stop when ${g}`),
       "resume",
       "set livep = $curplot",
       `let cut-tstart = ${this.last}`,
@@ -140,7 +151,8 @@ export class LiveSession implements LiveEngine {
     const n = time.length - k;
     const end = time[time.length - 1];
     // ngspice takes a step that ends within its own tolerance of the moment for having reached it
-    if (n <= 0 || end < to * (1 - 1e-5)) throw new Error(reason(msgs));
+    const early = this.guard.length > 0 && !msgs.some((m) => FATAL.test(m));
+    if (n <= 0 || (end < to * (1 - 1e-5) && !early)) throw new Error(reason(msgs));
     this.last = end;
     this.points += n;
     return {

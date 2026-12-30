@@ -576,6 +576,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(4, "OLED 128x64 SSD1306 I2C", W_MODULE);
     case LM75:
       return header(4, "LM75A module", W_MODULE);
+    case "sonar":
+      return header(4, "HC-SR04 module", "The HC-SR04 is wider than the pin header shown: about 45 by 20 mm. Leave room for it");
     case ESP32:
       return { fp: "PCM_Espressif:ESP32-DevKitC", sym: "PCM_Espressif:ESP32-DevKitC", value: "ESP32-DevKitC V4", pads: BOARD_PADS, warn: W_BOARD };
 

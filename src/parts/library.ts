@@ -4,6 +4,7 @@ import { parseSpice, spiceValue as sv, eng } from "../model/units";
 import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 import { esp32 } from "./esp32";
 import { lm75, oled } from "./i2c";
+import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
@@ -3453,6 +3454,7 @@ export const PARTS: PartDef[] = [
   esp32,
   oled,
   lm75,
+  sonar,
   reg78,
   ldo,
   vsplit,

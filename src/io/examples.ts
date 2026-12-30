@@ -202,6 +202,44 @@ while True:
     time.sleep_ms(20)
 `;
 
+const PARKING = `from machine import Pin, Timer, time_pulse_us
+import time
+
+trig = Pin(5, Pin.OUT, value=0)
+echo = Pin(18, Pin.IN)
+led = Pin(2, Pin.OUT)
+
+def distance():
+    trig.on()
+    time.sleep_us(10)
+    trig.off()
+    us = time_pulse_us(echo, 1, 30000)  # how long echo is high
+    if us < 0:
+        return None  # nothing in range
+    return us * 0.0343 / 2  # cm: the sound goes there and back
+
+def blink(timer):
+    led.toggle()
+
+timer = Timer(0)
+was = 0
+
+while True:
+    cm = distance()
+    if cm is None or cm > 150:
+        timer.deinit()
+        led.off()
+        now = 0
+    else:
+        now = max(40, int(cm * 4))  # nearer blinks faster
+        if abs(now - was) > 8:
+            timer.init(period=now, mode=Timer.PERIODIC, callback=blink)
+    if abs(now - was) > 8:
+        was = now
+        print("%.0f cm" % cm if cm else "nothing near")
+    time.sleep_ms(60)  # let the last echo die out
+`;
+
 export interface Example {
   id: string;
   title: string;
@@ -973,6 +1011,27 @@ export const EXAMPLES: Example[] = [
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-parking",
+    title: "ESP32: parking sensor",
+    blurb: "An ultrasonic sensor measures the distance to a wall, and the LED blinks faster the nearer it gets. The program times the sensor's echo with time_pulse_us, and a timer blinks the LED meanwhile. The sensor works at 5 V and the board at 3.3 V, so R1 and R2 bring its signal down. Press Run code, then drag U2's distance slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: parking sensor");
+      const u = b.add("esp32", 240, 220, { params: { code: PARKING } });
+      const s = b.add("sonar", 540, 80, { params: { d: "100" } });
+      const r1 = b.add("resistor", 550, 170, { rot: 1, name: "R1", params: { R: "1k" } });
+      const r2 = b.add("resistor", 550, 250, { rot: 1, name: "R2", params: { R: "2k" } });
+      const r3 = b.add("resistor", 390, 270, { name: "R3", params: { R: "330" } });
+      const led = b.add("led", 460, 320, { rot: 1 });
+      b.add("label", 510, 120, { rot: 2, params: { net: "5V" } });
+      b.add("label", 170, 310, { rot: 2, params: { net: "5V" } });
+      b.wire([s, 2], [r1, 0]).wire([r1, 1], [r2, 0]).wire([u, gpio(18)], { x: 550, y: 210 }).wire([r2, 1], [b.add("ground", 550, 310), 0]);
+      b.wire([s, 3], [b.add("ground", 610, 150), 0]).wire([u, gpio(5)], [s, 1]);
+      b.wire([u, gpio(2)], [r3, 0]).wire([r3, 1], [led, 0]).wire([led, 1], [b.add("ground", 460, 380), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

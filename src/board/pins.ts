@@ -201,6 +201,11 @@ export class PinBank {
     return s.drive === 2 && !s.pull && !s.pwm;
   }
 
+  /** The voltage at which a pin that reads `l` starts to read the other level. */
+  flips(l: 0 | 1): number {
+    return ((l ? V_LOW : V_HIGH) * this.vdd) / VDD;
+  }
+
   level(gpio: number, v: number): 0 | 1 {
     const k = this.vdd / VDD;
     const l = v >= V_HIGH * k ? 1 : v <= V_LOW * k ? 0 : (this.levels.get(gpio) ?? 0);

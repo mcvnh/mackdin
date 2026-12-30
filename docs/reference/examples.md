@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 29 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 30 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -440,6 +440,22 @@ Things to try:
 - Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
 - Move the servo's V+ from 5V to 3V3 and read what the Log says.
 - Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
+
+### ESP32: parking sensor
+
+**Id** `esp32-parking`
+
+Sound covers 343 m in a second, so one centimetre there and back takes 58 µs. The sensor holds ECHO high for that long, and time_pulse_us measures it: 5.8 ms for one metre.
+
+A timer calls blink() by itself, also while the program measures or sleeps. That is why the LED keeps its beat. Keep such a function short: the rest of the program waits for it.
+
+ECHO is a 5 V signal and the board's pins take 3.6 V at most. R1 and R2 divide it by 1.5, to 3.3 V.
+
+Things to try:
+
+- Drag the distance from 150 down to 5 cm.
+- Set the sensor's object to Nothing in range: ECHO then stays high for 38 ms, longer than the program waits.
+- Remove R2 and read the warning on the board: the pin gets 5 V.
 
 ### ESP32: thermometer with a display
 

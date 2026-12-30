@@ -39,6 +39,9 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let answer = 0;
   let bus = null;
   let bytes = "";
+  let watched = [];
+  /** changes of watched pins the program hasn't asked for yet: "gpio,level,time;" */
+  let edges = "";
   let error = null;
   let resume = null;
   let collecting = false;
@@ -86,6 +89,16 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       read = null;
       bus = [scl, sda, addr, write, n];
     },
+    // pins whose changes end a wait: "4,18"
+    watch(list) {
+      watched = list ? list.split(",").map(Number) : [];
+    },
+    edges() {
+      const all = edges;
+      edges = "";
+      return all;
+    },
+    now: () => t + since,
     answer: () => answer,
     data: () => bytes,
     // It must take no arguments: on the way back in this call is made again, and MicroPython's glue has
@@ -163,13 +176,14 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ex.asyncify_stop_unwind();
       const got = await new Promise((r) => {
         resume = r;
-        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus });
+        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, watch: watched });
         bus = null;
       });
       t = got.t;
       since = 0;
       answer = got.v;
       bytes = got.data ?? "";
+      for (const e of got.edges ?? []) edges += `${e.join(",")};`;
       ex._emscripten_stack_restore(sp);
       // Everything the program holds is in memory while it is paused, so now it can lose what it doesn't.
       // A "__del__" that wants to pause can't: it would write over the pause it is in.

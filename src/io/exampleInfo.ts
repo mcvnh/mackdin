@@ -355,6 +355,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-parking": {
+    group: "Programmable board",
+    details: [
+      "Sound covers 343 m in a second, so one centimetre there and back takes 58 µs. The sensor holds ECHO high for that long, and time_pulse_us measures it: 5.8 ms for one metre.",
+      "A timer calls blink() by itself, also while the program measures or sleeps. That is why the LED keeps its beat. Keep such a function short: the rest of the program waits for it.",
+      "ECHO is a 5 V signal and the board's pins take 3.6 V at most. R1 and R2 divide it by 1.5, to 3.3 V.",
+    ],
+    tryIt: [
+      "Drag the distance from 150 down to 5 cm.",
+      "Set the sensor's object to Nothing in range: ECHO then stays high for 38 ms, longer than the program waits.",
+      "Remove R2 and read the warning on the board: the pin gets 5 V.",
+    ],
+  },
   "esp32-servo": {
     group: "Programmable board",
     details: [

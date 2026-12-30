@@ -55,10 +55,14 @@ const LEAD = 0.005;
 const LAG = 0.1;
 /** Just after a pin changes the simulation takes a short stretch (s), or the edge smears over a long step. */
 const EDGE_STRETCH = 1e-6;
+/** The shortest pulse a program is likely to send after a long sleep (s): the simulation is ready for one. */
+const BRIEF = 1e-6;
 /** Closer than this is there (s). */
 const NEAR = 2e-7;
 /** After this many short waits in a row, a loop without a sleep moves on with the clock. */
 const BUSY = 200;
+/** Most changes of watched pins kept for a program that is busy elsewhere. */
+const MAX_EDGES = 64;
 /** Real seconds without a word from the program before it counts as stuck. */
 const STUCK = 2;
 const FLUSH = 0.016;
@@ -94,6 +98,9 @@ export class BoardHost {
   private held = false;
   /** a recording waits for its program, at the start and after a reset */
   private due = true;
+  /** pins the program has interrupts on, with the level each had last, and their changes it hasn't heard of */
+  private watched = new Map<number, 0 | 1>();
+  private edges: NonNullable<Answer["edges"]> = [];
   private noted = new Set<string>();
   private paused = false;
   private waiting = false;
@@ -170,6 +177,8 @@ export class BoardHost {
     this.due = false;
     this.from = this.run.end;
     this.busy = 0;
+    this.watched.clear();
+    this.edges = [];
     this.noted.clear();
     this.asked = now();
     port.onmessage = (e) => this.port === port && this.hear(e.data);
@@ -183,6 +192,7 @@ export class BoardHost {
     this.port.close();
     this.port = null;
     this.work = null;
+    this.watched.clear();
     this.unstick();
   }
 
@@ -202,8 +212,12 @@ export class BoardHost {
       port.onmessage = null;
       port.close();
       this.port = null;
+      this.watched.clear();
       this.emit({ type: "over", error: m.error });
-    } else this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, answer: true };
+    } else {
+      this.watch(m.watch);
+      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, answer: true };
+    }
     this.poke?.();
   }
 
@@ -337,7 +351,7 @@ export class BoardHost {
         }
         const limit = free ? this.until : real + LEAD * this.rate;
         const target = this.work ? this.work.base + (this.work.ops[0]?.at ?? this.work.wait) * 1e-6 : limit;
-        if (this.work && target - this.run.end < NEAR) {
+        if (this.work && (target - this.run.end < NEAR || this.interrupted())) {
           this.arrive();
           continue;
         }
@@ -367,6 +381,8 @@ export class BoardHost {
   private async advance(dt: number) {
     const t = now();
     this.fresh = false;
+    this.engine.guard = this.guards();
+    this.engine.brief = this.work && dt > this.arriving() - NEAR ? BRIEF : 0;
     await this.run.extend(dt);
     this.kept.push(this.run.chunks.at(-1)!);
     // samples are the screen's to keep: here only the last one matters
@@ -376,8 +392,56 @@ export class BoardHost {
     // time at real speed: every stop costs ngspice extra steps, and a slow circuit would get slower still
     if (took > 0.02) this.slice = Math.max(2e-3, this.slice * 0.6);
     else if (took < 0.006) this.slice = Math.min(0.02, this.slice * 1.3);
+    this.look();
     this.watchSupply();
     if (now() - this.flushed > FLUSH) this.flush();
+  }
+
+  /** How long it is until the program goes on (s). */
+  private arriving() {
+    const w = this.work!;
+    return w.base + (w.ops[0]?.at ?? w.wait) * 1e-6 - this.run.end;
+  }
+
+  private watch(gpios: number[]) {
+    for (const g of this.watched.keys()) if (!gpios.includes(g)) this.watched.delete(g);
+    for (const g of gpios) if (!this.watched.has(g)) this.watched.set(g, this.levelOf(g));
+  }
+
+  /** What stops the simulation when a watched pin starts to read the other level. */
+  private guards(): string[] {
+    const w = this.wiring;
+    if (!w) return [];
+    const gnd = this.volt(w.gnd);
+    return [...this.watched].flatMap(([g, l]) => (w.nets.has(g) ? [`v(${w.nets.get(g)!.toLowerCase()}) ${l ? "<" : ">"} ${this.bank.flips(l) + gnd}`] : []));
+  }
+
+  /** Note the watched pins that have changed. */
+  private look() {
+    for (const [g, was] of this.watched) {
+      const l = this.levelOf(g);
+      if (l === was) continue;
+      this.watched.set(g, l);
+      if (this.edges.length < MAX_EDGES) this.edges.push([g, l, Math.round((this.crossed(g, l) - this.from) * 1e6)]);
+      else this.note("edges", "Interrupts come faster than the program handles them: some were left out. A real board loses them too.");
+    }
+  }
+
+  /** When a pin reached its new level, between the last two samples. */
+  private crossed(gpio: number, l: 0 | 1): number {
+    const c = this.run.chunks.at(-1);
+    const net = this.wiring?.nets.get(gpio);
+    const v = net === undefined ? undefined : c?.data[c.index.get(`v(${net.toLowerCase()})`) ?? -1];
+    const n = (c?.t.length ?? 0) - 1;
+    if (!c || !v || n < 1 || v[n] === v[n - 1]) return this.run.end;
+    const part = (this.bank.flips(l ? 0 : 1) + this.volt(this.wiring!.gnd) - v[n - 1]) / (v[n] - v[n - 1]);
+    return part >= 0 && part <= 1 ? c.t[n - 1] + part * (c.t[n] - c.t[n - 1]) : this.run.end;
+  }
+
+  /** A pin with an interrupt has changed, and the program does nothing but wait. */
+  private interrupted(): boolean {
+    const w = this.work;
+    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && this.edges.length > 0;
   }
 
   /** The moment the program asked for: change a pin, or answer. */
@@ -395,11 +459,13 @@ export class BoardHost {
     if (!w.answer || !this.port) return;
     this.asked = now();
     const t = Math.round((this.run.end - this.from) * 1e6);
+    const edges = this.edges.length ? { edges: this.edges } : {};
+    this.edges = [];
     if (w.bus) {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };
       const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s));
-      this.port.postMessage(typeof got === "number" ? { t, v: got } : { t, v: 0, data: Array.from(got, (b) => b.toString(16).padStart(2, "0")).join("") });
-    } else this.port.postMessage({ t, v: w.read === null ? 0 : this.sense(w.read, w.analog) });
+      this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: Array.from(got, (b) => b.toString(16).padStart(2, "0")).join("") });
+    } else this.port.postMessage({ t, ...edges, v: w.read === null ? 0 : this.sense(w.read, w.analog) });
   }
 
   private volt = (net: string): number => {
@@ -410,11 +476,16 @@ export class BoardHost {
   };
 
   private sense(gpio: number, analog: boolean): number {
-    const net = this.wiring?.nets.get(gpio);
-    if (net === undefined && this.bank.adrift(gpio)) this.note(`open${gpio}`, `GPIO ${gpio} isn't connected to anything, so it reads 0. On a real board an open input picks up noise.`);
-    const v = net === undefined ? this.bank.open(gpio, this.run.end) : this.volt(net) - this.volt(this.wiring!.gnd);
-    return analog ? v : this.bank.level(gpio, v);
+    if (!this.wiring?.nets.has(gpio) && this.bank.adrift(gpio)) this.note(`open${gpio}`, `GPIO ${gpio} isn't connected to anything, so it reads 0. On a real board an open input picks up noise.`);
+    return analog ? this.pinVolt(gpio) : this.levelOf(gpio);
   }
+
+  private pinVolt(gpio: number): number {
+    const net = this.wiring?.nets.get(gpio);
+    return net === undefined ? this.bank.open(gpio, this.run.end) : this.volt(net) - this.volt(this.wiring!.gnd);
+  }
+
+  private levelOf = (gpio: number) => this.bank.level(gpio, this.pinVolt(gpio));
 
   /** The chip is off while EN is low or its supply is, and starts its program afresh when it comes back. */
   private watchSupply() {
@@ -466,6 +537,7 @@ export class BoardHost {
       this.rate = rate;
       this.reclock();
       this.took(redrawn);
+      this.look();
     } catch (e) {
       if (!(e instanceof NotReady)) throw e;
       this.waiting = true;
