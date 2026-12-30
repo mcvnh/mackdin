@@ -59,7 +59,30 @@ describe("an LED the wrong way round", () => {
     expect(at(part("led"), -9)).toBe("");
     const led = (v: number) => stressOverload(part("led"), [{ max: v, min: v }])?.message ?? "";
     expect(led(4.9)).toBe("");
-    expect(led(5.2)).toMatch(/5.2 V on it the wrong way round.*Turn it around/);
+    expect(led(5.2)).toMatch(/5.2 V on it the wrong way round.*Swap connections/);
+  });
+});
+
+describe("a relay's flyback diode", () => {
+  const says = (q: string, diode: [string, string]) => {
+    const b = new NetBuilder();
+    b.part("vdc", ["v", "0"], { V: "12" });
+    const low = q === "npn" || q === "nmos";
+    b.part("relay_spst", low ? ["v", "c", "x", "y"] : ["c", "0", "x", "y"], {}, "K1");
+    // C, B, E or D, G, S
+    b.part(q, ["c", "g", low ? "0" : "v"], {}, "Q1");
+    b.part("diode", diode, {}, "D1");
+    return generateNetlist(b.c).warnings.filter((w) => /K1's coil/.test(w)).join();
+  };
+  it("is called out when it is backwards, on either side of the switch", () => {
+    for (const q of ["npn", "nmos"]) {
+      expect(says(q, ["c", "v"]), q).toBe("");
+      expect(says(q, ["v", "c"]), q).toMatch(/D1 is the wrong way round across K1's coil/);
+    }
+    for (const q of ["pnp", "pmos"]) {
+      expect(says(q, ["0", "c"]), q).toBe("");
+      expect(says(q, ["c", "0"]), q).toMatch(/D1 is the wrong way round/);
+    }
   });
 });
 

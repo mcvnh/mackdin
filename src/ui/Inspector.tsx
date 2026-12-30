@@ -1,6 +1,6 @@
 import { openCode } from "./SideTabs";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { useStore } from "../store/store";
+import { canSwap, useStore } from "../store/store";
 import { isUserType, getDef, transformerModel, varistorModel } from "../parts/library";
 import { ESP32 } from "../parts/esp32";
 import type { ParamDef } from "../parts/types";
@@ -859,6 +859,11 @@ function PartInspector({ partId }: { partId: string }) {
           <button className="btn" onClick={st.mirrorSelection} title="Mirror (M)">
             ⇋ Mirror
           </button>
+          {canSwap(part.type) && (
+            <button className="btn" onClick={() => st.swapPins(part.id)} title="Turn it around between its wires, which stay where they are">
+              Swap connections
+            </button>
+          )}
           <button className="btn danger" onClick={st.deleteSelection} title="Delete">
             Delete
           </button>

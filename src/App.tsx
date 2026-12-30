@@ -37,7 +37,7 @@ import { boardOf } from "./parts/esp32";
 import { EmbedView, loadEmbed } from "./ui/EmbedView";
 import { ActionsPanel } from "./ui/ActionsPanel";
 import { Landing } from "./ui/Landing";
-import { LessonPanel, startLesson } from "./ui/LessonPanel";
+import { keepLesson, LessonPanel, startLesson } from "./ui/LessonPanel";
 import { useBoard } from "./perfboard/state";
 
 let booted = false;
@@ -277,6 +277,8 @@ function boot() {
       // an account entry can only be linked again once we know who is signed in
       if (auto.doc?.where === "cloud") pendingCloudDoc = auto.doc;
     } else st.loadCircuit(EXAMPLES[0].build());
+    // before a link or an example goes on top of the board
+    keepLesson();
     openExampleParam(auto);
   }
   let wasSignedIn = false;

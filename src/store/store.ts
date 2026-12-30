@@ -110,8 +110,8 @@ interface State {
   view: View;
   clipboard: Clip | null;
   gestureBase: Circuit | null;
-  /** a push button or a key held down: what it was set to before, and the circuit without and with it held */
-  pressing: { id: string; was: Record<string, string>; base: Circuit; held: Circuit } | null;
+  /** push buttons and keys held down: what each part was set to before, and the circuit without and with them held */
+  pressing: { parts: Record<string, Record<string, string>>; base: Circuit; held: Circuit } | null;
 
   engineReady: boolean;
   status: SimStatus;
@@ -198,8 +198,8 @@ interface Actions {
   cancelGesture(): void;
   /** Hold a push button or a key down. As on the board, that is no edit: no undo step, and it works read-only. */
   press(partId: string, params: Record<string, string>): void;
-  /** Let go of it. Whatever else changed meanwhile stays. */
-  release(): void;
+  /** Let go of a part, or of all. Whatever else changed meanwhile stays. */
+  release(partId?: string): void;
   undo(): void;
   redo(): void;
   /** Opening any circuit leaves the read-only view, unless `viewing` names the share being opened. */
@@ -226,6 +226,8 @@ interface Actions {
   renameGroup(groupId: string, name: string): void;
   rotateSelection(): void;
   mirrorSelection(): void;
+  /** Turn a part with two pins around between its wires, which stay: rotating it takes the wires along. */
+  swapPins(id: string): void;
   copy(): void;
   cut(): void;
   paste(): void;
@@ -261,6 +263,13 @@ const HISTORY_LIMIT = 200;
 export const PALETTE = ["#2563eb", "#ea580c", "#16a34a", "#dc2626", "#9333ea", "#0891b2", "#a16207", "#db2777", "#475569", "#65a30d", "#7c3aed", "#0d9488"];
 
 /** Next free reference designator, e.g. R3. */
+/** Two pins that are not alike, opposite each other. */
+export function canSwap(type: string): boolean {
+  const { pins } = getDef(type);
+  const [a, b] = pins;
+  return pins.length === 2 && !/^\d*$/.test(a.name) && a.name !== b.name && a.x === -b.x && a.y === -b.y;
+}
+
 export function nextName(c: Circuit, type: string): string {
   const d = designator(type);
   const used = new Set(c.parts.map((p) => p.name.toUpperCase()));
@@ -312,7 +321,8 @@ const NO_PICK = { signal: "", measure: "", min: "", max: "" };
 const withParams = (c: Circuit, id: string, params: Record<string, string>) => produce(c, (d) => void Object.assign(d.parts.find((p) => p.id === id)?.params ?? {}, params));
 
 /** The circuit with nothing held down: what goes into the history and is saved. */
-export const atRest = ({ circuit, pressing: p }: Pick<State, "circuit" | "pressing">): Circuit => (!p ? circuit : circuit === p.held ? p.base : withParams(circuit, p.id, p.was));
+export const atRest = ({ circuit, pressing: p }: Pick<State, "circuit" | "pressing">): Circuit =>
+  !p ? circuit : circuit === p.held ? p.base : Object.entries(p.parts).reduce((c, [id, was]) => withParams(c, id, was), circuit);
 
 export const useStore = create<Store>()((set, get) => ({
   circuit: emptyCircuit(),
@@ -405,17 +415,25 @@ export const useStore = create<Store>()((set, get) => ({
     if (gestureBase) set({ circuit: gestureBase, gestureBase: null, pressing: null });
   },
   press(id, params) {
-    get().release();
-    const base = get().circuit;
-    const part = base.parts.find((p) => p.id === id);
+    // a part has one button or key down at a time
+    get().release(id);
+    const base = atRest(get());
+    const { circuit, pressing } = get();
+    const part = circuit.parts.find((p) => p.id === id);
     if (!part) return;
     const def = getDef(part.type);
     const was = Object.fromEntries(Object.keys(params).map((k) => [k, part.params[k] ?? def.params.find((q) => q.key === k)?.default ?? ""]));
-    const held = withParams(base, id, params);
-    set({ circuit: held, pressing: { id, was, base, held } });
+    const held = withParams(circuit, id, params);
+    set({ circuit: held, pressing: { parts: { ...pressing?.parts, [id]: was }, base, held } });
   },
-  release() {
-    if (get().pressing) set({ circuit: atRest(get()), pressing: null });
+  release(id) {
+    const { circuit, pressing } = get();
+    if (!pressing || (id !== undefined && !pressing.parts[id])) return;
+    const { [id ?? ""]: was, ...parts } = pressing.parts;
+    if (id === undefined || !Object.keys(parts).length) return set({ circuit: atRest(get()), pressing: null });
+    const base = atRest(get());
+    const held = withParams(circuit, id, was);
+    set({ circuit: held, pressing: { parts, base, held } });
   },
   undo() {
     const { past, future, viewing } = get();
@@ -470,7 +488,8 @@ export const useStore = create<Store>()((set, get) => ({
       readOnly();
       return false;
     }
-    const { circuit, doc, showToast } = get();
+    const { doc, showToast } = get();
+    const circuit = atRest(get());
     let where: Where = opts?.where ?? doc?.where ?? (signedIn() ? "cloud" : "local");
     let note = "";
     if (where === "cloud" && !signedIn()) {
@@ -554,6 +573,13 @@ export const useStore = create<Store>()((set, get) => ({
       return "";
     }
     const id = uid("p");
+    // pins of one name would be joined
+    if (type === "port" && !params?.net) {
+      const taken = new Set(get().circuit.parts.filter((p) => p.type === "port").map((p) => p.params.net));
+      let k = 3;
+      params = { ...params, net: ["in", "out"].find((n) => !taken.has(n)) ?? "" };
+      while (!params.net || taken.has(params.net)) params.net = `p${k++}`;
+    }
     get().commit((d) => {
       d.parts.push({ id, type, name: nextName(d as Circuit, type), x: snap(at.x), y: snap(at.y), rot, mirror, params: { ...defaultParams(def), ...params } });
     });
@@ -661,6 +687,12 @@ export const useStore = create<Store>()((set, get) => ({
     });
     const note = kept ? joinMessage(circuit, get().circuit, selParts) : LOST_CONNECTION;
     if (note) get().showToast(note);
+  },
+  swapPins(id) {
+    get().commit((d) => {
+      const p = d.parts.find((q) => q.id === id);
+      if (p && canSwap(p.type)) p.rot = ((p.rot + 2) % 4) as Rot;
+    });
   },
   mirrorSelection() {
     const { selParts, circuit, tool } = get();

@@ -39,14 +39,22 @@ export function flybackWarnings(c: Circuit, nets: NetResult): string[] {
       const q = c.parts.find((p) => SWITCHES.has(p.type) && pins(p.id)[["optocoupler"].includes(p.type) ? 2 : 0] === net);
       if (!q) continue;
       const other = coil[1 - i];
+      // across the coil, the cathode goes to the positive side: the supply's, or with a high-side switch the switch's
+      const positive = q.type === "pnp" || q.type === "pmos" ? net : other;
+      const backwards = c.parts.find((p) => (p.type === "diode" || p.type === "schottky") && pins(p.id)[0] === positive && pins(p.id)[1] === (positive === net ? other : net));
       const guarded = c.parts.some((p) => {
         const on = pins(p.id);
+        if (p === backwards) return false;
         if (!on.includes(net) || p.id === k.id) return false;
         // a component of the user's may hold the diode (a ULN2003 does)
         if (CLAMPS.has(p.type) || p.type.startsWith("user:")) return true;
         return (p.type === "resistor" || p.type === "capacitor") && on.includes(other);
       });
       if (guarded) continue;
+      if (backwards) {
+        out.push(`${backwards.name} is the wrong way round across ${k.name}'s coil: it shorts the coil while ${q.name} is on, and doesn't take the spike when ${q.name} turns off. Select it and choose Swap connections: its cathode (the bar) goes to the positive side.`);
+        break;
+      }
       out.push(`No flyback diode across ${k.name}'s coil: when ${q.name} turns off, the coil drives ${q.name} to hundreds of volts and destroys it. Put a diode such as a 1N4001 across the coil, with its cathode on the supply side.`);
       break;
     }

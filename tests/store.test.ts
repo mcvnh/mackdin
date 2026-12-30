@@ -179,6 +179,30 @@ describe("a button or a key held down", () => {
     expect(st().future.every((c) => c.parts[0].params.pressed === "no")).toBe(true);
   });
 
+  it("two parts can be held at once, and let go in either order", () => {
+    const second = "k2";
+    st().commit((d) => void d.parts.push({ ...d.parts[0], id: second, name: "SW9", params: { ...d.parts[0].params } }));
+    const before = st().circuit;
+    const on = () => st().circuit.parts.filter((p) => p.params.pressed === "yes").map((p) => p.id);
+    st().press(knob, { pressed: "yes" });
+    st().press(second, { pressed: "yes" });
+    expect(on()).toEqual([knob, second]);
+    st().release(knob);
+    expect(on()).toEqual([second]);
+    st().release(knob);
+    expect(on()).toEqual([second]);
+    st().release(second);
+    expect(st().circuit.parts).toEqual(before.parts);
+  });
+
+  it("isn't in what is saved", async () => {
+    st().press(knob, { pressed: "yes" });
+    expect(await st().saveToLibrary()).toBe(true);
+    expect([...mem.values()].join()).not.toMatch(/pressed\W+yes/);
+    st().release();
+    expect(st().doc!.saved).toBe((await import("../src/io/library")).fingerprint(st().circuit));
+  });
+
   it("undo while it is held lets it go", () => {
     st().setParam(knob, "pos", "3");
     st().press(knob, { pressed: "yes" });
@@ -195,5 +219,36 @@ describe("a button or a key held down", () => {
     st().release();
     st().endGesture();
     expect(st().past).toHaveLength(0);
+  });
+});
+
+describe("Swap connections", () => {
+  it("turns a part around between its wires, which rotating it doesn't", () => {
+    const st = () => useStore.getState();
+    const b = new CircuitBuilder("t");
+    const v = b.add("vdc", 0, 0);
+    const d = b.add("diode", 200, 0);
+    b.wire([v, 0], [d, 0]).wire([v, 1], [d, 1]);
+    st().loadCircuit(b.c);
+    const on = () => extractNets(st().circuit).pinNets;
+    const [a, k] = on().get(d)!;
+    st().select([d], []);
+    st().rotateSelection();
+    st().rotateSelection();
+    expect(on().get(d)![0] === on().get(v)![0]).toBe(true);
+    st().undo();
+    st().undo();
+    st().swapPins(d);
+    expect(on().get(d)).toEqual([k, a]);
+    expect(st().past).toHaveLength(1);
+    const wires = st().circuit.wires;
+    st().swapPins(b.c.parts[0].id);
+    expect(st().circuit.wires).toBe(wires);
+  });
+
+  it("gives each Component pin a name of its own", () => {
+    useStore.getState().loadCircuit(new CircuitBuilder("t").c);
+    for (let k = 0; k < 4; k++) useStore.getState().addPart("port", { x: 100 * k, y: 0 });
+    expect(useStore.getState().circuit.parts.map((p) => p.params.net)).toEqual(["in", "out", "p3", "p4"]);
   });
 });

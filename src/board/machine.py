@@ -1546,17 +1546,39 @@ def _files(code):
     files = {"main.py": []}
     name = "main.py"
     k = 0
-    for line in code.split("\n"):
+    lines = code.split("\n")
+
+    # the decorator itself, not a text that has one in it
+    def native(line, k):
+        after = lines[k + 1].strip() if k + 1 < len(lines) else ""
+        return line.strip() in ("@micropython.native", "@micropython.viper") and after.startswith(("def ", "async def ", "@"))
+
+    for line in lines:
         w = line.split()
         if len(w) == 3 and w[:2] == ["#", "file:"] and w[2].endswith(".py") and "/" not in w[2]:
             name = w[2]
             files.setdefault(name, [])
-        elif w and w[0] not in ("@micropython.native", "@micropython.viper"):
+        else:
             f = files[name]
             f.extend([""] * (k - len(f)))
-            f.append(line)
+            f.append("" if native(line, k) else line)
         k += 1
     return files
+
+
+# a tab looks like spaces in the editor, but Python tells them apart
+def _tabs(code):
+    tab = space = 0
+    k = 0
+    for line in code.split("\n"):
+        k += 1
+        if line.strip() and line[0] == "\t":
+            tab = tab or k
+        elif line.strip() and line[0] == " ":
+            space = space or k
+    if tab and space:
+        return "Line %d starts with a tab and line %d with spaces, which look the same here. Use spaces only: delete the space before the text and type it again." % (tab, space)
+    return None
 
 
 # returns the text of the error that ended the program, or None
@@ -1569,6 +1591,9 @@ def _go():
         files = _files(_hw.code())
         for n in files:
             if n != "main.py":
+                # a driver the program brings takes the place of the built-in one
+                if n[:-3] in ("ssd1306", "neopixel", "dht", "onewire", "ds18x20", "i2c_lcd"):
+                    sys.modules.pop(n[:-3], None)
                 with open(n, "w") as f:
                     f.write("\n".join(files[n]) + "\n")
         exec(compile("\n".join(files["main.py"]) + "\n", "main.py", "exec"), g)
@@ -1580,5 +1605,5 @@ def _go():
     except BaseException as e:
         b = io.StringIO()
         sys.print_exception(e, b)
-        h = _hint(e)
+        h = _tabs(_hw.code()) if isinstance(e, IndentationError) else _hint(e)
         _hw.failed(_clean(b.getvalue()) + ("\n" + h if h else ""))

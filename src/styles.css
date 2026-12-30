@@ -193,6 +193,7 @@ kbd {
   right: 0;
   height: 8px;
   cursor: row-resize;
+  touch-action: none;
   z-index: 4;
 }
 .resize-handle:hover {
@@ -1224,7 +1225,8 @@ a.tbtn {
 }
 .plots.paired .plot {
   min-width: 0;
-  min-height: 110px;
+  /* room for a scale with more than one value, on screen and in the picture */
+  min-height: 170px;
 }
 .plot .u-title {
   font-size: 11px;
@@ -1853,7 +1855,7 @@ a.tbtn {
     height: 100dvh;
   }
   .app {
-    grid-template-rows: 48px minmax(0, 1fr) min(var(--bottom-h, 320px), 42dvh);
+    grid-template-rows: 48px minmax(0, 1fr) min(var(--bottom-h, 320px), 70dvh);
   }
   .app.bottom-collapsed {
     grid-template-rows: 48px minmax(0, 1fr) 36px;
@@ -1982,9 +1984,27 @@ a.tbtn {
   .charts {
     flex-direction: column;
   }
+  /* the whole panel scrolls: signals, plot and measurements don't fit at once */
+  .tab-body {
+    overflow-y: auto;
+  }
+  .tab-body > .charts {
+    flex: none;
+  }
+  .charts .plots {
+    flex: none;
+    overflow: visible;
+  }
+  .charts .plots .plot {
+    flex: none;
+    height: 220px;
+  }
+  .charts .measure-strip {
+    max-height: none;
+  }
   .trace-list {
     width: auto;
-    max-height: 40%;
+    max-height: 130px;
     border-right: none;
     border-bottom: 1px solid var(--border);
   }

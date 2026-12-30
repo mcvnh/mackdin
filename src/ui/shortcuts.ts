@@ -73,13 +73,19 @@ function fit(labelRoom: number) {
   // a lesson's card lies over the board: use the part it leaves free, beside it or, on a phone, under it
   const card = document.querySelector<HTMLElement>(".lesson:not(.folded)");
   const beside = el.clientWidth >= 700;
-  const top = card && !beside ? Math.min(card.offsetHeight, el.clientHeight / 2) : 0;
+  const head = card && !beside ? Math.min(card.offsetHeight, el.clientHeight / 2) : 0;
   // the Actions panel lies there too, left of a lesson's card
   const cover = beside ? [card, document.querySelector<HTMLElement>(".actions-panel.open")].filter((x) => !!x?.getClientRects().length) : [];
   const right = el.getBoundingClientRect().right;
-  const W = el.clientWidth - Math.max(0, ...cover.map((x) => right - x!.getBoundingClientRect().left));
+  const strip = Math.max(0, ...cover.map((x) => right - x!.getBoundingClientRect().left));
+  const above = Math.max(0, ...cover.map((x) => x!.getBoundingClientRect().bottom - el.getBoundingClientRect().top));
+  // left of the cards or below them, whichever shows it bigger
+  const scale = (w: number, h: number) => Math.min(3, Math.max(0.3, Math.min((w - pad * 2) / (b.x2 - b.x1 || 1), (h - Math.min(pad, h * 0.12) * 2) / (b.y2 - b.y1 || 1))));
+  const under = strip > 0 && scale(el.clientWidth, el.clientHeight - above) > scale(el.clientWidth - strip, el.clientHeight);
+  const W = el.clientWidth - (under ? 0 : strip);
+  const top = under ? above : head;
   const H = el.clientHeight - top;
-  const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));
+  const k = scale(W, H);
   st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: top + H / 2 - ((b.y1 + b.y2) / 2) * k } });
 }
 
@@ -132,8 +138,13 @@ export function zoomBy(f: number) {
 
 const ARROWS: Record<string, Pt> = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
 
-/** Move what is selected by steps of the grid. */
-function nudge(dir: Pt, steps: number) {
+/** The circuit after the last step, to know that a key is still held. */
+let nudged: Circuit | null = null;
+
+/** Move what is selected by steps of the grid. A key held down is one move, and one undo step. */
+function nudge(dir: Pt, steps: number, repeat: boolean) {
+  const { past } = useStore.getState();
+  const goesOn = repeat && nudged === useStore.getState().circuit;
   const { circuit, selParts, selWires, commit, showToast } = useStore.getState();
   const parts = new Set(selParts);
   const wires = new Set(selWires);
@@ -149,6 +160,8 @@ function nudge(dir: Pt, steps: number) {
     for (const w of d.wires) if (wires.has(w.id)) w.points = w.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
     kept = reattachWires(d as Circuit, before, wires, delta);
   });
+  if (goesOn) useStore.setState({ past });
+  nudged = useStore.getState().circuit;
   const note = kept ? joinMessage(circuit, useStore.getState().circuit, parts) : LOST_CONNECTION;
   if (note) showToast(note);
 }
@@ -212,9 +225,9 @@ export function useShortcuts() {
       if (mod && k.toLowerCase() === "s") return e.preventDefault(), download(`${st.circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(st.circuit), "application/json");
       if (mod || e.altKey) return;
 
-      if (!board && !st.viewing && ARROWS[k] && !t?.closest?.("[role=tablist], [role=listbox], [role=menu], [role=slider], [role=separator]") && (st.selParts.length || st.selWires.length)) {
+      if (!board && !st.viewing && ARROWS[k] && !e.defaultPrevented && (t === document.body || t?.closest?.("svg.canvas")) && (st.selParts.length || st.selWires.length)) {
         e.preventDefault();
-        return nudge(ARROWS[k], e.shiftKey ? 5 : 1);
+        return nudge(ARROWS[k], e.shiftKey ? 5 : 1, e.repeat);
       }
       if (!board && k === "Enter" && st.tool.kind === "place" && !t?.closest?.("button, a, summary")) {
         e.preventDefault();

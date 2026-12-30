@@ -14,6 +14,16 @@ const css = (name: string) => getComputedStyle(document.documentElement).getProp
 /** Widths of the screen, in real seconds. */
 const WIDTHS = [2, 5, HISTORY];
 
+/** A line that only shows the solver's noise around a steady value is drawn flat, not blown up into a signal. */
+export function axisRange(_u: unknown, min: number | null, max: number | null): [number, number] {
+  if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
+  const size = Math.max(Math.abs(min), Math.abs(max));
+  if (max - min > Math.max(1e-10, 1e-6 * size)) return uPlot.rangeNum(min, max, 0.1, true) as [number, number];
+  const mid = size < 1e-10 ? 0 : (min + max) / 2;
+  const half = mid ? Math.abs(mid) * 0.1 : 1;
+  return [mid - half, mid + half];
+}
+
 export function LiveScope() {
   const nl = useRunning((s) => s.nl);
   const rate = useRunning((s) => s.rate);
@@ -54,7 +64,7 @@ export function LiveScope() {
         height: el.clientHeight || 200,
         legend: { show: false },
         cursor: { drag: { x: false, y: false }, points: { size: 6 } },
-        scales: { x: { time: false }, L: { auto: true }, R: { auto: true } },
+        scales: { x: { time: false }, L: { auto: true, range: axisRange }, R: { auto: true, range: axisRange } },
         axes: [
           { ...line, space: 70, size: 30, values: (_u, v) => tickLabels(v, "s") },
           { ...line, scale: "L", size: room, values: (_u, v) => tickLabels(v, first) },

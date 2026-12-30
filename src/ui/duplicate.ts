@@ -25,8 +25,37 @@ export function onlyHere(auto: Autosaved | null): auto is Autosaved {
     const saved = getSaved(auto.doc.id);
     return !saved || fingerprint(saved.circuit) !== fingerprint(auto.circuit);
   }
-  if (auto.doc) return !!auto.doc.dirty;
+  // (records from before Drive boards kept track of this have no `updated`)
+  if (auto.doc) return !!auto.doc.dirty || auto.doc.updated === undefined;
   return !untouched(auto.circuit);
+}
+
+/** Does the board hold work that isn't saved? Behind a link that is viewed, that is the board in the autosave. */
+function unsavedTitle(): string | null {
+  const { circuit, doc, viewing, lesson, cid } = useStore.getState();
+  if (viewing) {
+    const auto = loadAutosave();
+    return onlyHere(auto) ? auto.circuit.title : null;
+  }
+  // a lesson's board is an exercise
+  if ((!circuit.parts.length && !circuit.wires.length) || lesson?.cid === cid) return null;
+  return (doc ? fingerprint(circuit) !== doc.saved : !untouched(circuit)) ? circuit.title : null;
+}
+
+/** Before something else takes the board's place: offers to save unsaved work. False: leave everything as it is. */
+export async function mayReplace(title: string, ok: string): Promise<boolean> {
+  const mine = unsavedTitle();
+  if (mine === null) return true;
+  const pick = await askChoice({ title, message: `It opens in place of “${mine}”, which has unsaved changes. Save it first?`, ok, alt: "Don't save" });
+  if (!pick) return false;
+  if (pick === "alt") return true;
+  if (!useStore.getState().viewing) return useStore.getState().saveToLibrary();
+  const auto = loadAutosave();
+  if (auto && !(await keep(auto))) {
+    useStore.getState().showToast(`“${mine}” couldn't be saved, so nothing was opened.`);
+    return false;
+  }
+  return true;
 }
 
 /** Save it where it belongs; in this browser when that place can't take it. Says where, or null when nothing worked. */

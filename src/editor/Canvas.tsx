@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
 import { openCode } from "../ui/SideTabs";
-import { useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
+import { atRest, useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { flowBranches, flowSolver, type FlowSegment } from "../model/flow";
@@ -37,14 +37,14 @@ import type { MeterReading } from "../model/measure";
 type Gesture =
   | { kind: "none" }
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
-  | { kind: "drag"; start: Pt; base: Circuit; before: Map<string, Pt[]>; moved: boolean; last: Pt }
+  | { kind: "drag"; start: Pt; base: Circuit; before: Map<string, Pt[]>; moved: boolean; last: Pt; press?: string; rest?: Circuit }
   | { kind: "marquee"; start: Pt; additive: boolean }
   | { kind: "pinwire"; start: Pt; sx: number; sy: number }
   // touch only: two fingers zoom and pan; a tap (not a drag) places a part
   | { kind: "pinch"; d0: number; mx: number; my: number; view: { x: number; y: number; k: number } }
   | { kind: "tapplace"; sx: number; sy: number; at: Pt }
   // a push button held down on a read-only share link: let go and it springs back to `base`
-  | { kind: "press" };
+  | { kind: "press"; id: string };
 
 
 /** A finger that moves less than this (px) taps. */
@@ -221,7 +221,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     const g = gesture.current;
     const st = useStore.getState();
     if (g.kind === "drag" && g.moved) st.set({ circuit: g.base });
-    st.release();
+    if (g.kind === "press") st.release(g.id);
+    if (g.kind === "drag" && g.press) st.release(g.press);
     if (g.kind === "marquee") setMarquee(null);
     if (g.kind === "pinwire") {
       setWireStart(null);
@@ -284,7 +285,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       if (part || wire) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], additive);
       const press = part && !additive ? pressAt(part, w) : undefined;
       if (press && part) {
-        gesture.current = { kind: "press" };
+        gesture.current = { kind: "press", id: part.id };
         st.press(part.id, press);
       }
       if (part || wire) return;
@@ -352,7 +353,10 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
       // momentary parts (push buttons) are pressed while the mouse is held on them
       const press = part && !additive ? pressAt(part, w) : undefined;
-      if (press && part) cur.press(part.id, press);
+      if (press && part) {
+        cur.press(part.id, press);
+        gesture.current.press = part.id;
+      }
       return;
     }
     if (touch) {
@@ -401,8 +405,9 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       g.last = delta;
       if (!g.moved) {
         // from here on it is moved, not pressed. What changed while it was held stays
-        st.release();
+        if (g.press) st.release(g.press);
         g.base = useStore.getState().circuit;
+        g.rest = atRest(useStore.getState());
         g.moved = true;
       }
       const sp = new Set(st.selParts);
@@ -451,13 +456,13 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     }
     setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
     if (g.kind === "press") {
-      st.release();
+      st.release(g.id);
       return;
     }
     if (g.kind === "drag") {
       if (!g.moved || eq(g.last, { x: 0, y: 0 })) {
         if (g.moved) st.set({ circuit: g.base });
-        else st.release();
+        else if (g.press) st.release(g.press);
         return;
       }
       // final, full-quality reroute
@@ -474,7 +479,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
         for (const wi of d.wires) if (sw.has(wi.id)) wi.points = wi.points.map((q) => ({ x: q.x + delta.x, y: q.y + delta.y }));
         kept = reattachWires(d as Circuit, g.before, sw, delta);
       });
-      st.set({ circuit: next, past: [...st.past, g.base].slice(-200), future: [] });
+      st.set({ circuit: next, past: [...st.past, g.rest ?? g.base].slice(-200), future: [] });
       const note = kept ? joinMessage(g.base, next, sp) : LOST_CONNECTION;
       if (note) st.showToast(note);
       return;

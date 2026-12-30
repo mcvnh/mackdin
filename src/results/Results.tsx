@@ -1,3 +1,5 @@
+import { openCode } from "../ui/SideTabs";
+import { runCode } from "../sim/running";
 import { cornerNumbers, cornerRows } from "./corners";
 import { csvText } from "../model/csv";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +23,7 @@ import { NotesView } from "./NotesView";
 import { LiveScope } from "./LiveScope";
 import { runningOn } from "../sim/liveMode";
 import { boardOf } from "../parts/esp32";
-import { useProgram } from "../board/program";
+import { programWorks, useProgram } from "../board/program";
 import { useRunning } from "../sim/running";
 import type { SimResult, Vector } from "../sim/engine";
 import { splitSwept } from "../sim/sweep";
@@ -121,16 +123,24 @@ function ResizeHandle() {
       aria-orientation="horizontal"
       aria-label="Resize results panel"
       onPointerDown={(e) => {
+        const el = e.currentTarget;
         const startY = e.clientY;
         const startH = useStore.getState().bottomH;
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          /* the pointer is already gone */
+        }
         const move = (ev: PointerEvent) => set({ bottomH: Math.min(window.innerHeight - 200, Math.max(140, startH + startY - ev.clientY)) });
         const up = () => {
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
+          el.removeEventListener("pointermove", move);
+          el.removeEventListener("lostpointercapture", up);
+          el.removeEventListener("pointercancel", up);
           localStorage.setItem("mackdin:bottomH", String(useStore.getState().bottomH));
         };
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
+        el.addEventListener("pointermove", move);
+        el.addEventListener("lostpointercapture", up);
+        el.addEventListener("pointercancel", up);
       }}
     />
   );
@@ -334,8 +344,30 @@ function ResultsView() {
       {!simError && simHint && <HintBox msg={simHint} />}
       <StaleStrip />
       {!simError && !simHint && <WarningStrip />}
+      <ProgramHint />
       {result.kind === "op" ? <OpTable r={result} /> : <Charts r={result} />}
     </>
+  );
+}
+
+/** Run simulates the circuit, not the program: with a board on it, say where that starts. */
+function ProgramHint() {
+  const board = useStore((s) => boardOf(s.circuit));
+  const works = useProgram((s) => programWorks(s.phase));
+  const custom = useStore((s) => s.netlistMode === "custom");
+  const lesson = useStore((s) => !!s.lesson);
+  const recorded = useStore((s) => s.result?.kind !== "op");
+  if (!board?.params.code?.trim() || works || custom || lesson || recorded) return null;
+  return (
+    <div className="hint-box" role="status">
+      <span aria-hidden>ⓘ</span>
+      <p>
+        {board.name}'s program isn't running, so its pins do nothing here.{" "}
+        <button className="link" onClick={() => (openCode(), runCode())}>
+          Run the code
+        </button>
+      </p>
+    </div>
   );
 }
 

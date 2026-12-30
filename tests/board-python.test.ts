@@ -835,6 +835,18 @@ print("err", file=sys.stdout)
     expect(errorLine(r.error!)).toBe(11);
   });
 
+  it("a driver the program brings takes the place of the built-in one, and texts stay as they are", async () => {
+    const r = await run(c, "import ssd1306\nprint(ssd1306.MINE, len('''a\n   \n@micropython.native\nb'''))\n# file: ssd1306.py\nMINE = 7");
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["7 27"]);
+  });
+
+  it("says that an indent is a tab among spaces", async () => {
+    const r = await run(c, "while True:\n  a = 1\n\tb = 2");
+    expect(r.error).toMatch(/Line 3 starts with a tab and line 2 with spaces/);
+    expect((await run(c, "if 1:\n  a = 1\n    b = 2")).error).not.toMatch(/tab/);
+  });
+
   it("the watchdog bites when it isn't fed", async () => {
     const r = await run(c, "from machine import WDT\nimport time\nw = WDT(timeout=50)\nfor i in range(4):\n  time.sleep_ms(30); w.feed()\nprint('fed')\ntime.sleep_ms(80)\nprint('no')");
     expect(r.out).toEqual(["fed"]);

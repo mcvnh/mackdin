@@ -234,7 +234,7 @@ describe("user components", () => {
   it("refuses components that can't work, with reasons", () => {
     const inside = dividerInside();
     expect(validateComponent(makeDef(inside, { ports: [] }))).toContain("Add at least one Component pin to the circuit.");
-    expect(validateComponent(makeDef(inside, { ports: [{ name: "in", side: "left" }, { name: "IN", side: "right" }] }))).toContain("Two pins are both named “IN”.");
+    expect(validateComponent(makeDef(inside, { ports: [{ name: "in", side: "left" }, { name: "IN", side: "right" }] }))).toContainEqual(expect.stringContaining("Several pins are named “IN”"));
     expect(validateComponent(makeDef(inside, { ports: [{ name: "nope", side: "left" }] }))).toContain("Pin nope is missing from the circuit.");
     // pins shorted together
     const shorted = dividerInside();

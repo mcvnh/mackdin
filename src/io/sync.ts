@@ -8,7 +8,7 @@
  * changed on another device since it was opened (Save then asks which version to keep).
  */
 import type { Circuit } from "../model/types";
-import { useStore } from "../store/store";
+import { atRest, useStore } from "../store/store";
 import { signedIn, useAuth } from "./auth";
 import { cloudStore } from "./cloud";
 import { ConflictError, LimitError } from "./circuitStore";
@@ -30,8 +30,8 @@ let opened: { cid: string; circuit: Circuit } | null = null;
 function wanted(): boolean {
   const s = useStore.getState();
   if (!signedIn() || s.viewing || s.embed || stopped.has(s.cid)) return false;
-  if (s.doc) return s.doc.where === "cloud" && fingerprint(s.circuit) !== s.doc.saved;
-  return s.circuit.parts.length > 0 && opened?.cid === s.cid && s.circuit !== opened.circuit;
+  if (s.doc) return s.doc.where === "cloud" && fingerprint(atRest(s)) !== s.doc.saved;
+  return s.circuit.parts.length > 0 && opened?.cid === s.cid && atRest(s) !== opened.circuit;
 }
 
 function schedule() {
@@ -44,7 +44,9 @@ export async function syncNow(): Promise<void> {
   if (running || !wanted()) return;
   running = true;
   const { showToast } = useStore.getState();
-  let { circuit, doc, cid } = useStore.getState();
+  let { doc, cid } = useStore.getState();
+  // without what is held down at this moment
+  let circuit = atRest(useStore.getState());
   /** still the same board, open for editing */
   const same = () => {
     const s = useStore.getState();
@@ -59,7 +61,7 @@ export async function syncNow(): Promise<void> {
         doc = { id: e.id, where: "cloud", updated: e.updated, saved: fingerprint(e.circuit) };
         useStore.setState({ doc });
       }
-      ({ circuit } = useStore.getState());
+      circuit = atRest(useStore.getState());
     }
     const saved = fingerprint(circuit);
     const e = doc ? await cloudStore.put(circuit, doc.id, { base: doc.updated }) : await cloudStore.put(circuit, cid, { create: true });

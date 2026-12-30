@@ -232,7 +232,9 @@ export function tranMeasures(t: number[], y: number[], unit: string, afterGap?: 
     out.push(["Frequency", `${eng(1 / per, "Hz", 4)} (T ${eng(per, "s", 3)})`, 1 / per, "Hz"]);
     const r0 = rises[rises.length - 2];
     const f0 = falls.find((x) => x > r0);
-    if (f0 !== undefined && f0 < rises[rises.length - 1]) out.push(["Duty", `${((100 * (f0 - r0)) / per).toFixed(1)} %`, (100 * (f0 - r0)) / per, "%"]);
+    // of the last whole cycle, by its own length: cycles can differ a little
+    const last = rises[rises.length - 1];
+    if (f0 !== undefined && f0 < last) out.push(["Duty", `${((100 * (f0 - r0)) / (last - r0)).toFixed(1)} %`, (100 * (f0 - r0)) / (last - r0), "%"]);
   }
   // the first rising edge: 10–90 % time, and how far it overshoots the level it settles at
   if (pp <= RELTOL * level) return out;

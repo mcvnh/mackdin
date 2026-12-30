@@ -312,7 +312,7 @@ export function stressesOf(p: PartInstance): Stress[] {
   const vrrm = VRRM[model];
   if ((p.type === "diode" || p.type === "schottky") && vrrm)
     return [{ pins: [1, 0], max: vrrm, what: "reverse voltage", advice: `a ${model.replace(/^D/, "")} is rated for ${vrrm} V: use a higher-voltage diode (a 1N4004 takes 400 V).` }];
-  if (p.type === "led") return [{ pins: [1, 0], max: LED_REVERSE_V, what: "on it the wrong way round", advice: "it stays dark, and a real LED can be damaged. Turn it around: its anode (the flat side of the triangle) goes to the more positive side." }];
+  if (p.type === "led") return [{ pins: [1, 0], max: LED_REVERSE_V, what: "on it the wrong way round", advice: "it stays dark, and a real LED can be damaged. Its anode (the flat side of the triangle) goes to the more positive side: select it and choose Swap connections." }];
   const mos = POWER_MOS[model] ?? SMALL_MOS[model];
   if ((p.type === "nmos" || p.type === "pmos") && mos) {
     // pins D, G, S; a P-channel's voltages are the other way round

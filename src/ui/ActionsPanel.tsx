@@ -39,7 +39,7 @@ export function ActionsPanel({ embed = false }: { embed?: boolean } = {}) {
   const held = useRef<{ id: string; code: string | null; } | null>(null);
 
   const release = () => {
-    if (held.current) useStore.getState().release();
+    if (held.current) useStore.getState().release(held.current.id);
     held.current = null;
   };
   const press = (id: string, code: string | null, key?: Record<string, string>) => {

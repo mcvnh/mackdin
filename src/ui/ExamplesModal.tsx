@@ -1,3 +1,4 @@
+import { mayReplace } from "./duplicate";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store/store";
 import { EXAMPLES, type Example } from "../io/examples";
@@ -80,7 +81,8 @@ function ExampleList() {
     listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [chosen?.ex.id]);
 
-  const open = (e: Entry) => {
+  const open = async (e: Entry) => {
+    if (!(await mayReplace(`Open “${e.ex.title}”?`, "Save & open"))) return;
     load(e.ex.build(), { keepHistory: true });
     set({ modal: null, traces: {} });
     requestAnimationFrame(() => {

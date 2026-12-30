@@ -164,7 +164,7 @@ export function subckt(d: ComponentDef): { text: string; includes: string[]; top
   });
   nodes.forEach((n, i) => {
     if (!n) errors.push(`Pin ${d.ports[i].name} is missing from the circuit.`);
-    else if (n === "0") errors.push(`Pin ${d.ports[i].name} is connected to ground.`);
+    else if (n === "0") errors.push(`Pin ${d.ports[i].name} is connected to ground, which every circuit shares: delete that Component pin, the component doesn't need it.`);
   });
   const seen = new Map<string, string>();
   nodes.forEach((n, i) => {
@@ -433,7 +433,7 @@ export function validateComponent(d: ComponentDef): string[] {
   const names = new Set<string>();
   for (const p of d.ports) {
     if (!/^[A-Za-z_][A-Za-z0-9_+-]{0,30}$/.test(p.name)) errs.push(`Pin name “${p.name}” must start with a letter and use only letters, digits, _ + or -.`);
-    else if (names.has(p.name.toLowerCase())) errs.push(`Two pins are both named “${p.name}”.`);
+    else if (names.has(p.name.toLowerCase()) && !errs.some((e) => e.startsWith(`Several pins are named “${p.name}”`))) errs.push(`Several pins are named “${p.name}”, which joins them: select a Component pin on the board and change its Pin name.`);
     names.add(p.name.toLowerCase());
   }
   for (const p of d.params) {

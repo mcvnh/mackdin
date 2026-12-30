@@ -3,6 +3,7 @@ import { useStore } from "../store/store";
 import { runMain, runSignature } from "../sim/runner";
 import { finishLesson, finishedLessons, LESSONS, type LessonState, type LessonStep } from "../lessons/lessons";
 import { fitView } from "./shortcuts";
+import { mayReplace } from "./duplicate";
 
 /** Put a lesson's circuit on the board (undo brings back what was there) and start it. */
 export function startLesson(id: string) {
@@ -17,6 +18,35 @@ export function startLesson(id: string) {
   requestAnimationFrame(() => requestAnimationFrame(fitView));
   // (with Live on, the results also come by themselves)
   if (!l.quiet && st.engineReady) void runMain();
+}
+
+/** From a button: asks first if that would replace unsaved work. */
+export async function chooseLesson(id: string) {
+  const l = LESSONS.find((x) => x.id === id);
+  if (l && (await mayReplace(`Start the lesson “${l.title}”?`, "Save & start"))) startLesson(id);
+}
+
+const LESSON_KEY = "mackdin:lesson";
+/** The lesson goes on after a reload, on the same board. */
+export function keepLesson() {
+  try {
+    const v = JSON.parse(localStorage.getItem(LESSON_KEY) ?? "null");
+    const l = LESSONS.find((x) => x.id === v?.id);
+    const { cid, viewing } = useStore.getState();
+    if (l && !viewing && v.cid === cid && Number.isInteger(v.step) && v.step >= 0 && v.step < l.steps.length) useStore.setState({ lesson: { id: l.id, step: v.step, cid } });
+  } catch {
+    /* storage blocked or damaged: no lesson to go on with */
+  }
+  useStore.subscribe((s, p) => {
+    // a link on top of the board doesn't end it
+    if (s.lesson === p.lesson || s.viewing) return;
+    try {
+      if (s.lesson) localStorage.setItem(LESSON_KEY, JSON.stringify(s.lesson));
+      else localStorage.removeItem(LESSON_KEY);
+    } catch {
+      /* storage blocked */
+    }
+  });
 }
 
 /** The lesson in progress, on a card over the board. It ends when another circuit is opened. */
@@ -87,7 +117,7 @@ function Card({ lessonId, step }: { lessonId: string; step: number }) {
               </button>
             )}
             {over && (
-              <button className="btn small primary" onClick={() => (next ? startLesson(next.id) : set({ modal: { kind: "examples", tab: "lessons" } }))}>
+              <button className="btn small primary" onClick={() => (next ? void chooseLesson(next.id) : set({ modal: { kind: "examples", tab: "lessons" } }))}>
                 {next ? `Next lesson: ${next.title}` : "All lessons"}
               </button>
             )}
@@ -189,7 +219,7 @@ export function LessonList() {
                 {l.goal} About {l.minutes} minutes.
               </p>
             </div>
-            <button className="btn" aria-label={`Start the lesson ${l.title}`} onClick={() => startLesson(l.id)}>
+            <button className="btn" aria-label={`Start the lesson ${l.title}`} onClick={() => void chooseLesson(l.id)}>
               {finished.has(l.id) ? "Again" : "Start"}
             </button>
           </li>

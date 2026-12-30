@@ -78,7 +78,7 @@ Copies you already placed **keep their old version**, so finished circuits don't
 | Add at least one Component pin to the circuit | Place a **Component pin** at each outside connection |
 | Pin … is connected to ground | Remove that pin. Ground is already shared |
 | Pins … and … are connected together | Keep only one of them |
-| Two pins are both named … | Rename one |
+| Several pins are named … | Select one of those Component pins on the board and change its **Pin name** |
 | Give parameter … a default value | Fill in its box under **Settings** |
 | No model found | Paste from `.subckt` to `.ends`, or a whole `.model` line |
 
