@@ -8,7 +8,7 @@ _INPUT_ONLY = (34, 35, 36, 39)
 _FLASH = (6, 7, 8, 9, 10, 11)
 _GPIO = (0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33) + _INPUT_ONLY
 _ANALOG = (36, 39, 32, 33, 34, 35, 4, 0, 2, 15, 13, 12, 14, 27, 25, 26)
-_LIMIT = "isn't simulated. The simulated ESP32 has Pin, ADC, PWM, I2C, Timer, time and print()"
+_LIMIT = "isn't simulated. The simulated ESP32 has Pin, ADC, DAC, PWM, I2C, SPI, Timer, time and print()"
 
 
 # interrupts: GPIO -> [handler, edges that call it, its Pin], and timers that run
@@ -421,6 +421,117 @@ def _disable_irq():
 def _enable_irq(state=True):
     _now[1] = bool(state)
     _pass(0)
+
+
+class DAC:
+    def __init__(self, id, *, bits=8):
+        self._n = n = _number(id)
+        if n not in (25, 26):
+            raise ValueError("GPIO %d has no analog output: use 25 or 26, or PWM" % n)
+        self.write(0)
+
+    def write(self, value):
+        if not 0 <= value <= 255:
+            raise ValueError("value must be from 0 to 255")
+        _hw.dac(self._n, value / 255)
+        _pass(0)
+
+    def __repr__(self):
+        return "DAC(Pin(%d))" % self._n
+
+
+# SPI by real edges on the pins, so whatever is wired to them hears it
+class SoftSPI:
+    MSB = 0
+    LSB = 1
+
+    def __init__(self, baudrate=500000, *, polarity=0, phase=0, bits=8, firstbit=0, sck=None, mosi=None, miso=None):
+        if sck is None or mosi is None or miso is None:
+            raise ValueError("must specify all of sck/mosi/miso")
+        self._set(baudrate, polarity, phase, bits, firstbit, sck, mosi, miso)
+
+    def _set(self, baudrate, polarity, phase, bits, firstbit, sck, mosi, miso):
+        if bits != 8:
+            raise ValueError("bits must be 8")
+        if firstbit not in (0, 1):
+            raise ValueError("firstbit must be SPI.MSB or SPI.LSB")
+        if baudrate <= 0:
+            raise ValueError("baudrate must be over 0")
+        self._sck, self._mosi, self._miso = [None if p is None else _number(p) for p in (sck, mosi, miso)]
+        for n in (self._sck, self._mosi):
+            if n in _INPUT_ONLY:
+                raise ValueError("GPIO %d can only be an input: SPI drives sck and mosi" % n)
+        # a pin change takes 1 us here
+        if baudrate > 250000:
+            _hw.note("SPI runs at 250 kHz at most here. The bytes are the same as on a real board, only slower.")
+        self._half = max(2, int(500000 / baudrate + 0.5))
+        self._pol = 1 if polarity else 0
+        self._pha = 1 if phase else 0
+        self._lsb = firstbit
+        _hw.pin(self._sck, self._pol, 0)
+        if self._mosi is not None:
+            _hw.pin(self._mosi, 0, 0)
+        if self._miso is not None:
+            _hw.pin(self._miso, 2, 0)
+        _pass(0)
+
+    def init(self, baudrate=None, *, polarity=None, phase=None, bits=8, firstbit=None, sck=None, mosi=None, miso=None):
+        old = lambda new, was: was if new is None else new
+        self._set(500000 / self._half if baudrate is None else baudrate, old(polarity, self._pol), old(phase, self._pha), bits, old(firstbit, self._lsb), old(sck, self._sck), old(mosi, self._mosi), old(miso, self._miso))
+
+    def deinit(self):
+        for n in (self._sck, self._mosi):
+            if n is not None:
+                _hw.pin(n, 2, 0)
+        _pass(0)
+
+    def _byte(self, v, read):
+        got = 0
+        lead, h = 1 - self._pol, self._half
+        for k in range(8):
+            k = k if self._lsb else 7 - k
+            if self._pha:
+                _hw.pin(self._sck, lead, 0)
+            if self._mosi is not None:
+                _hw.pin(self._mosi, v >> k & 1, 0)
+            _hw.skip(h - 1 - self._pha if self._mosi is not None else h - self._pha)
+            # both sides read at this edge
+            if read and self._miso is not None:
+                got |= int(_read(self._miso, False)) << k
+            _hw.pin(self._sck, self._pol if self._pha else lead, 0)
+            _hw.skip(h - 1)
+            if not self._pha:
+                _hw.pin(self._sck, self._pol, 0)
+        _pass(0)
+        return got
+
+    def write(self, buf):
+        for v in bytes(buf):
+            self._byte(v, False)
+
+    def read(self, nbytes, write=0):
+        return bytes([self._byte(write, True) for _ in range(nbytes)])
+
+    def readinto(self, buf, write=0):
+        for i in range(len(buf)):
+            buf[i] = self._byte(write, True)
+
+    def write_readinto(self, write_buf, read_buf):
+        if len(write_buf) != len(read_buf):
+            raise ValueError("buffers must be the same length")
+        for i, v in enumerate(bytes(write_buf)):
+            read_buf[i] = self._byte(v, True)
+
+
+class SPI(SoftSPI):
+    # sck, mosi and miso each of the two controllers uses by itself
+    _own = {1: (14, 13, 12), 2: (18, 23, 19)}
+
+    def __init__(self, id, baudrate=1000000, *, polarity=0, phase=0, bits=8, firstbit=0, sck=None, mosi=None, miso=None):
+        own = SPI._own.get(id)
+        if own is None:
+            raise ValueError("SPI(%s) doesn't exist: use 1 or 2" % id)
+        self._set(baudrate, polarity, phase, bits, firstbit, own[0] if sck is None else sck, own[1] if mosi is None else mosi, own[2] if miso is None else miso)
 
 
 class I2C:
@@ -1001,7 +1112,7 @@ def _sleep_s(s):
     _pass(s * 1000000)
 
 
-machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
+machine = _Module("machine", Pin=Pin, ADC=ADC, PWM=PWM, I2C=I2C, SoftI2C=I2C, SPI=SPI, SoftSPI=SoftSPI, DAC=DAC, Timer=Timer, Signal=Signal, time_pulse_us=_time_pulse_us, bitstream=_bitstream, disable_irq=_disable_irq, enable_irq=_enable_irq, freq=lambda *a: 160000000)
 time = _Module(
     "time",
     sleep=_sleep_s,
@@ -1060,7 +1171,7 @@ def _input(*a):
 
 
 _MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "onewire", "ds18x20", "_thread")
-_PARTS = ("SPI", "SoftSPI", "UART", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
+_PARTS = ("UART", "RTC", "WDT", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
 
 
 def _hint(e):

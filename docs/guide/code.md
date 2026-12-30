@@ -29,8 +29,10 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | --- | --- |
 | `machine.Pin` | `IN`, `OUT`, `OPEN_DRAIN`, `PULL_UP`, `PULL_DOWN`, `value()`, `on()`, `off()`, `toggle()`, `irq()` |
 | `machine.ADC` | `read()`, `read_u16()`, `read_uv()`, `atten()`, `width()` |
+| `machine.DAC` | `write()`, 0 to 255, on GPIO 25 and 26 |
 | `machine.PWM` | `freq()`, `duty()`, `duty_u16()`, `duty_ns()`, `deinit()` |
 | `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
+| `machine.SPI`, `SoftSPI` | `write()`, `read()`, `readinto()`, `write_readinto()`, in all four modes |
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
 | `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
 | `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
@@ -42,7 +44,7 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
 
-**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, and Arduino C++. A program that uses one of them stops with a message that says so.
+**Not simulated:** Wi-Fi, Bluetooth, serial ports, and Arduino C++. A program that uses one of them stops with a message that says so.
 
 ## The pins
 
@@ -57,6 +59,7 @@ The names are those of MicroPython on a real ESP32, so you can copy the code to 
 
 - A pin gives 0 V or the board's supply, 3.3 V. Keep its current under 20 mA: 40 mA is the most it can give, and it can take less than that, about 28 mA. Drive motors, relays and lamps through a transistor.
 - **More than 3.6 V on a pin damages a real board.** MackDin puts a warning on the board when that happens.
+- An analog output, `DAC(Pin(25))` or 26, gives a steady voltage: `write(128)` is half the supply. On a real board it is weak: follow it with an op-amp to drive more than a few kΩ. The simulated one is as strong as a digital pin.
 - An analog input reads up to 3.3 V, as in MicroPython 1.26 and later. In older versions it reads only up to about 1 V unless you create it with `atten=ADC.ATTN_11DB`, so it is safest to always write that. The simulated input is ideal; a real one is less exact, most of all near 0 V and 3.3 V.
 - Some boards print **VP**, **VN**, **TX** and **RX** at pins 36, 39, 1 and 3. On boards with a WROVER module, 16 and 17 are taken.
 - **EN** resets the board. Pull it low and the program stops; let go and it starts again.
@@ -122,6 +125,19 @@ def send(byte):
 send(0b00000101)  # QA and QC high
 ```
 
+The board can also send the bits by itself, over SPI. The pins above are those of `SPI(2)`:
+
+```python
+from machine import Pin, SPI
+
+spi = SPI(2, baudrate=100000)
+latch = Pin(5, Pin.OUT, value=0)
+spi.write(bytes([0b00000101]))
+latch.on()
+latch.off()
+```
+
+- SPI runs at 250 kHz at most here. The bytes are the same as on a real board, only slower.
 - Power it from **3V3**, so that it understands the board's 3.3 V.
 - Connect **OE̅** to ground and **SRCLR̅** to **3V3**.
 - All its outputs together may give 70 mA: 8 LEDs with 8 mA each.

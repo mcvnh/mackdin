@@ -318,7 +318,9 @@ describe("mistakes in a program", () => {
     ["from machine import PWM, Pin\nPWM(Pin(4), freq=100000)", /over 20 kHz/],
     ["import network", /ImportError[^]*The module network isn't simulated/],
     ["from machine import UART", /machine\.UART isn't simulated/],
-    ["import machine\nmachine.SPI(1)", /machine\.SPI isn't simulated/],
+    ["import machine\nmachine.UART(1)", /machine\.UART isn't simulated/],
+    ["import machine\nmachine.SPI(0)", /use 1 or 2/],
+    ["import machine\nmachine.DAC(4)", /GPIO 4 has no analog output: use 25 or 26/],
     ["from machine import Pin\nPin(4).irq(handler=3)", /handler must be a function/],
     ["from machine import Timer\nTimer(0).init(freq=50000)", /over 10 kHz/],
     ["from machine import Timer\nimport time\ndef tick(t):\n  1/0\nTimer(0, period=5, callback=tick)\ntime.sleep(1)", /line 4[^]*ZeroDivisionError/],
@@ -576,6 +578,64 @@ it("the shift register example shows its digits, in order", async () => {
   const shown = latched[0].map((_, i) => latched.reduce((s, v, k) => s | (v[i] > 0.5 ? 1 << k : 0), 0)).filter((v, i, a) => v !== a[i - 1]);
   expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
 }, 30_000);
+
+describe("SPI", () => {
+  it("drives a real 74HC595 by the default pins of SPI(2)", async () => {
+    const c = EXAMPLES.find((e) => e.id === "esp32-shift-register")!.build();
+    const r = await run(c, `from machine import Pin, SPI
+import time
+spi = SPI(2, baudrate=100000)
+latch = Pin(5, Pin.OUT, value=0)
+for b in (0xA5, 0x3C, 0x01):
+  spi.write(bytes([b]))
+  latch.on(); latch.off()
+  time.sleep_ms(4)
+  print(b)`, undefined, 1e-3);
+    expect(r.error).toBeNull();
+    const seen = r.events.flatMap((e) => (e.type === "chunk" ? e.names ?? [] : []));
+    const latched = Array.from({ length: 8 }, (_, k) => r.v(seen.find((n) => n.endsWith(`_o${k}d)`))!.slice(2, -1)));
+    const shown = latched[0].map((_, i) => latched.reduce((s, v, k) => s | (v[i] > 0.5 ? 1 << k : 0), 0)).filter((v, i, a) => v !== a[i - 1]);
+    expect(shown.filter((v) => v !== 0)).toEqual([0xa5, 0x3c, 0x01]);
+  });
+
+  it("samples at the right edge in all four modes, both bit orders, and reads what comes back", async () => {
+    const { c } = withBoard({ GND: "0", "14": "clk", "13": "d", "12": "q" }, {}, (b) => {
+      R(b, "d", "q", "100");
+      R(b, "clk", "0", "10k");
+    });
+    const r = await run(c, `from machine import SPI, SoftSPI, Pin
+for mode in range(4):
+  s = SPI(1, 50000, polarity=mode >> 1, phase=mode & 1, firstbit=SPI.LSB if mode == 2 else SPI.MSB)
+  back = bytearray(2)
+  s.write_readinto(b"\\xc1\\x5e", back)
+  print(back)
+s = SoftSPI(baudrate=50000, sck=Pin(14), mosi=Pin(13), miso=Pin(12))
+print(s.read(1, 0x81), SPI(1, baudrate=10000000).read(1))`);
+    expect(r.error).toBeNull();
+    expect(r.out.slice(0, 4)).toEqual(Array(4).fill("bytearray(b'\\xc1^')"));
+    expect(r.out.join("\n")).toContain("b'\\x81' b'\\x00'");
+    expect(r.out.join("\n")).toContain("250 kHz at most");
+    // the clock of the first byte in mode 0: 8 pulses, each bit 20 µs long
+    const up = rises(r.t, r.v("clk")).slice(0, 8);
+    for (let k = 1; k < 8; k++) expect((up[k] - up[k - 1]) * 1e6).toBeGreaterThan(19);
+  });
+
+  it("an analog output gives its share of 3.3 V, and stops when the pin is used otherwise", async () => {
+    const { c } = withBoard({ GND: "0", "25": "a", "32": "a" }, {}, (b) => R(b, "a", "0", "10k"));
+    const r = await run(c, `from machine import Pin, DAC, ADC
+import time
+d = DAC(Pin(25))
+for v in (0, 64, 128, 255):
+  d.write(v)
+  time.sleep_ms(1)
+  print(round(ADC(32).read_uv() / 1000))
+Pin(25, Pin.OUT, value=0)
+time.sleep_ms(1)
+print(round(ADC(32).read_uv() / 1000))`);
+    expect(r.error).toBeNull();
+    [0, 828, 1656, 3300, 0].forEach((mv, k) => expect(Math.abs(Number(r.out[k]) - mv), r.out[k]).toBeLessThan(15));
+  });
+});
 
 describe("DHT sensors", () => {
   const wired = (params: Record<string, string>, more: (b: NetBuilder) => void = () => {}, vcc = "v") =>

@@ -134,6 +134,15 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ops.push([since, "pwm", gpio, freq, duty]);
       since += 1;
     },
+    // an analog output: a share of the supply
+    dac(gpio, share) {
+      ops.push([since, "dac", gpio, share]);
+      since += 1;
+    },
+    // let time pass before the next pin change, without stopping
+    skip(us) {
+      since += us;
+    },
     text(s) {
       put(s);
       since += s.length * 87;

@@ -2,14 +2,14 @@
  * What the program's sandbox and the simulation say to each other. The sandbox runs somebody's code, so
  * everything from it is checked here before it is used: numbers in range, and nothing else gets through.
  */
-import { ADC_GPIOS, GPIO_PINS, inputOnly } from "../parts/esp32";
+import { ADC_GPIOS, DAC_GPIOS, GPIO_PINS, inputOnly } from "../parts/esp32";
 
 /** 0 and 1 drive the pin, 2 lets go of it */
 export type Drive = 0 | 1 | 2;
 /** 0 none, 1 down, 2 up (as machine.Pin numbers them) */
 export type Pull = 0 | 1 | 2;
 
-export type PinOp = { at: number; gpio: number } & ({ kind: "pin"; drive: Drive; pull: Pull } | { kind: "pwm"; freq: number; duty: number });
+export type PinOp = { at: number; gpio: number } & ({ kind: "pin"; drive: Drive; pull: Pull } | { kind: "pwm"; freq: number; duty: number } | { kind: "dac"; share: number });
 
 /** The program has stopped until the simulation is `wait` µs further. */
 export interface Ask {
@@ -64,6 +64,7 @@ function parseOp(raw: unknown, wait: number): PinOp | null {
   if (!num(at, 0, wait) || !num(gpio, 0, 39) || !GPIO_PINS.has(gpio)) return null;
   if (kind === "pin" && isDrive(a) && isDrive(b)) return inputOnly(gpio) && (a !== 2 || b !== 0) ? null : { at, gpio, kind, drive: a, pull: b };
   if (kind === "pwm" && num(a, 1, MAX_PWM) && num(b, 0, 1) && !inputOnly(gpio)) return { at, gpio, kind, freq: a, duty: b };
+  if (kind === "dac" && num(a, 0, 1) && DAC_GPIOS.includes(gpio)) return { at, gpio, kind, share: a };
   return null;
 }
 

@@ -895,7 +895,7 @@ The classic 555 timer. A low TRIG (below 1/3 of VCC) sets the output high; a hig
 
 ### ESP32 board (DevKitC)
 
-An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, NeoPixel strips, interrupts, timers, time and print(). Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
+An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, NeoPixel strips, interrupts, timers, SPI, analog outputs, time and print(). Wi-Fi, Bluetooth and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.
 
 **Type** `esp32` · **Pins** `3V3`, `EN`, `36`, `39`, `34`, `35`, `32`, `33`, `25`, `26`, `27`, `14`, `12`, `GND`, `13`, `D2`, `D3`, `CMD`, `5V`, `GND2`, `23`, `22`, `1`, `3`, `21`, `GND3`, `19`, `18`, `5`, `17`, `16`, `4`, `0`, `2`, `15`, `D1`, `D0`, `CLK`
 

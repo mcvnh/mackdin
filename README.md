@@ -270,7 +270,7 @@ There are 27 ready-made circuits under **Examples**. Search them by name, part o
 
 ### Programming an ESP32 board
 
-Place an **ESP32 board**, wire it, double-click it to write MicroPython, and press **Run code**: the program and the circuit then run together in real time. It has digital pins, analog inputs, PWM, interrupts, timers, NeoPixel strips, I2C with an OLED display and a temperature sensor, DHT22 and distance sensors, servos, `asyncio`, `time` and `print()`; Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. The [guide](docs/guide/code.md) has the details. The program runs in a sandboxed frame, and only when you press the button.
+Place an **ESP32 board**, wire it, double-click it to write MicroPython, and press **Run code**: the program and the circuit then run together in real time. It has digital pins, analog inputs, analog outputs, PWM, SPI, interrupts, timers, NeoPixel strips, I2C with an OLED display and a temperature sensor, DHT22 and distance sensors, servos, `asyncio`, `time` and `print()`; Wi-Fi, Bluetooth and Arduino C++ aren't simulated. The [guide](docs/guide/code.md) has the details. The program runs in a sandboxed frame, and only when you press the button.
 
 ### Lessons
 

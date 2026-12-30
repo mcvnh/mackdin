@@ -36,6 +36,8 @@ interface PinState {
   drive: Drive;
   pull: Pull;
   pwm: { freq: number; duty: number; from: number } | null;
+  /** the analog output's share of the supply */
+  dac?: number;
 }
 const EDGE = 1e-7;
 
@@ -57,6 +59,7 @@ function electrical(s: PinState, origin: number, vdd: number): { r: number; puls
     const from = s.pwm.from - origin;
     return { r: R_DRIVE, v: 0, pulse: [0, vdd, from < 0 ? from % T : from, EDGE, EDGE, on - EDGE, T] };
   }
+  if (s.dac !== undefined) return steady(R_DRIVE, s.dac * vdd);
   if (s.drive !== 2) return steady(R_DRIVE, s.drive ? vdd : 0);
   if (s.pull) return steady(R_PULL, s.pull === 2 ? vdd : 0);
   return steady(R_FLOAT, 0);
@@ -126,7 +129,7 @@ export class PinBank {
   set(op: PinOp, t: number): boolean {
     this.waiting.delete(op.gpio);
     const was = this.of(op.gpio);
-    if (op.kind === "pin" && !was.pwm && was.drive === op.drive && was.pull === op.pull) return false;
+    if (op.kind === "pin" && !was.pwm && was.dac === undefined && was.drive === op.drive && was.pull === op.pull) return false;
     if (op.kind === "pwm" && was.pwm?.freq === op.freq) {
       const { from, duty } = was.pwm;
       if (duty === op.duty) return false;
@@ -135,8 +138,10 @@ export class PinBank {
       this.waiting.set(op.gpio, { op, at: from + Math.ceil((t - from) / T + 1e-6) * T - (duty >= 1 ? 0 : 2e-7) });
       return false;
     }
+    if (op.kind === "dac" && was.dac === op.share) return false;
     this.leave(op.gpio, t);
-    this.states.set(op.gpio, op.kind === "pin" ? { drive: op.drive, pull: op.pull, pwm: null } : { drive: 2, pull: 0, pwm: { freq: op.freq, duty: op.duty, from: t + EDGE } });
+    if (op.kind === "dac") this.states.set(op.gpio, { drive: 2, pull: 0, pwm: null, dac: op.share });
+    else this.states.set(op.gpio, op.kind === "pin" ? { drive: op.drive, pull: op.pull, pwm: null } : { drive: 2, pull: 0, pwm: { freq: op.freq, duty: op.duty, from: t + EDGE } });
     return true;
   }
 
@@ -183,7 +188,7 @@ export class PinBank {
   supply(v: number, t: number): number[] {
     if (Math.abs(v - this.vdd) < 0.02 * VDD) return [];
     this.vdd = v;
-    const out = [...this.states].filter(([, s]) => s.pwm || s.drive === 1 || (s.drive === 2 && s.pull === 2)).map(([g]) => g);
+    const out = [...this.states].filter(([, s]) => s.pwm || s.dac || s.drive === 1 || (s.drive === 2 && s.pull === 2)).map(([g]) => g);
     for (const g of out) this.leave(g, t);
     return out;
   }
@@ -192,13 +197,14 @@ export class PinBank {
   open(gpio: number, t: number): number {
     const s = this.of(gpio);
     if (s.pwm) return ((((t - s.pwm.from) * s.pwm.freq) % 1) + 1) % 1 < s.pwm.duty ? this.vdd : 0;
+    if (s.dac !== undefined) return s.dac * this.vdd;
     return s.drive === 1 || (s.drive === 2 && s.pull === 2) ? this.vdd : 0;
   }
 
   /** True when nothing decides a pin's level: it isn't driven or pulled. */
   adrift(gpio: number): boolean {
     const s = this.of(gpio);
-    return s.drive === 2 && !s.pull && !s.pwm;
+    return s.drive === 2 && !s.pull && !s.pwm && s.dac === undefined;
   }
 
   /** The voltage at which a pin that reads `l` starts to read the other level. */

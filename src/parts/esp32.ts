@@ -105,6 +105,8 @@ export const PIN_EN = index("en")[0];
 export const GPIO_PINS = new Map(BOARD_PINS.flatMap((q, i) => (q.gpio !== undefined && q.kind !== "flash" ? [[q.gpio, i] as const] : [])));
 export const inputOnly = (gpio: number) => BOARD_PINS[GPIO_PINS.get(gpio) ?? -1]?.kind === "in";
 /** GPIOs with an analog input: ADC1 and ADC2. */
+/** the analog outputs */
+export const DAC_GPIOS = [25, 26];
 export const ADC_GPIOS = new Set([36, 39, 32, 33, 34, 35, 4, 0, 2, 15, 13, 12, 14, 27, 25, 26]);
 /** GPIOs the board's USB serial port uses. */
 export const SERIAL_GPIOS = new Set([1, 3]);
@@ -196,7 +198,7 @@ export const esp32: PartDef = {
   prefix: "U",
   keywords: ["esp32", "microcontroller", "mcu", "micropython", "python", "code", "program", "devkit", "devkitc", "arduino", "gpio", "iot", "nodemcu", "wroom"],
   description:
-    "An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, NeoPixel strips, interrupts, timers, time and print(). Wi-Fi, Bluetooth, SPI and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.",
+    "An ESP32-DevKitC V4 you program in MicroPython. Double-click it to open its code, then press Run code: the program sets and reads the pins while the circuit runs, so a button on the schematic reaches the code, and an LED follows it. It has digital pins with pull-ups and pull-downs, analog inputs, PWM, I2C, NeoPixel strips, interrupts, timers, SPI, analog outputs, time and print(). Wi-Fi, Bluetooth and Arduino C++ aren't simulated. Pins work at 3.3 V: 5 V on one would damage a real board. GPIO 34, 35, 36 and 39 are inputs only, and the pins marked CLK, CMD and D0 to D3 belong to the board's flash memory. In Steady mode and in the other analyses the code doesn't run and every pin is an open input.",
   pins: [...LEFT.map((q, k) => ({ name: q.name, x: -X, y: y(k) })), ...RIGHT.map((q, k) => ({ name: q.name, x: X, y: y(k) }))],
   box: { x: -X, y: -115, w: 2 * X, h: 220 },
   symbol,
