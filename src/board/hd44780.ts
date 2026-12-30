@@ -38,19 +38,35 @@ export class Lcd1602 {
   /** after power-up it listens to eight wires, of which four are connected; the program then tells it to use four */
   private nibbles = false;
   private high: number | null = null;
+  /** the program reads the second half of a byte */
+  private second = false;
   /** 3.3 V on a 5 V display: it works, but nobody can read it */
   faint = false;
 
   write(b: Uint8Array) {
     for (const v of b) {
       // it takes what is on the wires when E falls
-      if (this.port & E && !(v & E) && !(this.port & RW)) this.take(this.port >> 4, (this.port & RS) !== 0);
+      if (this.port & E && !(v & E)) {
+        const data = (this.port & RS) !== 0;
+        if (!(this.port & RW)) this.take(this.port >> 4, data);
+        else if (this.nibbles) {
+          this.second = !this.second;
+          if (!this.second && data) this.move(this.step);
+        }
+      }
       this.port = v;
     }
   }
 
   read(n: number) {
-    return new Uint8Array(n).fill(this.port);
+    let v = this.port;
+    if (v & RW && v & E) {
+      // it answers on the four wires: its text, or that it isn't busy (the highest bit) and where it is
+      const place = this.toOwn ? this.at : this.at < 40 ? this.at : this.at + 24;
+      const all = v & RS ? (this.toOwn ? this.own : this.text)[this.at] : place;
+      v &= ((this.second ? all & 15 : all >> 4) << 4) | 15;
+    }
+    return new Uint8Array(n).fill(v);
   }
 
   private take(four: number, data: boolean) {

@@ -143,6 +143,9 @@ export class Lm75 implements Device {
   }
 }
 
+/** At this supply (V) nobody can read what is on an LCD. */
+const tooFaint = (p: PartInstance, supply: number) => lcdNeeds5V(p) && supply < 4.2;
+
 export class I2cBus {
   private devices = new Map<string, Device>();
   private changed = new Set<string>();
@@ -171,7 +174,7 @@ export class I2cBus {
     for (const { p, pins, k } of awake) {
       const d = this.device(p);
       if (d instanceof Lcd1602) {
-        d.faint = lcdNeeds5V(p) && volt(pins[k.vcc]) - volt(pins[k.gnd]) < 4.2;
+        d.faint = tooFaint(p, volt(pins[k.vcc]) - volt(pins[k.gnd]));
         if (d.faint) note(`lcd-faint-${p.id}`, `${p.name} answers, but it is made for 5 V: at this supply its text is too faint to read.`);
       }
       if (t.write.length) d.write(t.write);
@@ -192,7 +195,15 @@ export class I2cBus {
     for (const id of this.devices.keys()) {
       const p = c.parts.find((q) => q.id === id);
       const pins = p && nl.nets.pinNets.get(id);
-      if (pins && I2C_TYPES.has(p.type) && volt(pins[I2C_PINS[p.type].vcc]) - volt(pins[I2C_PINS[p.type].gnd]) >= V_MIN) continue;
+      const supply = pins && I2C_TYPES.has(p.type) ? volt(pins[I2C_PINS[p.type].vcc]) - volt(pins[I2C_PINS[p.type].gnd]) : 0;
+      if (supply >= V_MIN) {
+        const d = this.devices.get(id);
+        if (d instanceof Lcd1602 && d.faint !== tooFaint(p!, supply)) {
+          d.faint = !d.faint;
+          this.changed.add(id);
+        }
+        continue;
+      }
       this.devices.delete(id);
       this.changed.add(id);
     }

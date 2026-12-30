@@ -512,7 +512,8 @@ class SoftSPI:
         return got
 
     def write(self, buf):
-        for v in bytes(buf):
+        # only what has bytes, as on a board: bytes(5) would be five zeros
+        for v in buf.encode() if isinstance(buf, str) else bytes(memoryview(buf)):
             self._byte(v, False)
 
     def read(self, nbytes, write=0):
