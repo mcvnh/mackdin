@@ -750,6 +750,12 @@ test("a sweep of two values keeps its plot in view, with the worst-case table un
   await panel.getByRole("button", { name: /Run simulation/ }).click();
   const table = page.getByRole("table", { name: "Worst case across the sweep" });
   await expect(table).toBeVisible();
+  // a column of the user's choice, with the run it is lowest and highest in
+  await table.getByLabel("Add a measurement to the table").selectOption("RMS");
+  await expect(table.getByRole("columnheader", { name: /^RMS/ })).toBeVisible();
+  await expect(table.locator("tbody tr").first().locator("td").last()).toHaveText(/at .+ to .+ at /);
+  await table.getByRole("button", { name: "Remove RMS from the table" }).click();
+  await expect(table.getByRole("columnheader", { name: /^RMS/ })).toHaveCount(0);
   // the drawing area itself, inside its scrolling parent
   const shown = async () => {
     const plot = await page.locator(".plots .u-over").first().boundingBox();

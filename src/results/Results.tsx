@@ -1,3 +1,4 @@
+import { cornerNumbers, cornerRows } from "./corners";
 import { csvText } from "../model/csv";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -9,7 +10,7 @@ import { apart, withSpikes } from "./measured";
 import { heldOn, heldSignal, hold, sameTurn } from "./held";
 import { plotPicture } from "./picture";
 import { NoiseView } from "./NoiseView";
-import { ToleranceView } from "./ToleranceView";
+import { show, ToleranceView } from "./ToleranceView";
 import { band } from "../sim/tolerance";
 import { addExpr, isInternal, lastRunWasSlow, removeExpr, runMain, runSignature, vectorLabels } from "../sim/runner";
 import { Plot, type Cursors, type PlotSeries } from "./Plot";
@@ -885,47 +886,10 @@ function Charts({ r }: { r: SimResult }) {
   );
 }
 
-/** Measurements for up to four plotted signals: corner frequencies, swing, RMS, rise time… */
-/**
- * The worst case of each plotted signal across a sweep's runs (a corner sweep's answer): its lowest
- * and highest value, and the swing, each with the run it came from. Between the cursors when both
- * are placed. A frequency response gives its peak gain instead.
- */
-function cornerRows(
-  r: SimResult,
-  names: string[],
-  window: [number, number] | null,
-  db?: (n: string) => number[] | undefined,
-): { base: string; runs: number; cols: { what: string; value: number; run: string }[] }[] {
-  const x = r.x?.re ?? [];
-  const [i0, i1] = windowSlice(x, window);
-  const groups = new Map<string, { run: string; ys: number[] }[]>();
-  for (const n of names) {
-    const { base, run } = splitSwept(n);
-    if (!run) continue;
-    const v = r.vectors.find((q) => q.name === n);
-    if (!v) continue;
-    const ys = (r.complex ? (db?.(n) ?? []) : v.re).slice(i0, i1);
-    groups.set(base, [...(groups.get(base) ?? []), { run, ys }]);
-  }
-  return [...groups].map(([base, rs]) => {
-    const pick = (f: (ys: number[]) => number, better: (a: number, b: number) => boolean, what: string) => {
-      let best = { what, value: NaN, run: "" };
-      for (const { run, ys } of rs) {
-        const val = f(ys);
-        if (Number.isFinite(val) && (!Number.isFinite(best.value) || better(val, best.value))) best = { what, value: val, run };
-      }
-      return best;
-    };
-    const lo = (ys: number[]) => ys.reduce((a, b) => Math.min(a, b), Infinity);
-    const hi = (ys: number[]) => ys.reduce((a, b) => Math.max(a, b), -Infinity);
-    const cols = r.complex
-      ? [pick(hi, (a, b) => a < b, "Lowest peak gain"), pick(hi, (a, b) => a > b, "Highest peak gain")]
-      : [pick(lo, (a, b) => a < b, "Lowest"), pick(hi, (a, b) => a > b, "Highest"), pick((ys) => hi(ys) - lo(ys), (a, b) => a > b, "Widest swing")];
-    return { base, runs: rs.length, cols };
-  });
-}
+/** What the table always has, by the names the measurements go by. */
+const IN_TABLE = new Set(["Minimum", "Maximum", "Peak-to-peak", "Value"]);
 
+/** The worst case of each plotted signal across a sweep's runs, with the measurements the user added. */
 function CornerTable({
   r,
   names,
@@ -939,11 +903,18 @@ function CornerTable({
   derived: Map<string, { db?: number[]; mag?: number[] }>;
   cursors: Cursors;
 }) {
+  // the columns the user chose, kept for the next sweep
+  const [chosen, setChosen] = usePref<string>("cornerColumns", "");
+  const picked = useMemo(() => chosen.split("|").filter(Boolean), [chosen]);
   const gate = cursorWindow(r.x?.re ?? [], cursors);
   const ohm = (base: string) => r.complex && r.vectors.some((v) => splitSwept(v.name).base === base && isOhmic(v));
   const rows = useMemo(() => cornerRows(r, names, gate, (n) => (ohm(splitSwept(n).base) ? derived.get(n)?.mag : derived.get(n)?.db)), [r, names.join("\n"), gate?.[0], gate?.[1], derived]); // eslint-disable-line react-hooks/exhaustive-deps
+  const numbers = useMemo(() => cornerNumbers(r, names, cursors), [r, names.join("\n"), cursors.a, cursors.b]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!rows.length) return null;
   const unitFor = (base: string) => (r.complex && !ohm(base) ? "dB" : unitOf(r.vectors.find((v) => splitSwept(v.name).base === base) ?? { name: base, type: "voltage", re: [] }));
+  const all = [...new Set([...numbers.values()].flatMap((m) => [...m.keys()]))].filter((l) => !IN_TABLE.has(l));
+  const extra = picked.filter((l) => all.includes(l));
+  const offered = all.filter((l) => !extra.includes(l));
   return (
     <div className="corner-wrap">
       <table className="corner-table" aria-label="Worst case across the sweep">
@@ -953,6 +924,24 @@ function CornerTable({
             {rows[0].cols.map((c) => (
               <th key={c.what}>{c.what}</th>
             ))}
+            {extra.map((l) => (
+              <th key={l}>
+                {l}
+                <button className="corner-less" aria-label={`Remove ${l} from the table`} title="Remove this column" onClick={() => setChosen(picked.filter((q) => q !== l).join("|"))}>
+                  ×
+                </button>
+              </th>
+            ))}
+            {offered.length > 0 && (
+              <th>
+                <select className="input small" aria-label="Add a measurement to the table" value="" onChange={(e) => setChosen([...picked, e.target.value].join("|"))}>
+                  <option value="">+ Add a measurement</option>
+                  {offered.map((l) => (
+                    <option key={l}>{l}</option>
+                  ))}
+                </select>
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -967,6 +956,23 @@ function CornerTable({
                   <span className="muted small"> at {c.run}</span>
                 </td>
               ))}
+              {extra.map((l) => {
+                const n = numbers.get(row.base)?.get(l);
+                return (
+                  <td key={l}>
+                    {!n ? (
+                      <span className="muted">—</span>
+                    ) : (
+                      <>
+                        <b>{show(n.lo.value, n.unit)}</b>
+                        <span className="muted small"> at {n.lo.run}</span> to <b>{show(n.hi.value, n.unit)}</b>
+                        <span className="muted small"> at {n.hi.run}</span>
+                        {n.runs < row.runs && <span className="muted small"> ({n.runs} of {row.runs} runs have one)</span>}
+                      </>
+                    )}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -975,6 +981,7 @@ function CornerTable({
   );
 }
 
+/** Measurements for up to four plotted signals: corner frequencies, swing, RMS, rise time… */
 function MeasureStrip({
   r,
   names,

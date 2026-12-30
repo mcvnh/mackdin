@@ -74,6 +74,8 @@ Choose **Temperature** as the **Part**, at the end of the list. MackDin suggests
 
 The table under the plot shows, for each plotted signal, the **Lowest** and **Highest** value and the **Widest swing**, each with the run it came from. For an AC run it shows the lowest and highest peak gain.
 
+**+ Add a measurement** adds a column of your choice, such as **RMS**, **Rise time** or **−3 dB corner**: from the lowest to the highest, each with its run. Place both cursors to measure only between them, for example a supply's ripple once it has settled. For a part's power, plot it first as an expression (voltage times current), then add its **Average**. The columns stay for your next sweep. **×** removes one.
+
 Place both cursors, or choose **Measure once settled**, to look only at that part of the run.
 
 ## Limits
