@@ -561,6 +561,28 @@ export const EXAMPLES: Example[] = [
   },
   ecmExample,
   {
+    id: "mains-surge",
+    title: "Mains surge protection with a varistor",
+    blurb:
+      "Lightning puts a 2 kV surge on top of the mains, just as it peaks. The varistor RV1 holds what reaches the load near 800 V instead of 2.3 kV, and takes hundreds of amperes for a few dozen microseconds. Open S1 and run again to see the surge arrive whole.",
+    build() {
+      const b = new CircuitBuilder("Mains surge protection");
+      const surge = b.add("vexp", 100, 180, { name: "SURGE", params: { v1: "0", v2: "2k", td1: "5m", tau1: "0.4u", td2: "5.003m", tau2: "68u" } });
+      const mains = b.add("mains", 100, 270, { name: "MAINS", params: { V: "230", freq: "50" } });
+      const r = b.add("resistor", 180, 120, { name: "RLINE", params: { R: "2", prated: "50" } });
+      const f = b.add("fuse", 280, 120, { params: { rating: "10" } });
+      const s = b.add("switch", 370, 190, { rot: 1, params: { state: "closed" } });
+      const m = b.add("varistor", 370, 270, { rot: 1 });
+      const load = b.add("resistor", 480, 220, { name: "RLOAD", rot: 1, params: { R: "100", prated: "1k" } });
+      const p = b.add("vprobe", 480, 120, { name: "load" });
+      const g = [100, 370, 480].map((x) => b.add("ground", x, 340));
+      b.wire([surge, 1], [mains, 0]).wire([surge, 0], [r, 0]).wire([r, 1], [f, 0]);
+      b.wire([f, 1], [p, 0]).wire([s, 0], { x: 370, y: 120 }).wire([s, 1], [m, 0]).wire([p, 0], [load, 0]);
+      b.wire([mains, 1], [g[0], 0]).wire([m, 1], [g[1], 0]).wire([load, 1], [g[2], 0]);
+      return b.analysis({ kind: "tran", tran: { step: "5u", stop: "60m", start: "0" } }).c;
+    },
+  },
+  {
     id: "night-light",
     title: "Night light (LDR)",
     blurb: "A light-dependent resistor and a 47 kΩ resistor form a divider that drives a transistor. Select the LDR and drag its light slider down: in the dark the transistor turns on and the LED lights.",

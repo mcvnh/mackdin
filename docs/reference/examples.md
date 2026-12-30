@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 27 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 28 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -192,6 +192,23 @@ Things to try:
 - With Live on, drag the ECT temperature below 96 °C: the fan relay drops out. Below 70 °C the EGR valve closes too. So does setting TPS above 80 %, wide-open throttle.
 - Set rpm to 0 on both CKP and CMP (a stalled engine): the fuel pump stops, as a safety measure after a crash.
 - Plot CAN H and CAN L together and zoom into a frame: the two lines mirror each other around 2.5 V.
+
+### Mains surge protection with a varistor
+
+**Id** `mains-surge`
+
+SURGE is the standard test surge for mains equipment, 1.2/50 µs (it rises in about 1.2 µs and falls to half in 50 µs), and RLINE stands for the 2 Ω of the line it comes along. It strikes at 5 ms, at the top of the mains sine.
+
+A varistor passes almost nothing at the mains' 325 V peak. A little above its 430 V it starts to conduct, and ever harder, so the voltage across it hardly rises while the surge's current flows through it and is lost over RLINE.
+
+RV1 comes after the fuse. A varistor wears out a little with every surge and fails short in the end, and then the fuse has to cut it off.
+
+Things to try:
+
+- Zoom in on 5 ms, and measure the peak at the load. Then open S1 and run again.
+- Select RV1 to see its worst surge and the energy it took in.
+- Set RV1's varistor voltage to 330 V: MackDin warns that it's too low for 230 V mains.
+- Double the surge to 4 kV and see how much more the varistor has to take.
 
 ## Sensors
 

@@ -390,6 +390,7 @@ export const W_INDUCTOR_BIG = "No standard footprint fits an inductor over about
 export const W_CAPACITOR_BIG = "Over 10 µF is more than a small ceramic holds, so an electrolytic's can is drawn: put its − lead at the lower voltage, or buy a bipolar one if the voltage changes sign";
 export const W_2N2222 = "In a plastic TO-92 case it is sold as the PN2222A, drawn here (E-B-C). A P2N2222A has collector and emitter swapped, and the metal 2N2222 has its pins in a triangle";
 export const W_MAINS = "Mains voltage: keep proper creepage and clearance on the board, or wire it off the board";
+export const W_SURGE = "Mains with no varistor: put one across live and neutral, after the fuse, to take surges, and join any metal case to protective earth";
 export const W_TRANSFORMER = "Transformer placed as a pin header: pick the real transformer and its footprint in KiCad (or wire it off the board)";
 const W_MODULE = "Modules come with their pins in different orders: check yours against GND, VCC, SCL, SDA. Its board is larger than the pin header shown";
 export const W_BOARD = "The board's footprint comes from Espressif's own KiCad library: install it from KiCad's Plugin and Content Manager, or place two 1x19 pin sockets 25.4 mm apart";
@@ -443,6 +444,11 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return { fp: crystalFp(parseSpice(p.freq ?? "") || 0), sym: "Device:Crystal", value: `${p.freq}Hz` };
     case "fuse":
       return { fp: "Fuse:Fuseholder_Cylinder-5x20mm_Schurter_0031_8201_Horizontal_Open", sym: "Device:Fuse", value: `${p.rating}A` };
+    case "varistor": {
+      // the disc sizes makers use: the bigger, the more energy one surge may bring
+      const j = parseSpice(p.energy ?? "71") || 71;
+      return { fp: j <= 45 ? "Varistor:RV_Disc_D12mm_W5mm_P7.5mm" : "Varistor:RV_Disc_D15.5mm_W5mm_P7.5mm", sym: "Device:Varistor", value: `MOV ${p.vn}V (1 mA) ${eng(j, "J")}` };
+    }
     case "ldr":
       return { fp: "OptoDevice:R_LDR_5.1x4.3mm_P3.4mm_Vertical", sym: "Sensor_Optical:LDR03", value: "LDR" };
     case "thermistor":
@@ -853,6 +859,8 @@ export function physicalNetlist(c: Circuit, opts: PhysicalOptions = {}): Physica
     }
   };
   walk(c, "", "", {}, 0, "");
+  const fed = comps.filter((p) => p.type === "mains");
+  if (fed.length && !comps.some((p) => p.type === "varistor")) for (const p of fed) addWarn(W_SURGE, p.ref);
 
   // dual and quad op-amps: parts of the same model and footprint share one package as units A, B, …
   const byPackage = new Map<string, PhysicalPart[]>();

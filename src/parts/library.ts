@@ -367,6 +367,61 @@ const appliance: PartDef = {
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
 
+/** The current a varistor's datasheet gives its varistor voltage at (A). */
+const MOV_I1 = 1e-3;
+
+/**
+ * A varistor's two datasheet points as I = 1 mA · (V / Vn)^α: how steep it is follows from the clamping
+ * voltage and the current that is given at. Points that can't be a varistor's count as the usual ones.
+ */
+export function varistorModel(params: Record<string, string>) {
+  const num = (k: string, d: number) => {
+    const x = parseSpice(params[k] ?? "");
+    return x > 0 ? x : d;
+  };
+  const vn = num("vn", 430);
+  const ic = Math.max(num("ic", 50), 10 * MOV_I1);
+  const vc = num("vc", 710);
+  const alpha = vc > vn * 1.05 ? Math.min(60, Math.log(ic / MOV_I1) / Math.log(vc / vn)) : 21.6;
+  return { vn, alpha, c: num("c", 0), energy: num("energy", 71), pmax: num("prated", 0.6) };
+}
+
+const varistor: PartDef = {
+  type: "varistor",
+  title: "Varistor (MOV)",
+  category: "Passive",
+  prefix: "V",
+  keywords: ["mov", "vdr", "surge", "protection", "transient", "lightning", "spike", "clamp", "overvoltage", "tvs"],
+  description:
+    "Surge protection: next to nothing flows below its varistor voltage, and far more the higher the voltage goes above it, whichever way round. Put it across what it protects, after the fuse. The two voltages and the current come from its datasheet, and the values it starts with are typical of a 14 mm disc for 230 V mains (275 V AC). A transient run shows the energy it takes in and warns when that is more than one surge may bring. The model doesn't age or fail: a real one wears a little with every surge, and burns if the supply stays above its rated voltage.",
+  pins: H2,
+  box: { x: -30, y: -11, w: 60, h: 22 },
+  symbol: { paths: ["M-30 0H-15 M15 0H30", "M-15 -6H15V6H-15Z", "M-18 11H-11L11 -11"] },
+  params: [
+    p("vn", "Varistor voltage (1 mA)", "430", "V"),
+    p("vc", "Clamping voltage", "710", "V"),
+    p("ic", "Clamping voltage is at", "50", "A"),
+    p("energy", "Energy, one surge", "71", "J"),
+    p("prated", "Average power", "600m", "W"),
+    p("c", "Capacitance", "400p", "F"),
+  ],
+  summary: (v) => withUnit(v.vn, "V"),
+  spice: (i, n, c) => {
+    const { vn, alpha, c: cap } = varistorModel(i.params);
+    const v = c.name("V");
+    const mid = `${v}_x`;
+    const x = `(V(${mid},${n[1]})/${vn})`;
+    // a trace of leakage (1 µA at its voltage) gives the solver a slope at 0 V.
+    // past 5 × its voltage the curve goes on as a straight line, or a wild guess of the solver's would overflow
+    return [
+      `${v} ${n[0]} ${mid} 0`,
+      `${c.name("B")} ${mid} ${n[1]} I=${MOV_I1}*${x}*(1m+pow(min(abs(${x}),5),${(alpha - 1).toFixed(4)}))`,
+      ...(cap ? [`${c.name("C")} ${mid} ${n[1]} ${cap}`] : []),
+    ];
+  },
+  current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
+};
+
 const motor: PartDef = {
   type: "motor",
   title: "DC motor",
@@ -3336,6 +3391,7 @@ export const PARTS: PartDef[] = [
   crystal,
   lamp,
   fuse,
+  varistor,
   motor,
   appliance,
   wiperMotor,
@@ -3558,6 +3614,7 @@ const DESIGNATORS: Record<string, string> = {
   triac: "Q",
   diac: "D",
   crystal: "Y",
+  varistor: "RV",
   speaker: "LS",
   vswitch: "S",
   bsource: "B",

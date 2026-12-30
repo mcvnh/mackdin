@@ -3,6 +3,7 @@ import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
 import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } from "./noise";
 import { flybackWarnings } from "./flyback";
+import { varistorWarnings } from "./surge";
 import { boardWarnings, ESP32 } from "../parts/esp32";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
@@ -265,6 +266,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   const mains = c.parts.filter((p) => p.type === "mains");
   if (mains.length && !c.parts.some((p) => p.type === "fuse" || p.type === "breaker" || p.type === "rcd"))
     warnings.push(`${mains[0].name} is mains with no fuse: put a fuse (or a breaker) in the live lead, sized a little above the normal current, so a fault blows it instead of the wiring burning.`);
+  warnings.push(...varistorWarnings(c, nets));
   // the operating point runs AC sources at their RMS value as DC, and a transformer passes no DC
   const opRun = opts.analysis === "op" || (opts.analysis === "main" && c.analysis.kind === "op");
   if (opRun && c.parts.some((p) => p.type === "transformer") && c.parts.some((p) => p.type === "mains" || p.type === "vsin"))

@@ -1,7 +1,7 @@
 import { openCode } from "./SideTabs";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store/store";
-import { isUserType, getDef, transformerModel } from "../parts/library";
+import { isUserType, getDef, transformerModel, varistorModel } from "../parts/library";
 import { ESP32 } from "../parts/esp32";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
@@ -814,6 +814,18 @@ function PartInspector({ partId }: { partId: string }) {
           )}
           {isRegulator(part) && ps.stress && (
             <RegulatorReadout part={part} stress={ps.stress} />
+          )}
+          {ps.surge && (
+            <>
+              <dt>Worst surge</dt>
+              <dd>
+                {liveEng(ps.surge.v, "V", 3)}, {liveEng(ps.surge.i, "A", 3)}
+              </dd>
+              <dt>Energy taken in</dt>
+              <dd>
+                {liveEng(ps.surge.joules, "J", 3)} <span className="muted">of {eng(varistorModel(part.params).energy, "J")} for one surge</span>
+              </dd>
+            </>
           )}
           {ps.efficiency !== undefined && (
             <>

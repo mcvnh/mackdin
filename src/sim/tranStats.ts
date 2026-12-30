@@ -7,7 +7,7 @@ import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
 import { acPeriod } from "../model/measure";
-import { boardOverload, isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, type Overload, type StressRange } from "../model/power";
+import { boardOverload, isRegulator, mergeOverloads, overloadOf, powered, ratedByAverage, ratingOf, saturationOf, stressesOf, stressOverload, surgeOverload, type Overload, type StressRange } from "../model/power";
 import { BOARD_PINS, ESP32, PIN_MAX_A } from "../parts/esp32";
 import { eng, parseSpice } from "../model/units";
 import { getDef } from "../parts/library";
@@ -29,6 +29,9 @@ export interface PartStats {
   iPeak?: number;
   /** an inductor with a saturation current: the highest |current| of the whole run, start-up included, and when (A, s) */
   iMost?: { i: number; t: number };
+  /** a varistor: the energy it takes in over the whole run, and the highest voltage and current of it (J, V, A).
+   * `lasting` is the average power that goes on: both halves of the window have it, and a single surge doesn't (W) */
+  surge?: { joules: number; v: number; i: number; lasting: number };
   /** average current, without its sign (A): what a diode is rated for */
   iAvg?: number;
   /** the current at each pin, in pin order, for parts whose pins were all measured (A); `avg` without its sign */
@@ -182,7 +185,7 @@ export function tranStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a
         if (!q) return r;
         return { ...(r.min < q.min ? r : q), max: Math.max(r.max, q.max), ...(r.lowFor !== undefined ? { lowFor: Math.max(r.lowFor, q.lowFor ?? 0) } : {}), ...(r.highFor !== undefined ? { highFor: Math.max(r.highFor, q.highFor ?? 0) } : {}) };
       });
-      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), iAvg: mx(prev.iAvg, st.iAvg), boardPins: st.boardPins?.map((q, k) => (Math.abs(q) > Math.abs(prev.boardPins?.[k] ?? 0) ? q : prev.boardPins![k])), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0), avg: Math.max(q.avg, prev.pins?.[k]?.avg ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
+      out.parts.set(id, { pAvg: mx(prev.pAvg, st.pAvg), pPeak: mx(prev.pPeak, st.pPeak), iRms: mx(prev.iRms, st.iRms), iPeak: mx(prev.iPeak, st.iPeak), ...(st.iMost ? { iMost: prev.iMost && prev.iMost.i >= st.iMost.i ? prev.iMost : st.iMost } : {}), ...(st.surge ? { surge: { joules: Math.max(st.surge.joules, prev.surge?.joules ?? 0), v: Math.max(st.surge.v, prev.surge?.v ?? 0), i: Math.max(st.surge.i, prev.surge?.i ?? 0), lasting: Math.max(st.surge.lasting, prev.surge?.lasting ?? 0) } } : {}), iAvg: mx(prev.iAvg, st.iAvg), boardPins: st.boardPins?.map((q, k) => (Math.abs(q) > Math.abs(prev.boardPins?.[k] ?? 0) ? q : prev.boardPins![k])), pins: st.pins?.map((q, k) => ({ rms: Math.max(q.rms, prev.pins?.[k]?.rms ?? 0), peak: Math.max(q.peak, prev.pins?.[k]?.peak ?? 0), avg: Math.max(q.avg, prev.pins?.[k]?.avg ?? 0) })), vMax: mx(prev.vMax, st.vMax), vMin: mn(prev.vMin, st.vMin), vSecRms: mx(prev.vSecRms, st.vSecRms), efficiency: mn(prev.efficiency, st.efficiency), stress });
     }
   }
   return out;
@@ -356,6 +359,22 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
       for (let k = from; k <= to; k++) if (Math.abs(iArr[k]) > Math.abs(iArr[most])) most = k;
       s.iMost = { i: Math.abs(iArr[most]), t: x[most] };
     }
+    // a surge is over long before the run has settled
+    if (iArr && p.type === "varistor") {
+      const [from, to] = cursors ? [i0, i1] : [0, x.length - 1];
+      s.surge = { joules: 0, v: 0, i: 0, lasting: 0 };
+      const halves = [0, 0];
+      for (let k = from; k <= to; k++) {
+        const v = va(k) - vb(k);
+        s.surge.v = Math.max(s.surge.v, Math.abs(v));
+        s.surge.i = Math.max(s.surge.i, Math.abs(iArr[k]));
+        if (k === from) continue;
+        const e = ((v * iArr[k] + (va(k - 1) - vb(k - 1)) * iArr[k - 1]) / 2) * (x[k] - x[k - 1]);
+        s.surge.joules += e;
+        if (k > i0 && k <= i1) halves[x[k] <= (x[i0] + x[i1]) / 2 ? 0 : 1] += e;
+      }
+      s.surge.lasting = (2 * Math.min(...halves)) / dur;
+    }
     if (iArr) {
       s.iRms = Math.sqrt(iSq / dur);
       s.iPeak = iPk;
@@ -398,7 +417,7 @@ export function tranOverloads(c: Circuit, s: TranStats | null): Map<string, Over
     if (!st) continue;
     // a capacitor: reverse bias is worse than over-voltage, so check the lowest voltage first
     const v = st.vMin !== undefined && st.vMin < -1 ? st.vMin : st.vMax;
-    const o = mergeOverloads(ratingOf(p) || saturationOf(p) ? overloadOf(p, st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iMost?.i ?? st.iPeak) : null, mergeOverloads(st.stress ? stressOverload(p, st.stress) : null, boardOverload(p, st.boardPins)));
+    const o = mergeOverloads(ratingOf(p) || saturationOf(p) ? overloadOf(p, st.surge ? st.surge.lasting : st.pAvg, ratedByAverage(p) ? st.iAvg : st.iRms, v, st.iMost?.i ?? st.iPeak) : null, mergeOverloads(st.stress ? stressOverload(p, st.stress) : null, mergeOverloads(boardOverload(p, st.boardPins), surgeOverload(p, st.surge?.joules))));
     const surge = st.iMost && (st.iMost.t < s.t0 || st.iMost.t > s.t1) && st.iMost.i > (saturationOf(p) ?? Infinity) ? ` The peak is at ${eng(st.iMost.t, "s", 3)}.` : "";
     if (o) out.set(p.id, { ...o, message: `${o.message}${surge} (${s.basis === "running" ? "Running" : "Transient run"}, ${windowText(s)}.)` });
   }

@@ -129,6 +129,7 @@ export function shapeOf(fp: string, used: string[] = [], span?: number): Shape {
   // four leads 1.27 mm apart: they are spread to a hole each
   if (/^LED_D5\.0mm-4_RGB/.test(name)) return row("led", 4, 1, { x1: 1.5 - mm(2.9), y1: -mm(2.9), x2: 1.5 + mm(2.9), y2: mm(2.9) }, 9);
   if (/^LED_D/.test(name)) return twoLead("led", 1, D === 3 ? 3 : 5.8, D === 3 ? 3 : 5.8, 9);
+  if (/^RV_Disc/.test(name) && P) return twoLead("disc", holes(P), D, W, D + 3, { span, min: holes(P), max: holes(P) + 1 });
   if (/^R_LDR/.test(name)) return twoLead("disc", 1, 5.1, 4.3, 7, { span, min: 1, max: 2 });
   if (/^Buzzer_12x9\.5/.test(name)) return twoLead("can", 3, 12, 12, 9.5);
   // a digit lying on its left side; its two common pins are one inside

@@ -165,6 +165,20 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Plot CAN H and CAN L together and zoom into a frame: the two lines mirror each other around 2.5 V.",
     ],
   },
+  "mains-surge": {
+    group: "Switching and loads",
+    details: [
+      "SURGE is the standard test surge for mains equipment, 1.2/50 µs (it rises in about 1.2 µs and falls to half in 50 µs), and RLINE stands for the 2 Ω of the line it comes along. It strikes at 5 ms, at the top of the mains sine.",
+      "A varistor passes almost nothing at the mains' 325 V peak. A little above its 430 V it starts to conduct, and ever harder, so the voltage across it hardly rises while the surge's current flows through it and is lost over RLINE.",
+      "RV1 comes after the fuse. A varistor wears out a little with every surge and fails short in the end, and then the fuse has to cut it off.",
+    ],
+    tryIt: [
+      "Zoom in on 5 ms, and measure the peak at the load. Then open S1 and run again.",
+      "Select RV1 to see its worst surge and the energy it took in.",
+      "Set RV1's varistor voltage to 330 V: MackDin warns that it's too low for 230 V mains.",
+      "Double the surge to 4 kV and see how much more the varistor has to take.",
+    ],
+  },
   "night-light": {
     group: "Sensors",
     details: [

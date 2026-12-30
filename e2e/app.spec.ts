@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import lz from "lz-string";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { EXAMPLE_COUNT } from "./counts";
 
 /** Centre of an element in page coordinates. */
 async function centre(loc: Locator) {
@@ -636,7 +637,7 @@ test("examples: search, preview and open with the keyboard", async ({ page }) =>
   await page.getByRole("button", { name: "Examples" }).click();
   const dlg = page.getByRole("dialog", { name: "Example circuits" });
   const options = dlg.getByRole("option");
-  await expect(options).toHaveCount(27);
+  await expect(options).toHaveCount(EXAMPLE_COUNT);
   // every example has a preview and a write-up
   await expect(dlg.getByRole("img", { name: /^Schematic of / })).toBeVisible();
   await expect(dlg.getByRole("heading", { name: "Things to try" })).toBeVisible();

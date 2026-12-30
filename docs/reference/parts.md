@@ -2,11 +2,11 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 103 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 104 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
-- [Passive](#passive): 14
+- [Passive](#passive): 15
 - [Switches](#switches): 10
 - [Sources](#sources): 12
 - [Sensors](#sensors): 5
@@ -130,6 +130,21 @@ Overcurrent protection. In live simulation the fuse blows (opens) when the stead
 | Resistance | `r` | `10m` | Ω |  |
 | Type | `speed` | `fast` |  | One of `fast` (Fast (F)), `slow` (Slow-blow (T)) |
 | State | `state` | `intact` |  | One of `intact` (Intact), `blown` (Blown) |
+
+### Varistor (MOV)
+
+Surge protection: next to nothing flows below its varistor voltage, and far more the higher the voltage goes above it, whichever way round. Put it across what it protects, after the fuse. The two voltages and the current come from its datasheet, and the values it starts with are typical of a 14 mm disc for 230 V mains (275 V AC). A transient run shows the energy it takes in and warns when that is more than one surge may bring. The model doesn't age or fail: a real one wears a little with every surge, and burns if the supply stays above its rated voltage.
+
+**Type** `varistor` · **Pins** `1`, `2`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Varistor voltage (1 mA) | `vn` | `430` | V |  |
+| Clamping voltage | `vc` | `710` | V |  |
+| Clamping voltage is at | `ic` | `50` | A |  |
+| Energy, one surge | `energy` | `71` | J |  |
+| Average power | `prated` | `600m` | W |  |
+| Capacitance | `c` | `400p` | F |  |
 
 ### DC motor
 

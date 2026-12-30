@@ -53,11 +53,11 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-103 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+104 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
-| Passive | Resistor, capacitor, electrolytic capacitor, inductor, potentiometer (live slider), transformer, quartz crystal, lamp, fuse (blows when overloaded), buzzer, loudspeaker, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
+| Passive | Resistor, capacitor, electrolytic capacitor, inductor, potentiometer (live slider), transformer, quartz crystal, lamp, fuse (blows when overloaded), varistor (surge protection), buzzer, loudspeaker, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), voltage-controlled switch, 2-pole 4-way rotary switch with named positions, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
 | Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, exponential, split supply (±V), current sources (DC, sine, pulse, piecewise-linear), batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
 | Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor, I2C temperature sensor (LM75A) |

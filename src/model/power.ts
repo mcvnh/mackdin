@@ -5,7 +5,7 @@
 import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
-import { AMS1117, is78L, REG78, reg78Limit, transformerModel } from "../parts/library";
+import { AMS1117, is78L, REG78, reg78Limit, transformerModel, varistorModel } from "../parts/library";
 import { opampStresses } from "./opamp";
 import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
@@ -121,6 +121,7 @@ export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltag
   }
   if (p.type === "led") return { kind: "current", max: parseSpice(p.params.imax ?? "30m") || 0.03 };
   if (p.type === "optocoupler") return { kind: "current", max: parseSpice(p.params.ifmax ?? "50m") || 0.05 };
+  if (p.type === "varistor") return { kind: "power", max: varistorModel(p.params).pmax };
   if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
   if (p.type === "electrolytic") return { kind: "voltage", max: parseSpice(p.params.vrated ?? "25") || 25 };
   // a transformer: the secondary's rated RMS current, VA / Vs (only when it's given by its rating)
@@ -445,6 +446,8 @@ function ratingOverload(p: PartInstance, power: number | undefined, i: number | 
     }
     if (p.type === "zener")
       return { actual: eng(power, "W"), limit: `${eng(r.max, "W")} rating`, message: `${p.name} dissipates ${eng(power, "W")}, over its ${eng(r.max, "W")} rating: it would overheat. Use a bigger Zener, or put less current through it.` };
+    if (p.type === "varistor")
+      return { actual: eng(power, "W"), limit: `${eng(r.max, "W")} average`, message: `${p.name} takes ${eng(power, "W")} on average, over the ${eng(r.max, "W")} it can shed: it overheats and can catch fire. It is for short surges only, so choose one whose varistor voltage is well above the supply's peak.` };
     const rated = p.type === "lamp" ? `${eng(r.max / 1.2, "W")} lamp` : `${eng(r.max, "W")} rating`;
     return { actual: eng(power, "W"), limit: rated, message: `${p.name} takes ${eng(power, "W")}, over its ${rated}: it would overheat${p.type === "lamp" ? " and burn out" : ""}.` };
   }
@@ -460,6 +463,14 @@ function ratingOverload(p: PartInstance, power: number | undefined, i: number | 
   if (p.type === "inductor")
     return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} rating`, message: `${p.name} carries ${eng(Math.abs(i), "A")}, over its ${eng(r.max, "A")} rating: it would overheat, or saturate and lose inductance. Use a bigger one.` };
   return { actual: eng(Math.abs(i), "A"), limit: `${eng(r.max, "A")} maximum`, message: `${p.name} carries ${eng(Math.abs(i), "A")}, over its ${eng(r.max, "A")} maximum: add or increase its series resistor.` };
+}
+
+/** What a varistor takes in during a run: more energy than its datasheet allows for one surge can crack it. */
+export function surgeOverload(p: PartInstance, joules: number | undefined): Overload | null {
+  if (p.type !== "varistor" || joules === undefined) return null;
+  const { energy } = varistorModel(p.params);
+  if (!(joules > energy)) return null;
+  return { actual: eng(joules, "J"), limit: `${eng(energy, "J")} for one surge`, message: `${p.name} takes in ${eng(joules, "J")} during the run, over the ${eng(energy, "J")} it is rated for in one surge: it can crack or fail short. Use a bigger disc.` };
 }
 
 /** Every part over its rating, from live operating-point values. */

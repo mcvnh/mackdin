@@ -1,3 +1,4 @@
+import { EXAMPLE_COUNT } from "./counts";
 import { expect, test } from "@playwright/test";
 import lz from "lz-string";
 
@@ -142,7 +143,7 @@ test("the gallery starts short, shows the rest on request, and filters", async (
   const cards = page.locator(".lp-card");
   await expect(cards).toHaveCount(8);
   await page.getByRole("button", { name: /^Show all \d+ examples$/ }).click();
-  await expect(cards).toHaveCount(27);
+  await expect(cards).toHaveCount(EXAMPLE_COUNT);
   await expect(page.locator(".lp-card-preview").nth(8)).toBeFocused();
   await page.getByRole("button", { name: "Sensors", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Night light (LDR)" })).toBeVisible();
