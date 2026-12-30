@@ -382,7 +382,9 @@ export class BoardHost {
     const t = now();
     this.fresh = false;
     this.engine.guard = this.guards();
-    this.engine.brief = this.work && dt > this.arriving() - NEAR ? BRIEF : 0;
+    // also when a little is left of the wait after this stretch: too long a step over that rest would be
+    // followed by longer ones still, over whatever the program does next
+    this.engine.brief = this.work && dt > this.arriving() - this.step ? BRIEF : 0;
     await this.run.extend(dt);
     this.kept.push(this.run.chunks.at(-1)!);
     // samples are the screen's to keep: here only the last one matters

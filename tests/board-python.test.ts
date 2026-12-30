@@ -17,7 +17,7 @@ const python = (code: string, port: MessagePort) =>
   runtime({ load: () => import(/* @vite-ignore */ resolve("src/board/micropython.mjs")), wasm: resolve("src/board/micropython.wasm"), machine, code, port });
 
 /** Runs a program to its end, as fast as it goes. `during` sees every event and may act on the host. */
-async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHost) => void, step = 5e-5, until?: number) {
+async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHost) => void, step = 5e-5, until?: number, pace: "free" | "clock" = "free") {
   const out: string[] = [];
   const events: HostEvent[] = [];
   const t: number[] = [];
@@ -38,14 +38,18 @@ async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHos
       during?.(e, host);
       if ((until ? ["done", "failed"] : ["over", "cut", "failed"]).includes(e.type)) done();
     },
-    "free",
+    pace,
     until,
   );
   const loop = host.start(c, step, 1, 1);
   const { port1, port2 } = new MessageChannel();
   while (!events.some((e) => e.type === "took" || e.type === "failed" || e.type === "notready")) await new Promise((r) => setTimeout(r, 2));
   host.attach(port1 as unknown as Port);
-  void python(code, port2);
+  // Python that can't start says nothing on the channel
+  python(code, port2).catch((e) => {
+    events.push({ type: "failed", message: String(e) });
+    done();
+  });
   await over;
   // what the program did last still has to happen
   await new Promise((r) => setTimeout(r, 30));
@@ -195,6 +199,14 @@ describe("PWM", () => {
     for (let k = 1; k < up.length; k++) expect(Math.abs((up[k] - up[k - 1]) * 1e6 - 500), `edge ${k}`).toBeLessThan(6); // ngspice puts one in several up to 5 µs late
   });
 });
+
+it("short pulses keep their length in real time, wherever the clock cuts the wait before them", async () => {
+  const { c } = withBoard({ GND: "0", "4": "x" }, {}, load);
+  const r = await run(c, "from machine import Pin\nimport time\np = Pin(4, Pin.OUT)\nfor i in range(100):\n  time.sleep_us(9000 + 37 * i)\n  p.on(); time.sleep_us(10); p.off()\ntime.sleep_ms(1)", undefined, 1e-3, undefined, "clock");
+  const [up, down] = [rises(r.t, r.v("x")), rises(r.t, r.v("x").map((v) => -v), -1.65)];
+  expect(up).toHaveLength(100);
+  expect(down.map((t, k) => (t - up[k]) * 1e6).filter((us) => Math.abs(us - 10.5) > 2)).toEqual([]);
+}, 20_000);
 
 describe("interrupts and timers", () => {
   const pulses = (b: NetBuilder) => void b.part("vpulse", ["x", "0"], { v2: "3.3", delay: "10m", width: "3m", period: "20m", rise: "1u", fall: "1u" });
