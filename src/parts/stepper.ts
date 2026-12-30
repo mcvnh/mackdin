@@ -64,18 +64,17 @@ export const stepper: PartDef = {
     const tran = c.analysis === "tran" && !c.inside;
     // a node whose voltage follows a sum of currents, as the coils' current follows their voltage
     const slow = (k: string) => [`R${s}_${k} ${s}_${k} 0 1`, ...(tran ? [`C${s}_${k} ${s}_${k} 0 ${TAU}`] : [])];
-    c.model(`.model STEPPERSW SW(VT=${V_ON} VH=0.1 RON=1 ROFF=1G)`);
-    // few expressions, as ngspice works each of them out at every step in time: the rest are switches and
-    // controlled sources
+    // few expressions, as ngspice works each of them out at every step in time: the rest are controlled
+    // sources
     const lines = [
       `V${s}_s ${n[STEPPER_PINS.vcc]} ${s}_v 0`,
       // the current a coil settles at, 1 V for 1 A, and which coils get it
-      `B${s}_f ${full} 0 V=0.5*(V(${s}_v,${g})-${V_SAT}+sqrt((V(${s}_v,${g})-${V_SAT})^2+0.01))/${R_COIL}`,
+      `B${s}_f ${full} 0 V=max(0,V(${s}_v,${g})-${V_SAT})/${R_COIL}`,
       ...ins.flatMap((net, k) => [
         // 2.7 kΩ into the base, after two diode drops: about 0.7 mA at 3.3 V
         `${k ? `R${s}_n${k}` : s} ${net} ${g} 4.7k`,
-        `S${s}_${k} ${full} ${coil(k)} ${net} ${g} STEPPERSW`,
-        `R${s}_c${k} ${coil(k)} 0 100k`,
+        // not a switch: with an open GND, which then floats up to where the inputs are just on, that has no solution
+        `B${s}_c${k} ${coil(k)} 0 V=V(${full})*0.5*(1+tanh(8*(V(${net},${g})-${V_ON})))`,
       ]),
       // the supply feels all of them. Opposite coils pull against each other: there the difference counts
       ...ins.map((_, k) => `G${s}_i${k} 0 ${s}_i ${coil(k)} 0 1`),

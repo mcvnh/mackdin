@@ -49,6 +49,23 @@ describe("stepper motor", () => {
     expect(Math.abs((await drive([0], 5, 2)).i.at(-1)!)).toBeLessThan(1e-4);
   });
 
+  it("is off without 5 V or without GND, and nothing says it is the wrong way round", async () => {
+    for (const nets of [["i", "", "", "", "", "0"], ["i", "", "", "", "v", ""], ["i", "i", "", "", "", ""]])
+      for (const kind of ["op", "tran"] as const) {
+        const b = new NetBuilder();
+        b.part("vdc", ["v", "0"], { V: "5" });
+        b.part("vdc", ["i", "0"], { V: "3.3" });
+        b.part("resistor", ["v", "0"], { R: "1k" });
+        const id = b.part("stepper", nets, {}, "M1");
+        b.b.analysis({ kind, tran: { stop: "10m", step: "200u", start: "0" } });
+        const nl = generateNetlist(b.c);
+        const r = await runNetlist(nl.text);
+        expect(r.ok, `${nets} ${kind} ${r.errors.join("\n")}`).toBe(true);
+        const at = (k: number) => r.vectors.find((q) => q.name === `v(${nl.nets.pinNets.get(id)![k].toLowerCase()})`)?.re.at(-1) ?? 0;
+        expect(at(4) - at(5), `${nets} ${kind}`).toBeGreaterThan(-0.4);
+      }
+  }, 60_000);
+
   it("can't follow steps that come too quickly, at half the voltage, or from 1.5 V", async () => {
     expect(Math.abs((await drive(FULL, 256, 0.7)).end)).toBeLessThan(200 * STEP);
     expect(Math.abs((await drive(WAVE, 129, 2, { v: "2" })).end)).toBeLessThan(100 * STEP);
