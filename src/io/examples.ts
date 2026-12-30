@@ -202,6 +202,32 @@ while True:
     time.sleep_ms(20)
 `;
 
+const DIGIT = `from machine import Pin
+import time
+
+data = Pin(23, Pin.OUT)
+clock = Pin(18, Pin.OUT, value=0)
+latch = Pin(5, Pin.OUT, value=0)
+
+# segments a to g of each digit: bit 0 is a, on output QA
+DIGITS = (0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F)
+
+def send(byte):
+    for i in range(7, -1, -1):  # the first bit goes farthest, to QH
+        data.value(byte >> i & 1)
+        clock.on()
+        clock.off()
+    latch.on()  # now all outputs change at once
+    latch.off()
+
+n = 0
+while True:
+    send(DIGITS[n])
+    print(n)
+    n = (n + 1) % 10
+    time.sleep(0.5)
+`;
+
 const PIXELS = `from machine import Pin, ADC
 from neopixel import NeoPixel
 import time
@@ -1040,6 +1066,43 @@ export const EXAMPLES: Example[] = [
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-shift-register",
+    title: "ESP32: a digit on three pins",
+    blurb: "A 7-segment display needs seven outputs. A 74HC595 shift register takes them one bit at a time over three wires, so the board only gives up three pins. The program sends eight bits, then a pulse on RCLK shows them all at once. Press Run code: the display counts from 0 to 9.",
+    build() {
+      const b = new CircuitBuilder("ESP32: a digit on three pins");
+      const u = b.add("esp32", 220, 230, { params: { code: DIGIT } });
+      const s = b.add("hc595", 460, 270);
+      const d = b.add("seg7", 830, 240);
+      b.wire([u, gpio(23)], [s, 0]);
+      // the clocks, clear of each other and of the label below them
+      for (const [g, pin, x, y] of [[18, 1, 320, 180], [5, 2, 340, 210]]) {
+        const from = b.pin([u, gpio(g)]);
+        b.wire(from, { x, y: from.y }).wire({ x, y: from.y }, { x, y }).wire({ x, y }, [s, pin]);
+      }
+      b.add("label", 460, 100, { params: { net: "3V3" } });
+      b.wire([s, 5], { x: 460, y: 100 });
+      b.add("label", 390, 270, { rot: 2, params: { net: "3V3" } });
+      b.wire([s, 3], { x: 390, y: 270 });
+      b.add("label", 140, 120, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, PIN_3V3], { x: 140, y: 120 });
+      b.wire([s, 4], [b.add("ground", 400, 330), 0]).wire([s, 6], [b.add("ground", 460, 440), 0]);
+      for (let k = 0; k < 7; k++) {
+        const net = "abcdefg"[k];
+        const y = 150 + 30 * k;
+        const r = b.add("resistor", k % 2 ? 630 : 550, y, { name: `R${k + 1}`, params: { R: "330" } });
+        b.wire([s, 7 + k], [r, 0]).wire([r, 1], { x: 680, y });
+        b.add("label", 680, y, { params: { net } });
+        // the display's pins are close together: every other label stands further out
+        const at = { x: k % 2 ? 760 : 790, y: 210 + 10 * k };
+        b.wire([d, k], at);
+        b.add("label", at.x, at.y, { rot: 2, params: { net } });
+      }
+      b.wire([d, 7], [b.add("ground", 830, 300), 0]).wire([u, GND_LEFT], [b.add("ground", 120, 300), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

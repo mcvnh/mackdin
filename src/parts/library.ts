@@ -4,6 +4,7 @@ import { parseSpice, spiceValue as sv, eng } from "../model/units";
 import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 import { esp32 } from "./esp32";
 import { lm75, oled } from "./i2c";
+import { hc595 } from "./shiftRegister";
 import { neopixel } from "./neopixel";
 import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
@@ -3479,6 +3480,7 @@ export const PARTS: PartDef[] = [
   jkff,
   tff,
   cd4017,
+  hc595,
   counter4,
   logicIn,
   logicProbe,

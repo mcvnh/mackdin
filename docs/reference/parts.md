@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 107 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 108 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
@@ -14,7 +14,7 @@ All 107 built-in parts, by the group they are in. In the app, **i** next to a pa
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
 - [ICs](#ics): 7
-- [Logic](#logic): 20
+- [Logic](#logic): 21
 - [Probes & wiring](#probes--wiring): 10
 
 ## Passive
@@ -1119,6 +1119,12 @@ CD4017 decade counter: one of its ten outputs Q0…Q9 is high at a time, and eac
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
 | Logic high | `vdd` | `5` | V |  |
+
+### Shift register (74HC595)
+
+Gives a microcontroller eight more outputs for three pins. On each rising edge of SRCLK it takes the bit on SER into QA's place and moves the others one along; a rising edge of RCLK then shows all eight at once on QA to QH. The first bit sent ends up at QH. Connect OE̅ to ground (high switches the outputs off) and SRCLR̅ to VCC (low clears it). QH' goes to SER of the next chip. It works from 2 to 6 V. An input is high above about half of VCC; the data sheet asks for 70%, so run it from the board's 3V3, not from 5V. All outputs together may take 70 mA. The real chip powers up with random outputs, this one with all of them low.
+
+**Type** `hc595` · **Pins** `SER`, `SRCLK`, `RCLK`, `SRCLR̅`, `OE̅`, `VCC`, `GND`, `QA`, `QB`, `QC`, `QD`, `QE`, `QF`, `QG`, `QH`, `QH'`
 
 ### 4-bit binary counter
 

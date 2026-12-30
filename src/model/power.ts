@@ -8,6 +8,7 @@ import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel, varistorModel } from "../parts/library";
 import { opampStresses } from "./opamp";
 import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
+import { HC595, HC595_GND, HC595_MAX_V, HC595_VCC } from "../parts/shiftRegister";
 import { NEOPIXEL, PIXEL_MAX_V, PIXEL_PINS } from "../parts/neopixel";
 import { SERVO, SERVO_MAX_V } from "../parts/servo";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
@@ -309,6 +310,11 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (p.type === "opamp_ic") return opampStresses(p);
   if (p.type === ESP32) return boardStresses(p);
+  if (p.type === HC595)
+    return [
+      { pins: [HC595_VCC, HC595_GND], max: HC595_MAX_V, what: "on its supply", advice: `a 74HC595 works from 2 to ${HC595_MAX_V} V.` },
+      { pins: [HC595_GND, HC595_VCC], max: 0.5, what: "on its supply the wrong way round", advice: "swap VCC and GND: a real chip would burn out." },
+    ];
   if (p.type === NEOPIXEL)
     return [
       { pins: [PIXEL_PINS.vcc, PIXEL_PINS.gnd], max: PIXEL_MAX_V, what: "on its supply", advice: `WS2812B LEDs take ${PIXEL_MAX_V} V at most.` },

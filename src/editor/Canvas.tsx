@@ -1049,8 +1049,8 @@ export const PartView = memo(function PartView({
   const b = partBox(part);
   const symParams = energized || lit || angle !== undefined ? { ...part.params, ...(angle !== undefined ? { angle: String(angle) } : {}), ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
-  // a board has pins down both sides: its name goes above it too
-  const horizontal = b.x2 - b.x1 >= b.y2 - b.y1 || part.type === ESP32;
+  // a board or a tall chip has pins down both sides: its name goes above it too
+  const horizontal = b.x2 - b.x1 >= b.y2 - b.y1 || (def.pins.length > 8 && [b.x1, b.x2].every((x) => def.pins.filter((pin) => Math.abs(toWorld(pin, part).x - x) < 0.5).length > 1));
   const summary =
     angle !== undefined
       ? `${angle}°`

@@ -20,7 +20,7 @@ export interface TruthTable {
 }
 
 /** Parts that remember: their outputs aren't a function of the inputs alone. */
-const MEMORY = new Set(["dff", "jkff", "tff", "srlatch", "counter4", "cd4017", "ne555"]);
+const MEMORY = new Set(["dff", "jkff", "tff", "srlatch", "counter4", "cd4017", "hc595", "ne555"]);
 export function remembering(c: Circuit): string[] {
   const parts = c.parts.filter((p) => {
     const inside = componentOf(p.type)?.circuit;

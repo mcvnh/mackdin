@@ -98,6 +98,32 @@ strip.write()
 - The data sheet asks for 3.5 V on **DIN** when the strip has 5 V, and the board gives 3.3 V. Most strips work with that, and so does the simulated one. If a real one flickers, put a 74AHCT125 in between.
 - On a scope each message is one long pulse, as long as its bits would take.
 
+## More outputs
+
+A **Shift register (74HC595)** gives eight outputs for three pins, and more chips in a row give eight more each. Example: **ESP32: a digit on three pins**.
+
+```python
+from machine import Pin
+
+data = Pin(23, Pin.OUT)
+clock = Pin(18, Pin.OUT, value=0)
+latch = Pin(5, Pin.OUT, value=0)
+
+def send(byte):
+    for i in range(7, -1, -1):
+        data.value(byte >> i & 1)
+        clock.on()
+        clock.off()
+    latch.on()
+    latch.off()
+
+send(0b00000101)  # QA and QC high
+```
+
+- Power it from **3V3**, so that it understands the board's 3.3 V.
+- Connect **OE̅** to ground and **SRCLR̅** to **3V3**.
+- All its outputs together may give 70 mA: 8 LEDs with 8 mA each.
+
 ## Interrupts and timers
 
 A program can have a function called when a pin changes, or every so often, while it does something else:

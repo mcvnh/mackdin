@@ -3,6 +3,7 @@ import { BOARD_PADS, ESP32 } from "../parts/esp32";
 import { LM75, OLED } from "../parts/i2c";
 import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
+import { HC595, HC595_PADS } from "../parts/shiftRegister";
 import { componentOf } from "../parts/user";
 import { extractNets } from "./nets";
 import { THETA_JA, T_AIR, T_JUNCTION, resistorRating } from "./power";
@@ -530,6 +531,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return { fp: TO220, sym: "Regulator_Linear:LM317_TO-220", pads: ["3", "2", "1"], value: "LM317" };
     case "ne555":
       return { fp: DIP8, sym: "Timer:NE555P", value: "NE555" };
+    case HC595:
+      return { fp: "Package_DIP:DIP-16_W7.62mm", sym: "74xx:74HC595", pads: HC595_PADS, value: "74HC595" };
     case "optocoupler":
       // PC817: 1 anode, 2 cathode, 3 emitter, 4 collector; pins A, K, C, E
       return { fp: "Package_DIP:DIP-4_W7.62mm", sym: "Isolator:PC817", pads: ["1", "2", "4", "3"], value: "PC817" };

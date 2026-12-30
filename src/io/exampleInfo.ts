@@ -355,6 +355,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-shift-register": {
+    group: "Programmable board",
+    details: [
+      "Each rising edge on SRCLK moves the bits one place along and takes the next one from SER. The outputs keep showing the old digit until RCLK rises, so the display doesn't flicker while the bits move.",
+      "The chip runs from 3V3, as the board's pins do. At 5 V its data sheet asks for 3.5 V on an input, which a 3.3 V pin doesn't reach.",
+      "Each segment takes about 4 mA through its 330 Ω. The whole chip may take 70 mA: with brighter LEDs, eight at once can be too much for it.",
+    ],
+    tryIt: [
+      "Plot the voltage on SRCLK and SER, and count eight clock pulses for each digit.",
+      "Connect a second 74HC595: its SER to QH' of the first, and the two clocks to the same pins. Send two bytes before the pulse on latch.",
+      "Move OE̅ from ground to a PWM pin to dim the display.",
+    ],
+  },
   "esp32-neopixel": {
     group: "Programmable board",
     details: [

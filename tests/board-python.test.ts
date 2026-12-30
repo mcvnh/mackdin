@@ -551,6 +551,19 @@ describe("I2C", () => {
   });
 });
 
+it("the shift register example shows its digits, in order", async () => {
+  const c = EXAMPLES.find((e) => e.id === "esp32-shift-register")!.build();
+  const code = c.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "for k in range(10):").replace("sleep(0.5)", "sleep_ms(4)");
+  const r = await run(c, code, undefined, 1e-3);
+  expect(r.error).toBeNull();
+  expect(r.out).toEqual([..."0123456789"]);
+  // each digit lights a different number of segments, together with the ones that differ
+  const seen = r.events.flatMap((e) => (e.type === "chunk" ? e.names ?? [] : []));
+  const latched = Array.from({ length: 7 }, (_, k) => r.v(seen.find((n) => n.endsWith(`_o${k}d)`))!.slice(2, -1)));
+  const shown = latched[0].map((_, i) => latched.reduce((s, v, k) => s | (v[i] > 0.5 ? 1 << k : 0), 0)).filter((v, i, a) => v !== a[i - 1]);
+  expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
+}, 30_000);
+
 describe("NeoPixel strips", () => {
   const HEAD = "from machine import Pin\nfrom neopixel import NeoPixel\nimport time\n";
   const wired = (more: (b: NetBuilder) => void, pins: Record<string, string> = {}) => withBoard({ GND: "0", "5V": "v", "18": "d", ...pins }, {}, more).c;
