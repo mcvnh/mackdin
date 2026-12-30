@@ -68,8 +68,9 @@ function itemsOf(nl: BoardNetlist, c: Circuit): Item[] {
     });
 }
 
-function anneal(items: Item[], netCount: number, cols: number, rows: number): BoardPlace[] {
-  const rnd = random(1);
+/** room: holes to leave between parts, for wires; seed: another one gives another arrangement */
+function anneal(items: Item[], netCount: number, cols: number, rows: number, room = 0, seed = 1): BoardPlace[] {
+  const rnd = random(seed);
   const xs = items.map((i) => i.home.x);
   const ys = items.map((i) => i.home.y);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -101,9 +102,10 @@ function anneal(items: Item[], netCount: number, cols: number, rows: number): Bo
     for (let j = 0; j < items.length; j++) {
       if (j === i || j === skip) continue;
       const s = rooms[j];
-      if (r.x1 - 1 > s.x2 || s.x1 - 1 > r.x2 || r.y1 - 1 > s.y2 || s.y1 - 1 > r.y2) continue;
+      const near = 1 + room;
+      if (r.x1 - near > s.x2 || s.x1 - near > r.x2 || r.y1 - near > s.y2 || s.y1 - near > r.y2) continue;
       const hard = overlap(r, s, 0);
-      cost += hard ? 25 + hard * 12 : overlap(r, s, 2 * GAP) * 0.8;
+      cost += hard ? 25 + hard * 12 : overlap(r, s, 2 * GAP + room) * (room ? 2 : 0.8);
     }
     for (const j of away[i]) if (j !== skip) cost += 4 * Math.max(0, COOL_GAP - apart(r, rooms[j]));
     const out = Math.max(0, -0.5 - r.x1) + Math.max(0, r.x2 - cols + 0.5) + Math.max(0, -0.5 - r.y1) + Math.max(0, r.y2 - rows + 0.5);
@@ -184,8 +186,8 @@ export function freeSpot(shape: Shape, want: BoardPlace, taken: Rect[], cols: nu
 }
 
 /** Try to arrange everything on a board of this size; null if something doesn't fit. */
-function arrange(items: Item[], nets: number, cols: number, rows: number): Record<string, BoardPlace> | null {
-  const at = anneal(items, nets, cols, rows);
+function arrange(items: Item[], nets: number, cols: number, rows: number, room?: number, seed?: number): Record<string, BoardPlace> | null {
+  const at = anneal(items, nets, cols, rows, room, seed);
   const taken: Rect[] = [];
   const places: Record<string, BoardPlace> = {};
   // the biggest keep their spots; whatever is still in the way moves to the nearest free one
@@ -212,7 +214,7 @@ export function autoPlace(nl: BoardNetlist, c: Circuit): Perfboard {
   const items = itemsOf(nl, c);
   if (!items.length) return emptyBoard();
   const area = items.reduce((a, { shape: { room: r } }) => a + (r.x2 - r.x1 + 2 * GAP) * (r.y2 - r.y1 + 2 * GAP), 0);
-  let best: { score: number; board: Perfboard } | null = null;
+  let best: { score: number; left: number; board: Perfboard } | null = null;
   let tries = 0;
   for (const [cols, rows] of sizes()) {
     // room for the wires between the parts too
@@ -223,8 +225,18 @@ export function autoPlace(nl: BoardNetlist, c: Circuit): Perfboard {
     // the smallest one that can also be wired, or the best of a few sizes
     const r = routeRest(nl, board);
     const score = r.left * 10 + r.jumpers;
-    if (!best || score < best.score) best = { score, board };
+    if (!best || score < best.score) best = { score, left: r.left, board };
     if (r.jumpers + r.left * 10 <= r.traces * 0.15 || ++tries === 4) break;
+  }
+  // parts close around a chip can leave no hole to reach its pins from: spread them out more
+  for (let k = 0; best?.left && k < 6 && items.length <= 20; k++) {
+    const { cols, rows } = best.board;
+    const places = arrange(items, nl.nets.size, cols, rows, 1 + (k % 3), 1 + k);
+    if (!places) continue;
+    const board: Perfboard = { cols, rows, places, links: [] };
+    const r = routeRest(nl, board);
+    const score = r.left * 10 + r.jumpers;
+    if (score < best.score) best = { score, left: r.left, board };
   }
   if (best) return best.board;
   return emptyBoard(MAX_SIZE, MAX_SIZE);
