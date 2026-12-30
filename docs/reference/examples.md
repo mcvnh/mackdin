@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 35 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 37 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -440,6 +440,34 @@ Things to try:
 - Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
 - Move the servo's V+ from 5V to 3V3 and read what the Log says.
 - Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
+
+### ESP32: code lock with a keypad
+
+**Id** `esp32-keypad`
+
+Sixteen keys need only eight wires: each key joins one row to one column. The program pulls the rows low in turn, and a column that goes low with a row gives away the key.
+
+The columns have the board's pull-ups, about 45 kΩ. A pressed key is about 100 Ω, so the column then follows its row.
+
+Things to try:
+
+- Change CODE, and run it again.
+- Take out Pin.PULL_UP: the columns float, and the program sees keys that nobody pressed.
+- Lock it by itself after five seconds, with time.ticks_ms().
+
+### ESP32: dimmer with a rotary encoder
+
+**Id** `esp32-encoder`
+
+Each click closes and opens both contacts once, one a little before the other. When CLK falls and DT is still high, the knob went clockwise. When DT is low already, it went the other way.
+
+The program can't miss a click while it sleeps: the interrupt counts them, and the loop only shows the result.
+
+Things to try:
+
+- Look at V(U1.19) and V(U1.18) on the scope while you drag the slider.
+- Swap CLK and DT in the code: the knob works the wrong way round.
+- Real contacts bounce. Ignore a second edge within 2 ms with time.ticks_diff().
 
 ### ESP32: stepper motor
 

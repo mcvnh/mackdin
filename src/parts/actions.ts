@@ -3,19 +3,21 @@
  * fuse, turn a potentiometer. The Actions panel lists these, each with a key.
  */
 import type { Circuit, PartInstance } from "../model/types";
-import type { ParamDef } from "./types";
+import type { ParamDef, PartKey } from "./types";
 import { getDef, rotaryNames, rotaryPos } from "./library";
 
 export interface PartAction {
   part: PartInstance;
-  /** toggle: one click; press: lasts as long as it is held; slide: a level to set */
-  kind: "toggle" | "press" | "slide";
+  /** toggle: one click; press: lasts as long as it is held; slide: a level to set; keys: a keypad */
+  kind: "toggle" | "press" | "slide" | "keys";
   /** what it does now, e.g. "Close" for an open switch */
   what: string;
   /** nothing to do at the moment (a fuse that hasn't blown) */
   idle?: boolean;
   /** slide: the parameter it sets */
   param?: ParamDef;
+  /** keys: each lasts as long as it is held */
+  keys?: PartKey[];
 }
 
 function toggleText(part: PartInstance, next: Record<string, string>): string {
@@ -49,6 +51,7 @@ export function partActions(c: Circuit): PartAction[] {
       out.push({ part, kind: "toggle", what: next ? toggleText(part, next) : part.type === "fuse" ? "Replace when blown" : "Toggle", ...(next ? {} : { idle: true }) });
     }
     if (def.press) out.push({ part, kind: "press", what: "Hold to press" });
+    if (def.keys) out.push({ part, kind: "keys", what: "Hold a key", keys: def.keys });
     for (const param of def.params) if (param.kind === "range") out.push({ part, kind: "slide", what: param.label, param });
   }
   return out.sort((a, b) => a.part.name.localeCompare(b.part.name, "en", { numeric: true }));

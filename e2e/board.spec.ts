@@ -78,6 +78,39 @@ test("a button pressed on the schematic reaches the program", async ({ page }) =
   }
 });
 
+test("a keypad's keys work on the schematic, in the Actions panel and by keyboard", async ({ page }) => {
+  await open(page, "esp32-keypad", true);
+  await run(page);
+  await expect(output(page)).toContainText("Type 1234");
+  const last = output(page).locator("div").last();
+  const key = (k: string) => page.getByRole("button", { name: `SW1 key ${k}`, exact: true });
+  const held = page.locator('g.part[data-part="keypad"] text', { hasText: /^1$/ });
+  const at = (await held.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await expect(key("1")).toHaveAttribute("aria-pressed", "true");
+  await expect(last).toHaveText("*");
+  await page.mouse.up();
+  await expect(key("1")).toHaveAttribute("aria-pressed", "false");
+  await page.waitForTimeout(300);
+  const two = (await key("2").boundingBox())!;
+  await page.mouse.move(two.x + 8, two.y + 8);
+  await page.mouse.down();
+  await expect(last).toHaveText("**");
+  await page.mouse.up();
+  await expect(key("2")).toHaveAttribute("aria-pressed", "false");
+  await page.waitForTimeout(300);
+  for (const [k, says] of [["3", "***"], ["4", "****"], ["#", "open"]]) {
+    await key(k).focus();
+    await page.keyboard.down("Space");
+    await expect(last).toHaveText(says);
+    await page.keyboard.up("Space");
+    await expect(key(k)).toHaveAttribute("aria-pressed", "false");
+    await page.waitForTimeout(300);
+  }
+  await expect(page.locator('g.part[data-part="led"] .led-glow')).toHaveCount(1);
+});
+
 test("an endless loop leaves the page alone, and can be stopped and run again", async ({ page }) => {
   await open(page, "esp32-blink", true);
   await write(page, "print('start')\nwhile True: pass\n");

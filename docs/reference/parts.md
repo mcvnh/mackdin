@@ -2,12 +2,12 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 111 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 113 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
-- [Switches](#switches): 10
+- [Switches](#switches): 12
 - [Sources](#sources): 12
 - [Sensors](#sensors): 7
 - [Semiconductors](#semiconductors): 17
@@ -316,6 +316,27 @@ Momentary push button, normally closed: it conducts until pressed. Press and hol
 | Transient: press for | `hold` | `0` | s | pressed from the start of a transient run for this long, then released (0: off) |
 | On resistance | `ron` | `10m` | Ω |  |
 | Off resistance | `roff` | `1G` | Ω |  |
+
+### Keypad (4 × 4)
+
+Sixteen keys on eight wires. Each key joins one row to one column while it is held, so a program finds it by scanning: it pulls one row low at a time and looks which column follows. Give the columns a pull-up, from the board with Pin.PULL_UP or with resistors. Press and hold a key on the canvas, or in the Actions panel. One key at a time can be held.
+
+**Type** `keypad` · **Pins** `R1`, `R2`, `R3`, `R4`, `C1`, `C2`, `C3`, `C4`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Key held | `key` |  |  | One of  (None), `1`, `2`, `3`, `A`, `4`, `5`, `6`, `B`, `7`, `8`, `9`, `C`, `*`, `0`, `#`, `D` |
+
+### Rotary encoder (KY-040)
+
+A knob that turns without an end, in clicks. At each click CLK and DT go low and high again, one just before the other. Clockwise, CLK goes first, and the other way DT does. So when CLK falls, DT still high means clockwise. Connect + to 3V3, as it feeds the pull-ups of CLK and DT. Pressing the knob connects SW to GND, and SW has no pull-up on the module: use Pin.PULL_UP. Turn it with its slider, and hold it on the canvas to press it. It turns in Running mode and in transient runs. Real contacts bounce for a few milliseconds, and these don't.
+
+**Type** `encoder` · **Pins** `CLK`, `DT`, `SW`, `+`, `GND`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Position | `pos` | `0` | clicks | Slider, -50 to 50. clockwise is up. 20 clicks are a turn |
+| Knob | `pressed` | `no` |  | One of `no` (Released), `yes` (Pressed (held)) |
 
 ### Relay (SPDT)
 

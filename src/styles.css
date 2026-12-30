@@ -3450,6 +3450,35 @@ textarea.note-input {
   width: 100%;
   accent-color: var(--accent);
 }
+.act-row.pad {
+  flex-wrap: wrap;
+  cursor: default;
+}
+.act-row.pad:hover {
+  background: none;
+}
+.act-pad {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  width: 100%;
+}
+.act-pad button {
+  min-height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel-2);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.act-pad button:hover {
+  border-color: var(--accent);
+}
+.act-pad button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
 .act-keys {
   flex: none;
 }

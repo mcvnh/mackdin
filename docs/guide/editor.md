@@ -34,6 +34,8 @@ Some parts can be used while the circuit is live:
 | --- | --- |
 | Switch, rotary switch, breaker, RCD, logic input | Double-click |
 | Push button | Hold the mouse button down on it |
+| Keypad | Hold the mouse button down on one of its keys |
+| Rotary encoder | Select it and drag its slider. Hold the mouse button down on it to press the knob |
 | Blown fuse | Double-click to replace it |
 | Potentiometer, light sensor (LDR), thermistor | Select it and drag its slider |
 

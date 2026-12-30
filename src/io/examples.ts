@@ -243,6 +243,77 @@ while True:
     print("a sixteenth of a turn", "on" if way > 0 else "back")
 `;
 
+const LOCK = `from machine import Pin
+import time
+
+KEYS = ("123A", "456B", "789C", "*0#D")
+rows = [Pin(n, Pin.OUT, value=1) for n in (23, 22, 21, 19)]
+cols = [Pin(n, Pin.IN, Pin.PULL_UP) for n in (18, 5, 17, 16)]
+led = Pin(2, Pin.OUT)
+CODE = "1234"
+
+def scan():
+    # pull one row low at a time, and see which column follows
+    for r in range(4):
+        rows[r].value(0)
+        for c in range(4):
+            if cols[c].value() == 0:
+                rows[r].value(1)
+                return KEYS[r][c]
+        rows[r].value(1)
+
+typed = ""
+last = None
+print("Type 1234, then #")
+while True:
+    key = scan()
+    if key and key != last:
+        if key == "#":
+            led.value(typed == CODE)
+            print("open" if typed == CODE else "wrong code")
+            typed = ""
+        elif key == "*":
+            typed = ""
+            led.off()
+            print("locked")
+        else:
+            typed += key
+            print("*" * len(typed))
+    last = key
+    time.sleep_ms(20)
+`;
+
+const KNOB = `from machine import Pin, PWM
+import time
+
+clk = Pin(19, Pin.IN)
+dt = Pin(18, Pin.IN)
+sw = Pin(5, Pin.IN, Pin.PULL_UP)
+led = PWM(Pin(2), freq=1000, duty_u16=0)
+level = 0  # 0 to 20
+on = True
+
+def turned(pin):
+    global level
+    # CLK has just gone low: DT says which way
+    level = max(0, min(20, level + (1 if dt.value() else -1)))
+
+def pushed(pin):
+    global on
+    on = not on
+
+clk.irq(turned, Pin.IRQ_FALLING)
+sw.irq(pushed, Pin.IRQ_FALLING)
+shown = None
+while True:
+    now = level if on else 0
+    if now != shown:
+        led.duty_u16(now * 65535 // 20)
+        print("brightness", now * 5, "%")
+        shown = now
+    time.sleep_ms(20)
+`;
+
 const WEATHER = `from machine import Pin, I2C
 from i2c_lcd import I2cLcd
 from dht import DHT22
@@ -1125,6 +1196,44 @@ export const EXAMPLES: Example[] = [
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-keypad",
+    title: "ESP32: code lock with a keypad",
+    blurb: "Type 1234 and then # on the keypad, and the LED lights. The program finds the key by pulling one row low at a time and reading the four columns. Press Run code, then hold the keys one after the other, on the schematic or in the Actions panel. The * key locks it again.",
+    build() {
+      const b = new CircuitBuilder("ESP32: code lock with a keypad");
+      const u = b.add("esp32", 240, 240, { params: { code: LOCK } });
+      const k = b.add("keypad", 540, 220);
+      const r = b.add("resistor", 400, 350, { params: { R: "330" } });
+      const led = b.add("led", 470, 390, { rot: 1 });
+      const pins = [23, 22, 21, 19, 18, 5, 17, 16];
+      // from the bottom up, so that each wire leaves room for the next
+      for (const j of [0, 1, 2, 3, 7, 6, 5, 4]) b.wire([u, gpio(pins[j])], [k, j]);
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 470, 450), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 400), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-encoder",
+    title: "ESP32: dimmer with a rotary encoder",
+    blurb: "Turn the knob, and the LED gets brighter or dimmer. Push it, and the LED goes off or on. An interrupt catches each click of the knob, and the second contact tells the program which way it went. Press Run code, then drag SW1's slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: dimmer with a rotary encoder");
+      const u = b.add("esp32", 240, 240, { params: { code: KNOB } });
+      const e = b.add("encoder", 500, 220);
+      const r = b.add("resistor", 380, 340, { params: { R: "330" } });
+      const led = b.add("led", 450, 380, { rot: 1 });
+      [19, 18, 5].forEach((g, j) => b.wire([u, gpio(g)], [e, j]));
+      b.add("label", 420, 240, { rot: 2, params: { net: "3V3" } });
+      b.wire([e, 3], { x: 420, y: 240 }).wire([e, 4], [b.add("ground", 440, 290), 0]);
+      b.add("label", 150, 150, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, PIN_3V3], { x: 150, y: 150 });
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 450, 440), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 400), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

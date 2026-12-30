@@ -224,6 +224,13 @@ export function toWorld(p: Pt, part: Pick<PartInstance, "x" | "y" | "rot" | "mir
   return { x: x + part.x + 0, y: y + part.y + 0 };
 }
 
+/** The other way: where a point on the board is in a part's own coordinates. */
+export function toLocal(part: Pick<PartInstance, "x" | "y" | "rot" | "mirror">, w: Pt): Pt {
+  let [x, y] = [w.x - part.x, w.y - part.y];
+  for (let i = 0; i < part.rot; i++) [x, y] = [y, -x];
+  return { x: part.mirror ? -x : x, y };
+}
+
 /** True if point p lies on the axis-aligned segment a-b (endpoints included). */
 export function onSegment(p: Pt, a: Pt, b: Pt): boolean {
   if (a.x === b.x) return p.x === a.x && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);

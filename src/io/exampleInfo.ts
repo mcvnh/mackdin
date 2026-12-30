@@ -355,6 +355,30 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-keypad": {
+    group: "Programmable board",
+    details: [
+      "Sixteen keys need only eight wires: each key joins one row to one column. The program pulls the rows low in turn, and a column that goes low with a row gives away the key.",
+      "The columns have the board's pull-ups, about 45 kΩ. A pressed key is about 100 Ω, so the column then follows its row.",
+    ],
+    tryIt: [
+      "Change CODE, and run it again.",
+      "Take out Pin.PULL_UP: the columns float, and the program sees keys that nobody pressed.",
+      "Lock it by itself after five seconds, with time.ticks_ms().",
+    ],
+  },
+  "esp32-encoder": {
+    group: "Programmable board",
+    details: [
+      "Each click closes and opens both contacts once, one a little before the other. When CLK falls and DT is still high, the knob went clockwise. When DT is low already, it went the other way.",
+      "The program can't miss a click while it sleeps: the interrupt counts them, and the loop only shows the result.",
+    ],
+    tryIt: [
+      "Look at V(U1.19) and V(U1.18) on the scope while you drag the slider.",
+      "Swap CLK and DT in the code: the knob works the wrong way round.",
+      "Real contacts bounce. Ignore a second edge within 2 ms with time.ticks_diff().",
+    ],
+  },
   "esp32-stepper": {
     group: "Programmable board",
     details: [

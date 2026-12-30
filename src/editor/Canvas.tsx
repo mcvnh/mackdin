@@ -9,7 +9,7 @@ import { FlowCanvas, type Rotor, type Wave } from "./FlowCanvas";
 import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
 import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
-import { GRID, snap, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
+import { GRID, snap, toLocal, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
 import { labelAnchors, routeWire, partBox } from "./router";
 import { isNetLabel, labelObstacles, netLabelBox, placeOnWire, wireSegments, type PlacedText, type Rect } from "./labels";
 import { hitPart, hitPin, hitWire, rectHits } from "./hit";
@@ -279,7 +279,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       const wire = part ? null : hitWire(st.circuit, w, tl);
       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
       if (part || wire) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], additive);
-      const press = part && !additive ? getDef(part.type).press : undefined;
+      const press = part && !additive ? pressAt(part, w) : undefined;
       if (press && part) {
         const id = part.id;
         gesture.current = { kind: "press", base: st.circuit };
@@ -342,7 +342,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       const before = new Map(cur.circuit.parts.filter((p) => cur.selParts.includes(p.id)).map((p) => [p.id, pinPositions(p)]));
       gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
       // momentary parts (push buttons) are pressed while the mouse is held on them
-      const press = part && !additive ? getDef(part.type).press : undefined;
+      const press = part && !additive ? pressAt(part, w) : undefined;
       if (press && part) {
         const id = part.id;
         cur.set({ circuit: produce(cur.circuit, (d) => void Object.assign(d.parts.find((p) => p.id === id)!.params, press)) });
@@ -807,6 +807,13 @@ const compact = (s: string) => s.replace(/(\d)\s+(?=[a-zA-Zµμ°Ω%])/g, "$1");
 function motorRpm(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
   const w = nodeV?.[motorNode(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
   return w === undefined ? undefined : (w * 60) / (2 * Math.PI);
+}
+
+/** What holding a part at a place on the board does: a push button, or one key of a keypad. */
+function pressAt(p: PartInstance, w: Pt): Record<string, string> | undefined {
+  const def = getDef(p.type);
+  const at = toLocal(p, w);
+  return def.press ?? def.keys?.find((k) => at.x >= k.x && at.x <= k.x + k.w && at.y >= k.y && at.y <= k.y + k.h)?.press;
 }
 
 /** Where the shaft of a servo or a stepper stands, in whole degrees. */

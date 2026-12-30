@@ -672,6 +672,74 @@ it("a stepper's GND can come loose while it runs", async () => {
   expect(r.error).toBeNull();
 }, 30_000);
 
+describe("keypad and encoder", () => {
+  const code = (id: string) => EXAMPLES.find((e) => e.id === id)!.build();
+  const setting = (c: Circuit, type: string, params: Record<string, string>) => {
+    const d = structuredClone(c);
+    Object.assign(d.parts.find((p) => p.type === type)!.params, params);
+    return d;
+  };
+
+  it("finds every key of a keypad by its row and column", async () => {
+    const c = code("esp32-keypad");
+    const scan = c.parts.find((p) => p.type === "esp32")!.params.code.split("typed =")[0];
+    for (const key of ["", ..."123A456B789C*0#D"]) {
+      const r = await run(setting(c, "keypad", { key }), `${scan}print(scan())`, undefined, 1e-3);
+      expect(r.error).toBeNull();
+      expect(r.out, key).toEqual([key || "None"]);
+    }
+  }, 60_000);
+
+  it("opens the lock with the right code only", async () => {
+    const c = code("esp32-keypad");
+    const keys = ["1", "", "#", "", "1", "", "2", "", "3", "", "4", "", "#"];
+    const program = c.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "while not led.value():");
+    let k = 0;
+    let since = 0;
+    const r = await run(c, program, (e, h) => {
+      if (e.type === "took") since = Infinity;
+      if (e.type !== "chunk") return;
+      const t = e.t.at(-1)!;
+      since = Math.min(since, t);
+      // the next key once the program has had time to see the last change
+      if (k < keys.length && t - since > 0.06) {
+        since = Infinity;
+        h.edit(setting(c, "keypad", { key: keys[k++] }), 1e-3, 1, k + 1);
+      }
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["Type 1234, then #", "*", "wrong code", "*", "**", "***", "****", "open"]);
+  }, 30_000);
+
+  it("counts every click of a knob, both ways, and reads its button", async () => {
+    const c = code("esp32-encoder");
+    // each change is made when the program says it waits for it
+    const changes: Record<string, Record<string, string>> = { right: { pos: "12" }, left: { pos: "-3" }, push: { pos: "-3", pressed: "yes" } };
+    let k = 1;
+    const r = await run(c, `from machine import Pin
+import time
+clk = Pin(19, Pin.IN); dt = Pin(18, Pin.IN); sw = Pin(5, Pin.IN, Pin.PULL_UP)
+up = 0; down = 0
+def turned(p):
+  global up, down
+  if dt.value(): up += 1
+  else: down += 1
+clk.irq(turned, Pin.IRQ_FALLING)
+for say, there in (("right", lambda: up >= 12), ("left", lambda: down >= 15), ("push", lambda: not sw.value())):
+  print(say)
+  for i in range(500):
+    if there(): break
+    time.sleep_ms(20)
+  time.sleep_ms(200)
+  print(up, down, sw.value())
+clk.irq(None)`, (e, h) => {
+      for (const line of e.type === "out" ? e.lines : []) if (changes[line]) h.edit(setting(c, "encoder", changes[line]), 1e-3, 1, ++k);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual(["right", "12 0 1", "left", "12 15 1", "push", "12 15 0"]);
+  }, 30_000);
+});
+
 describe("SPI", () => {
   it("takes what has bytes, and nothing else", async () => {
     const { c } = withBoard({ GND: "0", "18": "x" }, {}, load);

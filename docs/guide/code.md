@@ -234,6 +234,48 @@ print(sensor.temperature(), sensor.humidity())
 - `OSError: ETIMEDOUT` means that nothing answers. Look at the wiring and the power.
 - DATA needs a pull-up of about 10 kΩ. Modules with three pins have one; a bare sensor with four doesn't.
 
+## A keypad
+
+The **Keypad (4 × 4)** has sixteen keys on eight wires: four rows, **R1** to **R4**, and four columns, **C1** to **C4**. A key joins its row to its column. Example: **ESP32: code lock with a keypad**.
+
+```python
+from machine import Pin
+
+rows = [Pin(n, Pin.OUT, value=1) for n in (23, 22, 21, 19)]
+cols = [Pin(n, Pin.IN, Pin.PULL_UP) for n in (18, 5, 17, 16)]
+
+def scan():
+    for r in range(4):
+        rows[r].value(0)
+        down = [c for c in range(4) if cols[c].value() == 0]
+        rows[r].value(1)
+        if down:
+            return "123A456B789C*0#D"[r * 4 + down[0]]
+```
+
+Hold a key on the schematic or in the **Actions** list. Only one can be held at a time.
+
+## A rotary encoder
+
+The **Rotary encoder (KY-040)** is a knob that turns in clicks, without an end. Connect **+** to 3V3, **GND** to ground, and **CLK**, **DT** and **SW** to three pins. Example: **ESP32: dimmer with a rotary encoder**.
+
+```python
+from machine import Pin
+
+clk = Pin(19, Pin.IN)
+dt = Pin(18, Pin.IN)
+count = 0
+
+def turned(pin):
+    global count
+    count += 1 if dt.value() else -1
+
+clk.irq(turned, Pin.IRQ_FALLING)
+```
+
+- The knob's own button, **SW**, connects to ground and has no pull-up on the module: use `Pin.PULL_UP`.
+- Real contacts bounce for a few milliseconds. The simulated ones don't, so add a check for that before you build it.
+
 ## A stepper motor
 
 The **Stepper motor with driver (28BYJ-48)** turns by exact steps: 2048 are one turn of its shaft. Connect **IN1** to **IN4** to four pins, **5V** to the board's 5V, and **GND** to ground. Example: **ESP32: stepper motor**.

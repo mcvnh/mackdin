@@ -42,6 +42,15 @@ export interface EmitCtx {
   inside?: boolean;
 }
 
+export interface PartKey {
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  press: Record<string, string>;
+}
+
 export interface PartDef {
   type: string;
   title: string;
@@ -67,6 +76,8 @@ export interface PartDef {
   toggle?(params: Record<string, string>): Record<string, string> | null;
   /** momentary part: params patch while the mouse is held on it */
   press?: Record<string, string>;
+  /** a keypad's keys: each is an area of the symbol (local coords), and what it sets while it is held */
+  keys?: PartKey[];
   /** unused pins are normal (a selector's spare positions): don't warn when they are left unconnected */
   sparePins?: boolean | readonly string[];
   /** pins with nothing on them make no SPICE, so their currents aren't measured either */

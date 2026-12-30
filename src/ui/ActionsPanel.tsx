@@ -21,19 +21,20 @@ const readFolded = () => {
 const elsewhere = (e: KeyboardEvent) =>
   !!(e.target as HTMLElement).closest?.("input:not([type=range]), textarea, select, .cm-editor, [contenteditable=true]") || !!useStore.getState().modal || confirmOpen();
 
-/** Hold a push button down; returns what lets it go. Not an edit: as on the board, no undo step. */
-function hold(partId: string): () => void {
+/** Hold a push button, or a key of a keypad, down; returns what lets it go. Not an edit: as on the board, no undo step. */
+function hold(partId: string, key?: Record<string, string>): () => void {
   const base = useStore.getState().circuit;
   const part = base.parts.find((p) => p.id === partId);
-  const press = part && getDef(part.type).press;
-  if (!press) return () => {};
+  const def = part && getDef(part.type);
+  const press = key ?? def?.press;
+  if (!part || !def || !press) return () => {};
   const patch = (c: Circuit, v: Record<string, string>) => produce(c, (d) => void Object.assign(d.parts.find((p) => p.id === partId)?.params ?? {}, v));
   const pressed = patch(base, press);
   useStore.setState({ circuit: pressed });
   return () => {
     const { circuit } = useStore.getState();
     // something else changed meanwhile (a fuse blew): keep that, and only let the button go
-    const before = Object.fromEntries(Object.keys(press).map((k) => [k, part.params[k] ?? "no"]));
+    const before = Object.fromEntries(Object.keys(press).map((k) => [k, part.params[k] ?? def.params.find((q) => q.key === k)?.default ?? ""]));
     useStore.setState({ circuit: circuit === pressed ? base : patch(circuit, before) });
   };
 }
@@ -61,9 +62,9 @@ export function ActionsPanel({ embed = false }: { embed?: boolean } = {}) {
     held.current?.release();
     held.current = null;
   };
-  const press = (id: string, code: string | null) => {
+  const press = (id: string, code: string | null, key?: Record<string, string>) => {
     release();
-    held.current = { id, code, release: hold(id) };
+    held.current = { id, code, release: hold(id, key) };
   };
   const now = useRef(actions);
   now.current = actions;
@@ -103,8 +104,8 @@ export function ActionsPanel({ embed = false }: { embed?: boolean } = {}) {
       if (e.repeat) return;
       if (a.kind === "toggle") useStore.getState().toggleSwitch(a.part.id);
       else if (a.kind === "press") press(a.part.id, e.code);
-      // then the arrow keys set it
-      else list.current.querySelectorAll<HTMLElement>(".act-row")[i]?.querySelector("input")?.focus();
+      // then the arrow keys set it, or Tab and Space work the keypad
+      else list.current.querySelectorAll<HTMLElement>(".act-row")[i]?.querySelector<HTMLElement>("input, button")?.focus();
     };
     const onUp = (e: KeyboardEvent) => held.current?.code === e.code && release();
     window.addEventListener("keydown", onDown);
@@ -146,14 +147,14 @@ export function ActionsPanel({ embed = false }: { embed?: boolean } = {}) {
       </header>
       <div className="act-list" ref={list}>
         {actions.map((a, i) => (
-          <ActionRow key={`${a.part.id}:${a.param?.key ?? a.kind}`} action={a} shortcut={actionKey(i)} readOnly={viewing} onPress={() => press(a.part.id, null)} />
+          <ActionRow key={`${a.part.id}:${a.param?.key ?? a.kind}`} action={a} shortcut={actionKey(i)} readOnly={viewing} onPress={(key, code) => press(a.part.id, code ?? null, key)} />
         ))}
       </div>
     </section>
   );
 }
 
-function ActionRow({ action: a, shortcut, readOnly, onPress }: { action: PartAction; shortcut?: string; readOnly: boolean; onPress(): void }) {
+function ActionRow({ action: a, shortcut, readOnly, onPress }: { action: PartAction; shortcut?: string; readOnly: boolean; onPress(key?: Record<string, string>, code?: string): void }) {
   const { toggleSwitch, setParam, beginGesture, endGesture } = useStore.getState();
   const { part, param } = a;
   const keys = shortcut && (
@@ -187,6 +188,38 @@ function ActionRow({ action: a, shortcut, readOnly, onPress }: { action: PartAct
       </label>
     );
   }
+  if (a.keys)
+    return (
+      <div className="act-row pad" role="group" aria-label={`${part.name} keypad`}>
+        <b>{part.name}</b>
+        <span>{a.what}</span>
+        {keys}
+        <div className="act-pad">
+          {a.keys.map((k) => {
+            const on = Object.entries(k.press).every(([p, v]) => part.params[p] === v);
+            return (
+              <button
+                key={k.label}
+                className={on ? "on" : ""}
+                aria-label={`${part.name} key ${k.label}`}
+                aria-pressed={on}
+                onPointerDown={(e) => e.button === 0 && onPress(k.press)}
+                onKeyDown={(e) => {
+                  if (e.key !== " " && e.key !== "Enter") return;
+                  // not the board's: Space pans it
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (!e.repeat) onPress(k.press, e.code);
+                }}
+                onClick={(e) => e.detail && e.currentTarget.blur()}
+              >
+                {k.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
   const pressed = a.kind === "press" && part.params.pressed === "yes";
   return (
     <button

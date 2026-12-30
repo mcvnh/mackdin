@@ -9,6 +9,8 @@ import { dht } from "./dht";
 import { neopixel } from "./neopixel";
 import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
+import { encoder, ENCODER, encoderSym } from "./encoder";
+import { keypad, KEYPAD, keypadSym } from "./keypad";
 import { stepper, STEPPER, stepperSym } from "./stepper";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
@@ -3411,6 +3413,8 @@ export const PARTS: PartDef[] = [
   rcd,
   button(false),
   button(true),
+  keypad,
+  encoder,
   relay,
   relaySpst,
   vswitch,
@@ -3548,6 +3552,8 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "ldo") return regBox(`1117-${params.model in AMS1117 ? params.model : "3.3"}`, "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
   if (type === SERVO) return servoSym(parseFloat(params.angle ?? params.start ?? "90"));
+  if (type === KEYPAD) return keypadSym(params.key);
+  if (type === ENCODER) return encoderSym(params);
   if (type === STEPPER) return stepperSym(parseFloat(params.angle ?? "0"));
   if (type === "logicin") return logicInSym(params.state === "1");
   return getDef(type).symbol;
@@ -3642,6 +3648,8 @@ const DESIGNATORS: Record<string, string> = {
   switch: "S",
   spdt: "S",
   button_no: "SW",
+  keypad: "SW",
+  encoder: "SW",
   button_nc: "SW",
   relay: "K",
   relay_spst: "K",

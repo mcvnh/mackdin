@@ -18,7 +18,7 @@ it("lists what each part can do now, by name", () => {
 
 it("leaves out no part that can be operated, and has words for each", () => {
   for (const d of PARTS) {
-    const n = (d.toggle ? 1 : 0) + (d.press ? 1 : 0) + d.params.filter((p) => p.kind === "range").length;
+    const n = (d.toggle ? 1 : 0) + (d.press ? 1 : 0) + (d.keys ? 1 : 0) + d.params.filter((p) => p.kind === "range").length;
     const got = board(part(d.type, "X1"));
     expect(got, d.type).toHaveLength(n);
     expect(got.map((a) => a.what), d.type).not.toContain("Toggle");
