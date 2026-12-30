@@ -355,6 +355,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-humidity": {
+    group: "Programmable board",
+    details: [
+      "To start a reading the board pulls the wire low for 18 ms and lets go. The sensor then sends 40 bits: humidity, temperature and a check byte. Something has to pull the wire up in between: here a 10 kΩ resistor on the sensor's module.",
+      "measure() raises an OSError when nothing answers. Real wires do come loose, so the program catches it and tries again.",
+    ],
+    tryIt: [
+      "Drag the humidity from 50% to 70%. The LED follows at the next reading.",
+      "Delete the wire to the sensor's DATA pin while the program runs, then undo.",
+      "Change the 2 in time.sleep(2) to 0.5 and read the note in the output.",
+    ],
+  },
   "esp32-shift-register": {
     group: "Programmable board",
     details: [

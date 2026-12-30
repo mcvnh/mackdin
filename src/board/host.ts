@@ -10,7 +10,8 @@ import type { NetlistResult } from "../model/netlist";
 import type { Circuit } from "../model/types";
 import { EN_OFF, EN_ON, V_BROWNOUT, VDD } from "../parts/esp32";
 import { LiveRun, NotReady, type Chunk } from "../sim/liveRun";
-import { I2cBus, type Screen } from "./i2c";
+import { DhtSensors } from "./dht";
+import { ETIMEDOUT, I2cBus, type Screen } from "./i2c";
 import { PixelStrips, type Pixels } from "./pixels";
 import { PinBank, wiringOf, type Wiring } from "./pins";
 import { parseAsk, type Answer, type Ask, type PinOp } from "./protocol";
@@ -70,6 +71,7 @@ const MAX_EDGES = 64;
 const STUCK = 2;
 const FLUSH = 0.016;
 
+const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 const now = () => performance.now() / 1000;
 
 interface Work {
@@ -80,6 +82,7 @@ interface Work {
   analog: boolean;
   bus: Ask["bus"];
   pixels: Ask["pixels"];
+  dht: Ask["dht"];
   answer: boolean;
 }
 
@@ -87,6 +90,7 @@ export class BoardHost {
   readonly run: LiveRun;
   readonly bank = new PinBank();
   private bus = new I2cBus();
+  private dhts = new DhtSensors();
   private strips = new PixelStrips();
   private wiring: Wiring | null = null;
   private circuit!: Circuit;
@@ -213,7 +217,7 @@ export class BoardHost {
     if (m.mem > MEM_WARN) this.note("memory", "This program holds over 64 MB of memory. It can have 128 MB at most, and a real ESP32 has less than 1 MB.");
     if ("end" in m) {
       const last = m.ops.at(-1)?.at ?? 0;
-      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, answer: false } : null;
+      this.work = m.ops.length ? { base: this.run.end, ops: m.ops, wait: last, read: null, analog: false, bus: null, pixels: null, dht: null, answer: false } : null;
       const port = this.port!;
       port.onmessage = null;
       port.close();
@@ -222,7 +226,7 @@ export class BoardHost {
       this.emit({ type: "over", error: m.error });
     } else {
       this.watch(m.watch);
-      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, answer: true };
+      this.work = { base: this.run.end, ops: m.ops, wait: m.wait + this.hurry(m), read: m.read, analog: m.analog, bus: m.bus, pixels: m.pixels, dht: m.dht, answer: true };
     }
     this.poke?.();
   }
@@ -449,7 +453,7 @@ export class BoardHost {
   /** A pin with an interrupt has changed, and the program does nothing but wait. */
   private interrupted(): boolean {
     const w = this.work;
-    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && !w.pixels && this.edges.length > 0;
+    return !!w && w.answer && !w.ops.length && w.read === null && !w.bus && !w.pixels && !w.dht && this.edges.length > 0;
   }
 
   /** The moment the program asked for: change a pin, or answer. */
@@ -474,10 +478,17 @@ export class BoardHost {
       if (!data.length) this.strips.listen(this.circuit, this.run.netlist, this.volt);
       else if (this.strips.send(gpio, data, this.circuit, this.run.netlist, this.volt, (k, s) => this.note(k, s))) this.relight();
     }
+    if (w.dht) {
+      if (w.dht.start) this.dhts.call(this.circuit, this.run.netlist, this.volt);
+      else {
+        const got = this.dhts.answer(this.wiring?.nets.get(w.dht.gpio), this.run.end, this.circuit, this.run.netlist, this.volt, (k, s) => this.note(k, s));
+        return this.port.postMessage({ t, ...edges, v: got ? 0 : ETIMEDOUT, data: got ? hex(got) : "" });
+      }
+    }
     if (w.bus) {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };
       const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s));
-      this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: Array.from(got, (b) => b.toString(16).padStart(2, "0")).join("") });
+      this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: hex(got) });
     } else this.port.postMessage({ t, ...edges, v: w.read === null ? 0 : this.sense(w.read, w.analog) });
   }
 

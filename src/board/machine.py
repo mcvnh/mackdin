@@ -607,6 +607,47 @@ class NeoPixel:
         _bitstream(self.pin, 0, self.timing, self.buf)
 
 
+# as MicroPython's dht module. The sensor's 40 bits come as one message
+class DHTBase:
+    def __init__(self, pin):
+        if not isinstance(pin, Pin):
+            raise TypeError("give the sensor a Pin, like DHT22(Pin(4))")
+        if pin._n in _INPUT_ONLY:
+            raise ValueError("GPIO %d can only be an input: this sensor needs a pin that can drive" % pin._n)
+        self.pin = pin
+        self.buf = bytearray(5)
+
+    def measure(self):
+        n = self.pin._n
+        self.pin.init(Pin.OPEN_DRAIN, Pin.PULL_UP, value=0)
+        _hw.dht(n, True, 18000)
+        _hw.pause()
+        self.pin.value(1)
+        # what 40 bits take, half of them ones
+        _hw.dht(n, False, 4200)
+        _hw.pause()
+        if _hw.answer():
+            raise OSError(_hw.answer(), "ETIMEDOUT: no DHT sensor answers on GPIO %d" % n)
+        self.buf[:] = bytes.fromhex(_hw.data())
+
+
+class DHT11(DHTBase):
+    def humidity(self):
+        return self.buf[0]
+
+    def temperature(self):
+        return self.buf[2]
+
+
+class DHT22(DHTBase):
+    def humidity(self):
+        return (self.buf[0] << 8 | self.buf[1]) * 0.1
+
+    def temperature(self):
+        t = ((self.buf[2] & 0x7F) << 8 | self.buf[3]) * 0.1
+        return -t if self.buf[2] & 0x80 else t
+
+
 # asyncio, as MicroPython's: tasks take turns at each await, and the time in between passes in the simulation
 class CancelledError(BaseException):
     pass
@@ -915,6 +956,7 @@ asyncio = _Module(
 )
 for _n in ("asyncio", "uasyncio"):
     sys.modules[_n] = asyncio
+sys.modules["dht"] = _Module("dht", DHTBase=DHTBase, DHT11=DHT11, DHT22=DHT22)
 sys.modules["neopixel"] = _Module("neopixel", NeoPixel=NeoPixel)
 sys.modules["ssd1306"] = _Module("ssd1306", SSD1306_I2C=SSD1306_I2C)
 
@@ -933,7 +975,7 @@ def _input(*a):
     raise NotImplementedError("input() " + _LIMIT)
 
 
-_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "dht", "onewire", "ds18x20", "_thread")
+_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "onewire", "ds18x20", "_thread")
 _PARTS = ("SPI", "SoftSPI", "UART", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
 
 

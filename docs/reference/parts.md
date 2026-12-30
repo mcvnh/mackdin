@@ -2,14 +2,14 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 108 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 109 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 16
 - [Switches](#switches): 10
 - [Sources](#sources): 12
-- [Sensors](#sensors): 6
+- [Sensors](#sensors): 7
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
@@ -593,6 +593,19 @@ Measures the distance to an object, 2 cm to 4 m, by ultrasound. Give TRIG a puls
 | Distance | `d` | `50` | cm | Slider, 2 to 400 |
 | Object | `object` | `yes` |  | One of `yes` (In front of it), `no` (Nothing in range) |
 | Model | `model` | `HC-SR04` |  | One of `HC-SR04` (HC-SR04 (5 V)), `HC-SR04P` (HC-SR04P (3 to 5.5 V)) |
+
+### Temperature and humidity sensor (DHT22)
+
+Measures temperature and humidity and sends them over one wire. In MicroPython, dht.DHT22(Pin(4)) reads it: measure(), then temperature() and humidity(). Connect DATA to a pin of the board and VCC to 3V3. DATA needs a pull-up: the usual module with three pins has one of 10 kΩ, the bare sensor needs one of its own. A DHT22 can be read every 2 s, a DHT11 every second and only in whole degrees. Drag the sliders while the program runs. The answer is simulated as one message: on a scope the wire shows the board's start pulse only.
+
+**Type** `dht` · **Pins** `VCC`, `DATA`, `GND`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Temperature | `temp` | `22` | °C | Slider, -40 to 80 |
+| Humidity | `hum` | `50` | % | Slider, 0 to 100 |
+| Model | `model` | `DHT22` |  | One of `DHT22` (DHT22 (AM2302)), `DHT11` |
+| Pull-up on DATA | `pull` | `yes` |  | One of `yes` (10 kΩ, on the module), `no` (None (bare sensor)) |
 
 ## Semiconductors
 

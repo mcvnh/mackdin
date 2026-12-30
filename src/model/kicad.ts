@@ -582,6 +582,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(4, "LM75A module", W_MODULE);
     case "neopixel":
       return header(4, "NeoPixel strip (GND, 5V, DIN, DOUT)");
+    case "dht":
+      return header(3, "DHT22 module (VCC, DATA, GND)");
     case "sonar":
       return header(4, "HC-SR04 module", "The HC-SR04 is wider than the pin header shown: about 45 by 20 mm. Leave room for it");
     case ESP32:

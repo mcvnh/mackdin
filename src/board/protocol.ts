@@ -23,6 +23,8 @@ export interface Ask {
   bus: { scl: number; sda: number; addr: number; write: Uint8Array; read: number } | null;
   /** a message to NeoPixel strips: with no data the pin is low before it, with data it has just been high for its length */
   pixels: { gpio: number; data: Uint8Array } | null;
+  /** a DHT sensor: at the end of the start pulse, or for the answer after it */
+  dht: { gpio: number; start: boolean } | null;
   /** GPIOs whose changes end the wait early, and are told with every answer */
   watch: number[];
   /** lines printed */
@@ -31,7 +33,7 @@ export interface Ask {
   mem: number;
 }
 /** The program is over. */
-export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "watch"> {
+export interface End extends Omit<Ask, "wait" | "read" | "analog" | "bus" | "pixels" | "dht" | "watch"> {
   end: true;
   error: string | null;
 }
@@ -90,6 +92,11 @@ function parsePixels(raw: unknown): Ask["pixels"] | undefined {
   return data && { gpio: raw[0], data };
 }
 
+function parseDht(raw: unknown): Ask["dht"] | undefined {
+  if (raw === null) return null;
+  return Array.isArray(raw) && isOut(raw[0]) && typeof raw[1] === "boolean" ? { gpio: raw[0], start: raw[1] } : undefined;
+}
+
 /** A message from the sandbox, or null when it isn't one it could honestly send. */
 export function parseAsk(raw: unknown): Ask | End | null {
   if (!raw || typeof raw !== "object") return null;
@@ -117,7 +124,8 @@ export function parseAsk(raw: unknown): Ask | End | null {
   if (typeof m.analog !== "boolean" || (m.analog && !ADC_GPIOS.has(m.read as number))) return null;
   const bus = parseBus(m.bus);
   const pixels = parsePixels(m.pixels);
-  if (bus === undefined || pixels === undefined) return null;
+  const dht = parseDht(m.dht);
+  if (bus === undefined || pixels === undefined || dht === undefined) return null;
   if (!Array.isArray(m.watch) || m.watch.length > GPIO_PINS.size || !m.watch.every((g) => typeof g === "number" && GPIO_PINS.has(g))) return null;
-  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, out, mem: m.mem };
+  return { ops, watch: m.watch as number[], wait, read: m.read as number | null, analog: m.analog, bus, pixels, dht, out, mem: m.mem };
 }

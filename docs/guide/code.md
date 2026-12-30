@@ -34,6 +34,7 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
 | `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
 | `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
+| `dht` | `DHT22`, `DHT11`: `measure()`, `temperature()`, `humidity()` |
 | `neopixel` | `NeoPixel`: `strip[i] = (r, g, b)`, `fill()`, `write()` |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
@@ -179,6 +180,23 @@ asyncio.run(main())
 - Use `await asyncio.sleep_ms()` in a task, not `time.sleep_ms()`: that one stops all of them.
 - The program ends when `main()` does, and the other tasks end with it.
 - To wake a task from an interrupt, have the handler call `set()` on a `ThreadSafeFlag`, and `await` its `wait()` in the task.
+
+## Temperature and humidity
+
+The **Temperature and humidity sensor (DHT22)** needs one wire: **DATA** to a pin, **VCC** to **3V3** and **GND** to ground. Example: **ESP32: damp room warning**.
+
+```python
+from machine import Pin
+from dht import DHT22
+
+sensor = DHT22(Pin(4))
+sensor.measure()
+print(sensor.temperature(), sensor.humidity())
+```
+
+- Wait 2 s between two readings, or 1 s for a DHT11. Read sooner, it gives its old values.
+- `OSError: ETIMEDOUT` means that nothing answers. Look at the wiring and the power.
+- DATA needs a pull-up of about 10 kΩ. Modules with three pins have one; a bare sensor with four doesn't.
 
 ## A distance sensor
 

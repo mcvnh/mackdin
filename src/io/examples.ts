@@ -202,6 +202,25 @@ while True:
     time.sleep_ms(20)
 `;
 
+const HUMIDITY = `from machine import Pin
+from dht import DHT22
+import time
+
+sensor = DHT22(Pin(4))
+led = Pin(2, Pin.OUT)
+
+while True:
+    try:
+        sensor.measure()
+        t = sensor.temperature()
+        h = sensor.humidity()
+        led.value(h > 60)  # time to open a window
+        print("%.1f C  %.0f %%" % (t, h))
+    except OSError as e:
+        print(e)  # a wire came loose: try again
+    time.sleep(2)  # a DHT22 measures once in 2 s
+`;
+
 const DIGIT = `from machine import Pin
 import time
 
@@ -1066,6 +1085,25 @@ export const EXAMPLES: Example[] = [
       b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
       b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-humidity",
+    title: "ESP32: damp room warning",
+    blurb: "A DHT22 measures temperature and humidity and sends them over one wire. The program reads it every two seconds, prints the values and lights the LED above 60% humidity. Press Run code, then drag U2's humidity slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: damp room warning");
+      const u = b.add("esp32", 240, 230, { params: { code: HUMIDITY } });
+      const s = b.add("dht", 480, 130);
+      const r = b.add("resistor", 400, 280, { name: "R1", params: { R: "330" } });
+      const led = b.add("led", 470, 330, { rot: 1 });
+      b.add("label", 420, 200, { rot: 2, params: { net: "3V3" } });
+      b.add("label", 150, 120, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, PIN_3V3], { x: 150, y: 120 }).wire([s, 0], { x: 420, y: 200 });
+      b.wire([u, gpio(4)], [s, 1]).wire([s, 2], [b.add("ground", 540, 200), 0]);
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 470, 390), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 300), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

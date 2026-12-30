@@ -393,7 +393,7 @@ describe("while a program runs", () => {
     while (!events.length) await new Promise((r) => setTimeout(r, 2));
     const { port1, port2 } = new MessageChannel();
     host.attach(port1 as unknown as Port);
-    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, pixels: null, watch: [], out: [], mem: 0 });
+    port2.postMessage({ ops: [[0, "pin", "2\nquit", 1, 0]], wait: 1, read: null, analog: false, bus: null, pixels: null, dht: null, watch: [], out: [], mem: 0 });
     while (!events.some((e) => e.type === "cut")) await new Promise((r) => setTimeout(r, 2));
     host.stop();
     await loop;
@@ -563,6 +563,53 @@ it("the shift register example shows its digits, in order", async () => {
   const shown = latched[0].map((_, i) => latched.reduce((s, v, k) => s | (v[i] > 0.5 ? 1 << k : 0), 0)).filter((v, i, a) => v !== a[i - 1]);
   expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
 }, 30_000);
+
+describe("DHT sensors", () => {
+  const wired = (params: Record<string, string>, more: (b: NetBuilder) => void = () => {}, vcc = "v") =>
+    withBoard({ GND: "0", "3V3": "v", "4": "d" }, {}, (b) => {
+      b.part("dht", [vcc, "d", "0"], params, "U5");
+      more(b);
+    }).c;
+  const code = (n = 1, type = "DHT22", wait = 2000) => `import dht, time\nfrom machine import Pin\ns = dht.${type}(Pin(4))\nfor i in range(${n}):\n  s.measure()\n  print("%.1f %.1f" % (s.temperature(), s.humidity()))\n  time.sleep_ms(${wait})`;
+
+  it("reads both models, below zero too", async () => {
+    for (const [params, type, want] of [[{ temp: "-7.3", hum: "61.5" }, "DHT22", "-7.3 61.5"], [{ temp: "23.6", hum: "100" }, "DHT22", "23.6 100.0"], [{ temp: "23.6", hum: "40", model: "DHT11" }, "DHT11", "24.0 40.0"]] as const) {
+      const r = await run(wired(params), code(1, type, 1), undefined, 1e-3);
+      expect(r.error).toBeNull();
+      expect(r.out).toEqual([want]);
+      // the board's start pulse is on the wire
+      expect(Math.min(...r.v("d"))).toBeLessThan(0.2);
+    }
+  });
+
+  it("gives its old values, and says so, when it is read too soon", async () => {
+    const c = wired({ temp: "20" });
+    const warm = structuredClone(c);
+    warm.parts.find((p) => p.type === "dht")!.params.temp = "30";
+    let sent = false;
+    const r = await run(c, code(4, "DHT22", 800), (e, h) => {
+      if (e.type !== "out" || sent) return;
+      sent = true;
+      h.edit(warm, 1e-3, 1, 2);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out.map((l) => l.split(" ")[0])).toEqual(["20.0", "20.0", "20.0", "30.0"]);
+    expect(JSON.stringify(r.events.filter((e) => e.type === "note"))).toMatch(/read again too soon/);
+  });
+
+  it("doesn't answer without power, without a pull-up or on another pin, and says why", async () => {
+    const cases: [Circuit, RegExp][] = [
+      [wired({}, (b) => R(b, "p", "0", "1k"), "p"), /U5 can't answer: it needs 3\.3 V/],
+      [wired({ pull: "no" }, (b) => R(b, "d", "0", "10k")), /nothing pulls DATA up/],
+      [withBoard({ GND: "0", "4": "x" }, {}, load).c, /^\[\]$/],
+    ];
+    for (const [c, why] of cases) {
+      const r = await run(c, code(1), undefined, 1e-3);
+      expect(r.error).toMatch(/ETIMEDOUT: no DHT sensor answers on GPIO 4/);
+      expect(JSON.stringify(r.events.filter((e) => e.type === "note"))).toMatch(why);
+    }
+  });
+});
 
 describe("asyncio", () => {
   const HEAD = "import asyncio, time\nfrom machine import Pin\n";

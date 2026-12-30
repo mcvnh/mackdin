@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 32 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 33 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -440,6 +440,20 @@ Things to try:
 - Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
 - Move the servo's V+ from 5V to 3V3 and read what the Log says.
 - Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
+
+### ESP32: damp room warning
+
+**Id** `esp32-humidity`
+
+To start a reading the board pulls the wire low for 18 ms and lets go. The sensor then sends 40 bits: humidity, temperature and a check byte. Something has to pull the wire up in between: here a 10 kΩ resistor on the sensor's module.
+
+measure() raises an OSError when nothing answers. Real wires do come loose, so the program catches it and tries again.
+
+Things to try:
+
+- Drag the humidity from 50% to 70%. The LED follows at the next reading.
+- Delete the wire to the sensor's DATA pin while the program runs, then undo.
+- Change the 2 in time.sleep(2) to 0.5 and read the note in the output.
 
 ### ESP32: a digit on three pins
 

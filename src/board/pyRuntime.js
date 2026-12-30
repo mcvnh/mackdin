@@ -39,6 +39,7 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
   let answer = 0;
   let bus = null;
   let pixels = null;
+  let dht = null;
   let bytes = "";
   let watched = [];
   /** changes of watched pins the program hasn't asked for yet: "gpio,level,time;" */
@@ -95,6 +96,12 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       wait = us;
       read = null;
       pixels = [gpio, hex];
+    },
+    // a DHT sensor: start says the pin is still low, at the end of the start pulse
+    dht(gpio, start, us) {
+      wait = us;
+      read = null;
+      dht = [gpio, start];
     },
     // pins whose changes end a wait: "4,18"
     watch(list) {
@@ -183,9 +190,10 @@ async function pythonRuntime({ load, wasm, machine, code, port, onReady }) {
       ex.asyncify_stop_unwind();
       const got = await new Promise((r) => {
         resume = r;
-        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, watch: watched });
+        port.postMessage({ ...batch(), wait: Math.max(since + Math.max(0, wait), 1), read, analog: read !== null && analog, bus, pixels, dht, watch: watched });
         bus = null;
         pixels = null;
+        dht = null;
       });
       t = got.t;
       since = 0;
