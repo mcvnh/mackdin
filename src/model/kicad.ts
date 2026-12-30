@@ -603,6 +603,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "motor":
     case "wiper_motor":
       return header(pinCount, "Motor");
+    case "servo":
+      return header(pinCount, "Servo (GND, V+, signal)");
     case "speaker":
       return header(pinCount, "Speaker");
     case "switch":

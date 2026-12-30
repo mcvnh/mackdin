@@ -4,6 +4,7 @@ import { parseSpice, spiceValue as sv, eng } from "../model/units";
 import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 import { esp32 } from "./esp32";
 import { lm75, oled } from "./i2c";
+import { servo, SERVO, servoSym } from "./servo";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
 export { softMin, softRamp };
@@ -3393,6 +3394,7 @@ export const PARTS: PartDef[] = [
   fuse,
   varistor,
   motor,
+  servo,
   appliance,
   wiperMotor,
   buzzer,
@@ -3534,6 +3536,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === "reg78") return regBox(params.model in REG78 ? params.model : "7805", "GND");
   if (type === "ldo") return regBox(`1117-${params.model in AMS1117 ? params.model : "3.3"}`, "GND");
   if (type === "fuse") return fuseSym(params.state === "blown");
+  if (type === SERVO) return servoSym(parseFloat(params.angle ?? params.start ?? "90"));
   if (type === "logicin") return logicInSym(params.state === "1");
   return getDef(type).symbol;
 }
@@ -3648,6 +3651,7 @@ const DESIGNATORS: Record<string, string> = {
   thermistor: "TH",
   buzzer: "BZ",
   motor: "M",
+  servo: "M",
   appliance: "E",
   fuse: "F",
   potentiometer: "RV",

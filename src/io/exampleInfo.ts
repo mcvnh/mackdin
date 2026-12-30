@@ -355,6 +355,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Swap SCL and SDA in the code and read what it prints.",
     ],
   },
+  "esp32-servo": {
+    group: "Programmable board",
+    details: [
+      "A servo has a motor, gears and a small controller in one case. The controller measures each pulse on the signal wire and turns the horn to the angle it stands for. How often the pulses come matters little; how long they are is everything.",
+      "While it turns, the servo takes about 0.2 A, and 0.65 A when something holds it. A GPIO pin gives 40 mA at most and the 3V3 pin feeds the chip itself, so the servo gets its power from 5V. A USB port gives 0.5 A: for a bigger servo, or for two, use a 5 V supply of their own and connect the grounds.",
+    ],
+    tryIt: [
+      "Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.",
+      "Move the servo's V+ from 5V to 3V3 and read what the Log says.",
+      "Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.",
+    ],
+  },
   "esp32-fan": {
     group: "Programmable board",
     details: [

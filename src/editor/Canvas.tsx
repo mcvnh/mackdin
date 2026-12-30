@@ -21,6 +21,7 @@ import { runCode, useRunning } from "../sim/running";
 import { useProgram, useScreens, type ProgramPhase } from "../board/program";
 import { ESP32, hasProgram } from "../parts/esp32";
 import { OLED, SCREEN } from "../parts/i2c";
+import { SERVO, servoNode } from "../parts/servo";
 import { RunControls } from "./RunControls";
 import { tripsIn } from "../model/fuse";
 import { LED_COLORS } from "../parts/models";
@@ -658,6 +659,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
               lit={p.type === "seg7" && live ? seg7Lit(p.params, liveOp?.partCh?.[p.id]) : undefined}
               overload={over.has(p.id)}
               rpm={(p.type === "motor" || p.type === "wiper_motor") && live ? motorRpm(p, textOp?.nodeV) : undefined}
+              angle={p.type === SERVO && live ? servoAngle(p, liveOp?.nodeV) : undefined}
               probeColor={p.type === "vprobe" ? probeColor(p.name) : undefined}
               reading={readings.get(p.id)?.display}
               pinNets={nets.pinNets.get(p.id)}
@@ -804,6 +806,12 @@ function motorRpm(p: PartInstance, nodeV: Record<string, number> | undefined): n
   return w === undefined ? undefined : (w * 60) / (2 * Math.PI);
 }
 
+/** Where a servo's horn stands, in whole degrees. */
+function servoAngle(p: PartInstance, nodeV: Record<string, number> | undefined): number | undefined {
+  const a = nodeV?.[servoNode(spiceName(p, getDef(p.type).prefix)).toLowerCase()];
+  return a === undefined ? undefined : Math.round(a);
+}
+
 /**
  * The blade each wiper motor drives, drawn above it at the shaft's simulated angle. The crank and
  * linkage turn one shaft revolution into one sweep out and back, resting flat at the park position.
@@ -930,6 +938,8 @@ interface PartViewProps {
   lit?: string;
   overload?: boolean;
   rpm?: number;
+  /** a servo's horn (°) */
+  angle?: number;
   probeColor?: string;
   /** a meter's display lines */
   reading?: string[];
@@ -954,6 +964,7 @@ function sameLook(a: PartViewProps, b: PartViewProps): boolean {
     a.glow?.color === b.glow?.color &&
     Math.abs((a.glow?.level ?? 0) - (b.glow?.level ?? 0)) < 0.01 &&
     glows(a.glow) === glows(b.glow) &&
+    a.angle === b.angle &&
     (a.rpm === undefined) === (b.rpm === undefined) &&
     Math.abs((a.rpm ?? 0) - (b.rpm ?? 0)) < 0.5 &&
     (a.reading === b.reading || a.reading?.join("|") === b.reading?.join("|"))
@@ -1009,6 +1020,7 @@ export const PartView = memo(function PartView({
   lit,
   overload,
   rpm,
+  angle,
   probeColor,
   reading,
   pinNets,
@@ -1017,12 +1029,14 @@ export const PartView = memo(function PartView({
   if (part.type === "note") return <NoteView part={part} selected={selected} />;
   const def = getDef(part.type);
   const b = partBox(part);
-  const symParams = energized || lit ? { ...part.params, ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
+  const symParams = energized || lit || angle !== undefined ? { ...part.params, ...(angle !== undefined ? { angle: String(angle) } : {}), ...(energized ? { energized: "1" } : {}), ...(lit ? { lit } : {}) } : part.params;
   const transform = `translate(${part.x} ${part.y}) rotate(${part.rot * 90}) scale(${part.mirror ? -1 : 1} 1)`;
   // a board has pins down both sides: its name goes above it too
   const horizontal = b.x2 - b.x1 >= b.y2 - b.y1 || part.type === ESP32;
   const summary =
-    rpm !== undefined
+    angle !== undefined
+      ? `${angle}°`
+      : rpm !== undefined
       ? part.type === "wiper_motor"
         ? Math.abs(rpm) > 1
           ? `${Math.round(wipesPerMinute(part.params, (rpm * 2 * Math.PI) / 60))} wipes/min`

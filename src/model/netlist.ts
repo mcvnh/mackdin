@@ -5,6 +5,7 @@ import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } fr
 import { flybackWarnings } from "./flyback";
 import { varistorWarnings } from "./surge";
 import { boardWarnings, ESP32 } from "../parts/esp32";
+import { servoWarnings } from "../parts/servo";
 import { definitions, undefinedMessage, undefinedNames } from "./undefinedNames";
 import { parseSpice, spiceValue as sv } from "./units";
 
@@ -259,7 +260,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       );
   }
 
-  warnings.push(...flybackWarnings(c, nets), ...boardWarnings(c, nets));
+  warnings.push(...flybackWarnings(c, nets), ...boardWarnings(c, nets), ...servoWarnings(c, nets));
   if (c.parts.filter((p) => p.type === ESP32).length > 1) errors.push("Only one programmable board can be in a circuit: remove the others.");
 
   // mains: a fuse or breaker belongs in the live lead of anything that plugs in

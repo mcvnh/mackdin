@@ -8,6 +8,7 @@ import { eng, parseSpice } from "./units";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel, varistorModel } from "../parts/library";
 import { opampStresses } from "./opamp";
 import { BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
+import { SERVO, SERVO_MAX_V } from "../parts/servo";
 import { BJT_MAX, POWER_MOS } from "../parts/models";
 
 /** Power taken by a two-pin part, from its live pin voltages and current (W, always ≥ 0). */
@@ -307,6 +308,11 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (p.type === "opamp_ic") return opampStresses(p);
   if (p.type === ESP32) return boardStresses(p);
+  if (p.type === SERVO)
+    return [
+      { pins: [1, 0], max: SERVO_MAX_V, what: "on its supply", advice: `small servos take ${SERVO_MAX_V} V at most.` },
+      { pins: [0, 1], max: 0.5, what: "on its supply the wrong way round", advice: "swap V+ and GND: a real servo would burn out." },
+    ];
   if (isRegulator(p)) {
     const { vset, drop, ilim } = regulatorOf(p);
     const adj = p.type === "lm317";

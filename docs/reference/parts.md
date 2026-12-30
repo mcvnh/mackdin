@@ -2,11 +2,11 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 104 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 105 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
-- [Passive](#passive): 15
+- [Passive](#passive): 16
 - [Switches](#switches): 10
 - [Sources](#sources): 12
 - [Sensors](#sensors): 5
@@ -161,6 +161,21 @@ Brushed DC motor with an electrical and a mechanical side. Electrically it is th
 | Friction | `b` | `3u` | N·m·s |  |
 | Load torque | `tl` | `0` | N·m |  |
 | Transient start | `rest` | `yes` |  | One of `yes` (From rest), `no` (Already running) |
+
+### Servo motor (SG90)
+
+A small hobby servo. Send its signal wire a pulse about 50 times a second: the length of the pulse is the angle, 0.5 ms for 0° up to 2.5 ms for 180°. From an ESP32 board that is PWM(Pin(18), freq=50) with duty_ns(500000) to duty_ns(2500000). It turns at a limited speed, slower with a lower supply or a load, and stops where it is when the pulses stop. Power it from 5 V, never from the board's 3V3 pin: it takes about 0.2 A while it moves and 0.65 A when something blocks it. The horn turns in Running mode and in transient runs. In Steady mode there are no pulses, so it rests at its start angle.
+
+**Type** `servo` · **Pins** `GND`, `V+`, `SIG`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Start angle | `start` | `90` | ° | where the horn stands before the first pulse |
+| Pulse for 0° | `pmin` | `500u` | s |  |
+| Pulse for 180° | `pmax` | `2.5m` | s |  |
+| Time for 60° | `speed` | `0.1` | s | at 4.8 V with no load, as data sheets give it |
+| Stall torque | `stall` | `0.18` | N·m | at 4.8 V. 1 kg·cm is 0.098 N·m |
+| Load torque | `load` | `0` | N·m | against its movement. At the stall torque it no longer turns |
 
 ### Appliance (AC load)
 

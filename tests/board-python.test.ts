@@ -186,6 +186,16 @@ describe("PWM", () => {
   });
 });
 
+it("a program turns a servo, powered by the board, to the angles it asks for", async () => {
+  const { c } = withBoard({ GND: "0", "18": "s", "5V": "v" }, {}, (b) => void b.part("servo", ["0", "v", "s"], { start: "0" }, "M1"));
+  const r = await run(c, "from machine import Pin, PWM\nimport time\nm = PWM(Pin(18), freq=50, duty_ns=1500000)\ntime.sleep_ms(400)\nm.duty_ns(2500000)\ntime.sleep_ms(400)\nm.duty_ns(1000000)\ntime.sleep_ms(500)");
+  expect(r.error).toBeNull();
+  const at = (s: number) => r.v("rm1_th")[r.t.findIndex((t) => t > s)];
+  expect(Math.abs(at(0.39) - 90)).toBeLessThan(1.5);
+  expect(Math.abs(at(0.79) - 180)).toBeLessThan(1.5);
+  expect(Math.abs(at(1.29) - 45)).toBeLessThan(1.5);
+}, 30_000);
+
 describe("mistakes in a program", () => {
   const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
   it.each([

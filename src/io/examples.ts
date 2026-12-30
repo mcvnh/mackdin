@@ -181,6 +181,27 @@ while True:
     time.sleep_ms(50)
 `;
 
+const SERVO = `from machine import Pin, ADC, PWM
+import time
+
+knob = ADC(Pin(34), atten=ADC.ATTN_11DB)
+servo = PWM(Pin(18), freq=50, duty_ns=1500000)  # 50 pulses a second
+
+def turn(angle):
+    # 0.5 ms is 0 degrees, 2.5 ms is 180
+    servo.duty_ns(500000 + angle * 2000000 // 180)
+
+was = -10
+
+while True:
+    angle = knob.read() * 180 // 4095
+    if abs(angle - was) > 1:  # ignore the last bit of noise
+        was = angle
+        turn(angle)
+        print("angle:", angle)
+    time.sleep_ms(20)
+`;
+
 export interface Example {
   id: string;
   title: string;
@@ -933,6 +954,24 @@ export const EXAMPLES: Example[] = [
       b.wire([q, 2], [b.add("ground", 620, 330), 0]).wire([m, 1], [q, 0]).wire([d, 0], [m, 1]).wire([d, 1], [m, 0]);
       b.wire([rs, 1], [cs, 0]).wire([rs, 0], [d, 1]).wire([cs, 1], [d, 0]);
       b.wire([v, 0], [rs, 0]).wire([v, 1], [b.add("ground", 880, 280), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-servo",
+    title: "ESP32: servo and knob",
+    blurb: "A potentiometer sets the angle of a small servo. The program sends the servo 50 pulses a second, and the length of each pulse is the angle: 0.5 ms for 0°, 2.5 ms for 180°. The servo gets its power from the board's 5V pin, and C1 helps out when it starts to turn. Press Run code, then drag RV1's slider.",
+    build() {
+      const b = new CircuitBuilder("ESP32: servo and knob");
+      const u = b.add("esp32", 340, 270, { params: { code: SERVO } });
+      const pot = b.add("potentiometer", 140, 200, { rot: 3, mirror: true, name: "RV1", params: { R: "10k" } });
+      const m = b.add("servo", 580, 280);
+      const cap = b.add("electrolytic", 460, 330, { rot: 1, params: { C: "470u" } });
+      b.wire([pot, 1], { x: 140, y: 110 }).wire({ x: 140, y: 110 }, [u, PIN_3V3]).wire([pot, 0], [b.add("ground", 140, 280), 0]).wire([pot, 2], [u, gpio(34)]);
+      b.wire([u, gpio(18)], [m, 2]).wire([m, 1], [cap, 0]).wire([m, 0], [b.add("ground", 540, 390), 0]).wire([cap, 1], [b.add("ground", 460, 390), 0]);
+      b.add("label", 460, 280, { rot: 2, params: { net: "5V" } });
+      b.add("label", 270, 360, { rot: 2, params: { net: "5V" } });
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
       return b.analysis({ kind: "op" }).c;
     },

@@ -75,6 +75,20 @@ oled.show()
 - `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
 - The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
 
+## A servo
+
+The **Servo motor (SG90)** turns to an angle that the length of a pulse sets: 0.5 ms for 0°, 2.5 ms for 180°, about 50 times a second. Example: **ESP32: servo and knob**.
+
+```python
+from machine import Pin, PWM
+
+servo = PWM(Pin(18), freq=50)
+servo.duty_ns(1500000)  # 1.5 ms: 90 degrees
+```
+
+- Set `freq=50`. With PWM's usual 5000 Hz the pulses are too short for a servo, and it doesn't move.
+- Power it from **5V**, not from **3V3**: it takes 0.2 A while it moves. Two servos need a 5 V supply of their own, with its ground connected to the board's.
+
 ## Time
 
 The program and the circuit share one clock, so `sleep(1)` is a second of the simulation. The speed at the top left starts at real time. Choose a slower one to watch something quick.

@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 28 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 29 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -426,6 +426,20 @@ Things to try:
 - Drag RV1's slider and watch the motor's speed. Below about a tenth it stands still: the pulses are too short to get the blades moving.
 - Set the frequency to 1000. The motor's current gets smoother, but the simulation then runs slower than real time.
 - Remove Rs and look at the MOSFET's drain voltage: it rings each time the motor's current reaches zero.
+
+### ESP32: servo and knob
+
+**Id** `esp32-servo`
+
+A servo has a motor, gears and a small controller in one case. The controller measures each pulse on the signal wire and turns the horn to the angle it stands for. How often the pulses come matters little; how long they are is everything.
+
+While it turns, the servo takes about 0.2 A, and 0.65 A when something holds it. A GPIO pin gives 40 mA at most and the 3V3 pin feeds the chip itself, so the servo gets its power from 5V. A USB port gives 0.5 A: for a bigger servo, or for two, use a 5 V supply of their own and connect the grounds.
+
+Things to try:
+
+- Drag RV1's slider from end to end quickly: the horn follows at its own speed, 60° in a tenth of a second.
+- Move the servo's V+ from 5V to 3V3 and read what the Log says.
+- Set the servo's load torque to 0.1 N·m. It turns more slowly and takes more current, also while it holds still.
 
 ### ESP32: thermometer with a display
 
