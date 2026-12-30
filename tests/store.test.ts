@@ -144,3 +144,56 @@ describe("wires follow moved parts", () => {
     expect(out.at(-1)).toEqual(r2[0]);
   });
 });
+
+describe("a button or a key held down", () => {
+  const st = () => useStore.getState();
+  let knob = "";
+  beforeEach(() => {
+    const b = new CircuitBuilder("held");
+    knob = b.add("encoder", 0, 0);
+    b.add("switch", 200, 0, { name: "S1" });
+    st().loadCircuit(b.c);
+  });
+  const params = () => st().circuit.parts[0].params;
+
+  it("never gets into the history, whatever is changed meanwhile", () => {
+    const before = st().circuit;
+    st().press(knob, { pressed: "yes" });
+    expect(params().pressed).toBe("yes");
+    st().release();
+    expect(st().circuit).toBe(before);
+    expect(st().past).toHaveLength(0);
+
+    st().press(knob, { pressed: "yes" });
+    st().beginGesture();
+    st().setParam(knob, "pos", "5", true);
+    st().endGesture();
+    st().commit((d) => void (d.parts[1].params.state = "closed"));
+    st().release();
+    expect(params()).toMatchObject({ pos: "5", pressed: "no" });
+    expect(st().circuit.parts[1].params.state).toBe("closed");
+    expect(st().past.map((c) => c.parts[0].params.pressed)).toEqual(["no", "no"]);
+    st().undo();
+    st().undo();
+    expect(params()).toMatchObject({ pos: "0", pressed: "no" });
+    expect(st().future.every((c) => c.parts[0].params.pressed === "no")).toBe(true);
+  });
+
+  it("undo while it is held lets it go", () => {
+    st().setParam(knob, "pos", "3");
+    st().press(knob, { pressed: "yes" });
+    st().undo();
+    expect(params()).toMatchObject({ pos: "0", pressed: "no" });
+    st().release();
+    st().redo();
+    expect(params()).toMatchObject({ pos: "3", pressed: "no" });
+  });
+
+  it("a slider let go without a change, and a second key, leave nothing behind", () => {
+    st().press(knob, { pressed: "yes" });
+    st().beginGesture();
+    st().release();
+    st().endGesture();
+    expect(st().past).toHaveLength(0);
+  });
+});

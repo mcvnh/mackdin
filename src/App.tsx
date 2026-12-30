@@ -10,7 +10,7 @@ import { askChoice, ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
 import { useKeepInView, useShortcuts, fitView } from "./ui/shortcuts";
-import { BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
+import { atRest, BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave, parseCircuit, shareUrl, type Autosaved } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
 import { initAuth, signedIn, useAuth } from "./io/auth";
@@ -321,7 +321,8 @@ function boot() {
   let t: ReturnType<typeof setTimeout>;
   const flush = () => {
     clearTimeout(t);
-    const { circuit, doc, viewing, cid } = useStore.getState();
+    const { doc, viewing, cid } = useStore.getState();
+    const circuit = atRest(useStore.getState());
     // a share link being viewed isn't your work: the last autosave (your board) stays as it was
     if (viewing) return;
     autosave(circuit, doc ? { id: doc.id, where: doc.where, ...(doc.where === "cloud" ? { updated: doc.updated, dirty: fingerprint(circuit) !== doc.saved } : {}) } : null, cid);

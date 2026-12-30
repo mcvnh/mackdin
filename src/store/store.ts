@@ -110,6 +110,8 @@ interface State {
   view: View;
   clipboard: Clip | null;
   gestureBase: Circuit | null;
+  /** a push button or a key held down: what it was set to before, and the circuit without and with it held */
+  pressing: { id: string; was: Record<string, string>; base: Circuit; held: Circuit } | null;
 
   engineReady: boolean;
   status: SimStatus;
@@ -194,6 +196,10 @@ interface Actions {
   beginGesture(): void;
   endGesture(): void;
   cancelGesture(): void;
+  /** Hold a push button or a key down. As on the board, that is no edit: no undo step, and it works read-only. */
+  press(partId: string, params: Record<string, string>): void;
+  /** Let go of it. Whatever else changed meanwhile stays. */
+  release(): void;
   undo(): void;
   redo(): void;
   /** Opening any circuit leaves the read-only view, unless `viewing` names the share being opened. */
@@ -303,6 +309,11 @@ export interface SeekResult {
 const NO_SEEK: SeekAsk = { part: "", param: "", signal: "", measure: "", want: "" };
 const NO_PICK = { signal: "", measure: "", min: "", max: "" };
 
+const withParams = (c: Circuit, id: string, params: Record<string, string>) => produce(c, (d) => void Object.assign(d.parts.find((p) => p.id === id)?.params ?? {}, params));
+
+/** The circuit with nothing held down: what goes into the history and is saved. */
+export const atRest = ({ circuit, pressing: p }: Pick<State, "circuit" | "pressing">): Circuit => (!p ? circuit : circuit === p.held ? p.base : withParams(circuit, p.id, p.was));
+
 export const useStore = create<Store>()((set, get) => ({
   circuit: emptyCircuit(),
   past: [],
@@ -313,6 +324,7 @@ export const useStore = create<Store>()((set, get) => ({
   view: { x: 300, y: 150, k: 1.4 },
   clipboard: null,
   gestureBase: null,
+  pressing: null,
 
   engineReady: false,
   status: "idle",
@@ -368,7 +380,7 @@ export const useStore = create<Store>()((set, get) => ({
       tidyGroups(d);
     });
     if (next === circuit) return;
-    set({ circuit: next, past: [...past, circuit].slice(-HISTORY_LIMIT), future: [] });
+    set({ circuit: next, past: [...past, atRest(get())].slice(-HISTORY_LIMIT), future: [] });
   },
   mutate(fn) {
     if (get().viewing) return;
@@ -381,33 +393,47 @@ export const useStore = create<Store>()((set, get) => ({
   },
   beginGesture() {
     if (get().viewing) return;
-    set({ gestureBase: get().circuit });
+    set({ gestureBase: atRest(get()) });
   },
   endGesture() {
-    const { gestureBase, circuit, past } = get();
-    if (gestureBase && gestureBase !== circuit) set({ past: [...past, gestureBase].slice(-HISTORY_LIMIT), future: [] });
+    const { gestureBase, past } = get();
+    if (gestureBase && gestureBase !== atRest(get())) set({ past: [...past, gestureBase].slice(-HISTORY_LIMIT), future: [] });
     set({ gestureBase: null });
   },
   cancelGesture() {
     const { gestureBase } = get();
-    if (gestureBase) set({ circuit: gestureBase, gestureBase: null });
+    if (gestureBase) set({ circuit: gestureBase, gestureBase: null, pressing: null });
+  },
+  press(id, params) {
+    get().release();
+    const base = get().circuit;
+    const part = base.parts.find((p) => p.id === id);
+    if (!part) return;
+    const def = getDef(part.type);
+    const was = Object.fromEntries(Object.keys(params).map((k) => [k, part.params[k] ?? def.params.find((q) => q.key === k)?.default ?? ""]));
+    const held = withParams(base, id, params);
+    set({ circuit: held, pressing: { id, was, base, held } });
+  },
+  release() {
+    if (get().pressing) set({ circuit: atRest(get()), pressing: null });
   },
   undo() {
-    const { past, circuit, future, viewing } = get();
+    const { past, future, viewing } = get();
     if (!past.length || viewing) return;
     // a message about the edit taken back no longer holds, and one that says "Undo" would cost the edit before
-    set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [circuit, ...future], selParts: [], selWires: [], toast: null });
+    set({ circuit: past[past.length - 1], past: past.slice(0, -1), future: [atRest(get()), ...future], pressing: null, selParts: [], selWires: [], toast: null });
   },
   redo() {
-    const { past, circuit, future, viewing } = get();
+    const { past, future, viewing } = get();
     if (!future.length || viewing) return;
-    set({ circuit: future[0], future: future.slice(1), past: [...past, circuit], selParts: [], selWires: [] });
+    set({ circuit: future[0], future: future.slice(1), past: [...past, atRest(get())], pressing: null, selParts: [], selWires: [] });
   },
   loadCircuit(c, opts) {
-    const { past, circuit } = get();
+    const { past } = get();
     set({
       circuit: c,
-      past: opts?.keepHistory ? [...past, circuit] : [],
+      pressing: null,
+      past: opts?.keepHistory ? [...past, atRest(get())] : [],
       future: [],
       selParts: [],
       selWires: [],
@@ -761,7 +787,7 @@ export const useStore = create<Store>()((set, get) => ({
     const last = past.at(-1);
     // a reset is a step of its own, or undo would lose what was typed
     const typing = text !== undefined && !!last && last !== circuit && onlyNetlistDiffers(last, circuit);
-    set({ circuit: next, ...(viewing ? {} : { future: [], ...(typing ? {} : { past: [...past, circuit].slice(-HISTORY_LIMIT) }) }) });
+    set({ circuit: next, ...(viewing ? {} : { future: [], ...(typing ? {} : { past: [...past, atRest(get())].slice(-HISTORY_LIMIT) }) }) });
   },
   operate(fn) {
     // a read-only share link can still be operated (switches, breakers, fuses): no history, nothing saved

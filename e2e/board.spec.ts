@@ -111,6 +111,26 @@ test("a keypad's keys work on the schematic, in the Actions panel and by keyboar
   await expect(page.locator('g.part[data-part="led"] .led-glow')).toHaveCount(1);
 });
 
+test("turning a knob while it is held down keeps the turn, and undo doesn't bring the press back", async ({ page }) => {
+  await open(page, "esp32-encoder", true);
+  const row = page.locator(".act-row", { hasText: "Position" });
+  const knob = (await page.locator('g.part[data-part="encoder"]').boundingBox())!;
+  const push = page.locator(".act-row", { hasText: "Hold to press" });
+  await page.mouse.move(knob.x + knob.width * 0.65, knob.y + knob.height / 2);
+  await page.mouse.down();
+  await expect(push).toHaveClass(/ on/);
+  await page.keyboard.press("2");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(row).toContainText("2");
+  await page.mouse.up();
+  await expect(push).not.toHaveClass(/ on/);
+  await expect(row.locator("input")).toHaveValue("2");
+  await page.getByRole("button", { name: /^Undo/ }).click();
+  await expect(row.locator("input")).toHaveValue("1");
+  await expect(push).not.toHaveClass(/ on/);
+});
+
 test("an endless loop leaves the page alone, and can be stopped and run again", async ({ page }) => {
   await open(page, "esp32-blink", true);
   await write(page, "print('start')\nwhile True: pass\n");

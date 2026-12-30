@@ -44,7 +44,7 @@ type Gesture =
   | { kind: "pinch"; d0: number; mx: number; my: number; view: { x: number; y: number; k: number } }
   | { kind: "tapplace"; sx: number; sy: number; at: Pt }
   // a push button held down on a read-only share link: let go and it springs back to `base`
-  | { kind: "press"; base: Circuit };
+  | { kind: "press" };
 
 
 /** A finger that moves less than this (px) taps. */
@@ -218,7 +218,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
   const cancelGesture = () => {
     const g = gesture.current;
     const st = useStore.getState();
-    if (g.kind === "drag" || g.kind === "press") st.set({ circuit: g.base });
+    if (g.kind === "drag" && g.moved) st.set({ circuit: g.base });
+    st.release();
     if (g.kind === "marquee") setMarquee(null);
     if (g.kind === "pinwire") {
       setWireStart(null);
@@ -281,9 +282,8 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       if (part || wire) st.select(part ? [part.id] : [], wire ? [wire.wireId] : [], additive);
       const press = part && !additive ? pressAt(part, w) : undefined;
       if (press && part) {
-        const id = part.id;
-        gesture.current = { kind: "press", base: st.circuit };
-        st.set({ circuit: produce(st.circuit, (d) => void Object.assign(d.parts.find((p) => p.id === id)!.params, press)) });
+        gesture.current = { kind: "press" };
+        st.press(part.id, press);
       }
       if (part || wire) return;
       st.clearSelection();
@@ -343,10 +343,7 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       gesture.current = { kind: "drag", start: { x: snap(w.x), y: snap(w.y) }, base: cur.circuit, before, moved: false, last: { x: 0, y: 0 } };
       // momentary parts (push buttons) are pressed while the mouse is held on them
       const press = part && !additive ? pressAt(part, w) : undefined;
-      if (press && part) {
-        const id = part.id;
-        cur.set({ circuit: produce(cur.circuit, (d) => void Object.assign(d.parts.find((p) => p.id === id)!.params, press)) });
-      }
+      if (press && part) cur.press(part.id, press);
       return;
     }
     if (touch) {
@@ -393,7 +390,12 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
       const delta = { x: snap(w.x) - g.start.x, y: snap(w.y) - g.start.y };
       if (eq(delta, g.last)) return;
       g.last = delta;
-      g.moved = true;
+      if (!g.moved) {
+        // from here on it is moved, not pressed. What changed while it was held stays
+        st.release();
+        g.base = useStore.getState().circuit;
+        g.moved = true;
+      }
       const sp = new Set(st.selParts);
       const sw = new Set(st.selWires);
       const next = produce(g.base, (d) => {
@@ -440,12 +442,13 @@ export function Canvas({ pageScroll = false }: { pageScroll?: boolean } = {}) {
     }
     setHoverPart(tool.kind === "select" ? (hitPart(st.circuit, toWorldPt(e))?.id ?? null) : null);
     if (g.kind === "press") {
-      st.set({ circuit: g.base });
+      st.release();
       return;
     }
     if (g.kind === "drag") {
       if (!g.moved || eq(g.last, { x: 0, y: 0 })) {
-        st.set({ circuit: g.base });
+        if (g.moved) st.set({ circuit: g.base });
+        else st.release();
         return;
       }
       // final, full-quality reroute
