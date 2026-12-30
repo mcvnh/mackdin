@@ -9,7 +9,7 @@ import { Modals } from "./ui/Modals";
 import { askChoice, ConfirmDialog } from "./ui/ConfirmDialog";
 import { ChatPanel } from "./ui/ChatPanel";
 import { useChat } from "./ai/agent";
-import { useShortcuts, fitView } from "./ui/shortcuts";
+import { useKeepInView, useShortcuts, fitView } from "./ui/shortcuts";
 import { BOTTOM_OPEN_KEY, HIDDEN_PANELS_KEY, useStore } from "./store/store";
 import { autosave, fromShareHash, loadAutosave, parseCircuit, shareUrl, type Autosaved } from "./io/persist";
 import { fingerprint, getSaved } from "./io/library";
@@ -390,6 +390,7 @@ export function App() {
 
 function Editor() {
   useShortcuts();
+  useKeepInView();
   const tool = useStore((s) => s.tool);
   const toast = useStore((s) => s.toast);
   const bottomOpen = useStore((s) => s.bottomOpen);

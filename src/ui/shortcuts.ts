@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useStore } from "../store/store";
+import { useStore, type View } from "../store/store";
 import { runMain } from "../sim/runner";
 import { runningOn } from "../sim/liveMode";
 import { setPaused, useRunning } from "../sim/running";
@@ -78,6 +78,43 @@ function fit(labelRoom: number) {
   const H = el.clientHeight - top;
   const k = Math.min(3, Math.max(0.3, Math.min((W - pad * 2) / (b.x2 - b.x1 || 1), (H - pad * 2) / (b.y2 - b.y1 || 1))));
   st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: top + H / 2 - ((b.y1 + b.y2) / 2) * k } });
+}
+
+/**
+ * Keep the circuit in view when the canvas gets smaller: a panel opened, or was made wider. Only when all of
+ * it was in view before, so a view the user chose stays. The view from before comes back with the room.
+ */
+export function useKeepInView() {
+  useEffect(() => {
+    const el = document.querySelector<SVGSVGElement>("svg.canvas");
+    if (!el) return;
+    let [W, H] = [el.clientWidth, el.clientHeight];
+    // the view from before the canvas got smaller, and the one that took its place
+    let was: { view: View; fitted: View } | null = null;
+    const seen = new ResizeObserver(() => {
+      const [w, h] = [el.clientWidth, el.clientHeight];
+      const [w0, h0] = [W, H];
+      // nothing to measure while it is hidden
+      if (!w || !h || (w === w0 && h === h0)) return;
+      [W, H] = [w, h];
+      if (!w0 || !h0) return;
+      const { view, circuit, set } = useStore.getState();
+      const b = circuitBounds(circuit);
+      if (!b) return;
+      const within = (v: View, width: number, height: number) => b.x1 * v.k + v.x >= 0 && b.y1 * v.k + v.y >= 0 && b.x2 * v.k + v.x <= width && b.y2 * v.k + v.y <= height;
+      // moved or zoomed by the user since: theirs now
+      if (was && was.fitted !== view) was = null;
+      if (was && within(was.view, w, h)) {
+        set({ view: was.view });
+        was = null;
+      } else if (was || (within(view, w0, h0) && !within(view, w, h))) {
+        fitView();
+        was = { view: was?.view ?? view, fitted: useStore.getState().view };
+      }
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
 }
 
 export function zoomBy(f: number) {

@@ -363,3 +363,41 @@ test.describe("on a touch screen", () => {
     await expect(wires).toHaveCount(3);
   });
 });
+
+test("the whole circuit stays in view beside its code, and the view comes back after", async ({ page }) => {
+  // too narrow for the circuit, its code and the parts list at the zoom it opens with
+  await page.setViewportSize({ width: 1050, height: 800 });
+  await open(page, "esp32-parking", true);
+  const inView = async () => {
+    const c = (await page.locator("svg.canvas").boundingBox())!;
+    const s = (await page.locator('g.part[data-part="sonar"]').boundingBox())!;
+    return s.x >= c.x && s.x + s.width <= c.x + c.width;
+  };
+  await expect.poll(inView).toBe(true);
+  const narrow = (await page.locator('g.part[data-part="esp32"]').boundingBox())!.width;
+  // back to Properties: the canvas gets its room and its view back
+  await page.getByRole("tab", { name: "Properties" }).click();
+  await expect.poll(async () => (await page.locator('g.part[data-part="esp32"]').boundingBox())!.width).toBeGreaterThan(narrow);
+});
+
+test("a program measures a distance, and a timer blinks the LED meanwhile", async ({ page }) => {
+  await open(page, "esp32-parking");
+  await run(page);
+  await expect(output(page)).toContainText("100 cm");
+  const glow = page.locator('g.part[data-part="led"] .led-glow');
+  await expect(glow).toHaveCount(1);
+  await expect(glow).toHaveCount(0);
+  await expect(glow).toHaveCount(1);
+});
+
+test("a knob turns a servo through the program", async ({ page }) => {
+  await open(page, "esp32-servo", true);
+  await run(page);
+  await expect(output(page)).toContainText("angle: 89");
+  const servo = page.locator('g.part[data-part="servo"]');
+  await expect(servo).toContainText("89°");
+  await page.keyboard.press("Escape");
+  await page.getByRole("slider", { name: "RV1 wiper position" }).fill("100");
+  await expect(output(page)).toContainText(/angle: 1(79|80)/);
+  await expect(servo).toContainText(/1(79|80)°/);
+});
