@@ -1,3 +1,4 @@
+import { csvText } from "../model/csv";
 import { useMemo, useState } from "react";
 import { useStore } from "../store/store";
 import { simulate } from "../sim/client";
@@ -53,7 +54,7 @@ export function TruthView() {
           </button>
         )}
         {table && (
-          <button className="btn small" onClick={() => download("truth-table.csv", [[...table.inputs, ...table.outputs].map((p) => p.name).join(","), ...table.rows.map((r) => [...r.in, ...r.out].join(","))].join("\n"), "text/csv")}>
+          <button className="btn small" onClick={() => download("truth-table.csv", [[...table.inputs, ...table.outputs].map((p) => csvText(p.name)).join(","), ...table.rows.map((r) => [...r.in, ...r.out].join(","))].join("\n"), "text/csv")}>
             Export CSV
           </button>
         )}

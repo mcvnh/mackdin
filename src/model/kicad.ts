@@ -1,3 +1,4 @@
+import { csvText } from "./csv";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
 import { LM75, OLED } from "../parts/i2c";
 import { getDef, transformerModel } from "../parts/library";
@@ -1006,13 +1007,12 @@ export function bomCsv(table: BomRow[]): string {
     g.refs.push(r.ref);
     groups.set(k, g);
   }
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const byRef = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
   const rows = [...groups.values()].sort((a, b) => byRef(a.refs.sort(byRef)[0], b.refs.sort(byRef)[0]));
   return (
     [
       "Reference,Value,Footprint,Quantity,Tolerance,Voltage,Power,MPN",
-      ...rows.map((g) => [g.refs.join(" "), g.row.value, g.row.footprint.split(":").pop()!, String(g.refs.length), g.row.tolerance ?? "", g.row.voltage ?? "", g.row.power ?? "", g.row.mpn].map(esc).join(",")),
+      ...rows.map((g) => [g.refs.join(" "), g.row.value, g.row.footprint.split(":").pop()!, String(g.refs.length), g.row.tolerance ?? "", g.row.voltage ?? "", g.row.power ?? "", g.row.mpn].map(csvText).join(",")),
     ].join("\n") + "\n"
   );
 }

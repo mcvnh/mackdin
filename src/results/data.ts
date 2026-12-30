@@ -1,3 +1,4 @@
+import { csvText } from "../model/csv";
 import { eng } from "../model/units";
 import type { SimResult, Vector } from "../sim/engine";
 
@@ -77,7 +78,6 @@ export function interp(xs: number[], ys: number[], x: number): number {
 export function toCSV(r: SimResult, labels: Record<string, string>, only?: Set<string>): string {
   const vecs = r.vectors.filter((v) => !only || only.has(v.name));
   const name = (v: Vector) => (labels[v.name] ? `${labels[v.name]} [${v.name}]` : v.name);
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const cols: { head: string; vals: number[] }[] = [];
   if (r.x) cols.push({ head: `${xInfo(r).label} (${xInfo(r).unit})`, vals: r.x.re });
   for (const v of vecs) {
@@ -89,7 +89,7 @@ export function toCSV(r: SimResult, labels: Record<string, string>, only?: Set<s
     } else cols.push({ head: `${name(v)} (${unitOf(v)})`, vals: v.re });
   }
   const n = Math.max(0, ...cols.map((c) => c.vals.length));
-  const lines = [cols.map((c) => esc(c.head)).join(",")];
+  const lines = [cols.map((c) => csvText(c.head)).join(",")];
   for (let i = 0; i < n; i++) lines.push(cols.map((c) => (c.vals[i] ?? "").toString()).join(","));
   return lines.join("\n");
 }

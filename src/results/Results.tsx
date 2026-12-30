@@ -1,3 +1,4 @@
+import { csvText } from "../model/csv";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { EXPR_PREFIX } from "./expr";
@@ -359,7 +360,7 @@ function OpTable({ r }: { r: SimResult }) {
   const volts = shown.filter((v) => v.type === "voltage");
   const amps = shown.filter((v) => v.type === "current");
   const name = (n: string) => labels[n] ?? n;
-  const csv = () => download("operating-point.csv", ["name,value,unit", ...r.vectors.map((v) => `${name(v.name)},${v.re[0]},${unitOf(v)}`)].join("\n"), "text/csv");
+  const csv = () => download("operating-point.csv", ["name,value,unit", ...r.vectors.map((v) => `${csvText(name(v.name))},${v.re[0]},${unitOf(v)}`)].join("\n"), "text/csv");
   return (
     <div className="op-wrap">
       <TruthView />

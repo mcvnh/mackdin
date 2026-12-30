@@ -2,6 +2,7 @@
  * Where a circuit's power goes: what each part supplies or takes, averaged over a transient run or
  * at the DC operating point, and the efficiency towards the parts chosen as the load.
  */
+import { csvText } from "../model/csv";
 import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
 import type { SimResult } from "./engine";
@@ -89,10 +90,9 @@ export function efficiency(t: PowerTable, loads: ReadonlySet<string>): number | 
 }
 
 export function powerCSV(t: PowerTable): string {
-  const esc = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const cell = (v: number | undefined) => (v === undefined ? "" : String(v));
   const tran = !!t.stats;
   const head = tran ? "part,average power (W),peak power (W),RMS current (A),conduction loss (W),switching loss (W),gate or base drive (W)" : "part,voltage (V),current (A),power (W)";
-  const lines = t.rows.map((q) => (tran ? [esc(q.name), q.p, cell(q.peak), cell(q.i), cell(q.loss?.on), cell(q.loss?.switching), cell(q.loss?.drive)] : [esc(q.name), cell(q.v), cell(q.i), q.p]).join(","));
+  const lines = t.rows.map((q) => (tran ? [csvText(q.name), q.p, cell(q.peak), cell(q.i), cell(q.loss?.on), cell(q.loss?.switching), cell(q.loss?.drive)] : [csvText(q.name), cell(q.v), cell(q.i), q.p]).join(","));
   return [head, ...lines].join("\n");
 }
