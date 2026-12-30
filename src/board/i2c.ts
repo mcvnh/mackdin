@@ -5,7 +5,7 @@
  */
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit, PartInstance } from "../model/types";
-import { I2C_PINS, I2C_TYPES, i2cAddress, LCD, lcdNeeds5V, OLED } from "../parts/i2c";
+import { I2C_PINS, I2C_TYPES, i2cAddress, LCD, lcdNeeds5V, MPU, OLED } from "../parts/i2c";
 
 import { Lcd1602 } from "./hd44780";
 
@@ -143,6 +143,68 @@ export class Lm75 implements Device {
   }
 }
 
+/**
+ * An MPU-6050 at rest: what it measures is gravity, by its tilt, and how fast it turns around Z.
+ * Registers and scales are those of its register map (RM-MPU-6000A).
+ */
+export class Mpu6050 implements Device {
+  private at = 0;
+  private regs = new Uint8Array(128);
+
+  constructor() {
+    this.reset();
+  }
+
+  private reset() {
+    this.regs.fill(0);
+    this.regs[0x6b] = 0x40; // asleep
+    this.regs[0x75] = 0x68; // WHO_AM_I, whatever its address
+  }
+
+  write(b: Uint8Array) {
+    if (!b.length) return;
+    this.at = b[0] & 127;
+    for (const v of b.slice(1)) {
+      const r = this.at;
+      this.at = (r + 1) & 127;
+      // what it measures, and who it is, can't be written
+      if ((r >= 0x3a && r <= 0x60) || r === 0x75) continue;
+      if (r === 0x6b && v & 0x80) this.reset();
+      else this.regs[r] = v;
+    }
+  }
+
+  read(n: number, p: PartInstance) {
+    // asleep it keeps its last values: zeros, when it never was awake
+    if (!(this.regs[0x6b] & 0x40)) this.measure(p);
+    return Uint8Array.from({ length: n }, () => {
+      const v = this.regs[this.at];
+      this.at = (this.at + 1) & 127;
+      return v;
+    });
+  }
+
+  private measure(p: PartInstance) {
+    const of = (key: string) => Number(p.params[key]) || 0;
+    const roll = (of("roll") * Math.PI) / 180;
+    const pitch = (of("pitch") * Math.PI) / 180;
+    const g = 16384 >> ((this.regs[0x1c] >> 3) & 3);
+    const dps = 131 / (1 << ((this.regs[0x1b] >> 3) & 3));
+    this.set(0x3b, -Math.sin(pitch) * g);
+    this.set(0x3d, Math.sin(roll) * Math.cos(pitch) * g);
+    this.set(0x3f, Math.cos(roll) * Math.cos(pitch) * g);
+    this.set(0x41, (25 - 36.53) * 340); // 25 °C
+    this.set(0x47, of("spin") * dps);
+    this.regs[0x3a] = 1; // new data is there
+  }
+
+  private set(r: number, v: number) {
+    const w = Math.max(-32768, Math.min(32767, Math.round(v))) & 0xffff;
+    this.regs[r] = w >> 8;
+    this.regs[r + 1] = w & 0xff;
+  }
+}
+
 /** At this supply (V) nobody can read what is on an LCD. */
 const tooFaint = (p: PartInstance, supply: number) => lcdNeeds5V(p) && supply < 4.2;
 
@@ -186,7 +248,7 @@ export class I2cBus {
 
   private device(p: PartInstance): Device {
     let d = this.devices.get(p.id);
-    if (!d) this.devices.set(p.id, (d = p.type === OLED ? new Ssd1306() : p.type === LCD ? new Lcd1602() : new Lm75()));
+    if (!d) this.devices.set(p.id, (d = p.type === OLED ? new Ssd1306() : p.type === LCD ? new Lcd1602() : p.type === MPU ? new Mpu6050() : new Lm75()));
     return d;
   }
 

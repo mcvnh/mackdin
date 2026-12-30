@@ -342,6 +342,20 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Use PWM to make the LED brighter as it gets darker.",
     ],
   },
+  "esp32-level": {
+    group: "Programmable board",
+    details: [
+      "At rest, an accelerometer feels only gravity: 1 g straight up. How that spreads over its three axes gives the two angles, by atan2.",
+      "Each axis is a number of 16 bits. In the range used here, ±2 g, 16384 stands for 1 g.",
+      "The sensor sleeps after power-up and then answers with zeros. Writing 0 to its register 0x6B wakes it.",
+      "A real one has noise and an offset of a few hundredths of a g, and shaking disturbs it. Average several readings, and take away what it shows when it lies flat.",
+    ],
+    tryIt: [
+      "Take out the line that wakes it: both angles stay 0.",
+      "Turn it upside down, with the sideways tilt at 180°.",
+      "Print the turning rate: struct.unpack(\">h\", i2c.readfrom_mem(MPU, 0x47, 2))[0] / 131 is in degrees per second.",
+    ],
+  },
   "esp32-thermometer": {
     group: "Programmable board",
     details: [

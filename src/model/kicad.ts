@@ -1,6 +1,6 @@
 import { csvText } from "./csv";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
-import { LCD, LM75, OLED } from "../parts/i2c";
+import { LCD, LM75, MPU, OLED } from "../parts/i2c";
 import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { HC595, HC595_PADS } from "../parts/shiftRegister";
@@ -582,6 +582,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(4, "LCD 16x2 with I2C backpack (GND, VCC, SDA, SCL)", "The display is much bigger than the pin header shown: about 80 by 36 mm. Leave room for it");
     case LM75:
       return header(4, "LM75A module", W_MODULE);
+    case MPU:
+      return { ...header(8, "MPU-6050 module GY-521 (VCC, GND, SCL, SDA, XDA, XCL, AD0, INT)", W_MODULE), pads: ["1", "2", "3", "4"] };
     case "neopixel":
       return header(4, "NeoPixel strip (GND, 5V, DIN, DOUT)");
     case "dht":

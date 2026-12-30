@@ -2,14 +2,14 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 114 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 115 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
 - [Switches](#switches): 12
 - [Sources](#sources): 12
-- [Sensors](#sensors): 8
+- [Sensors](#sensors): 9
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
@@ -608,6 +608,19 @@ A digital temperature sensor on a small module, read by an ESP32 board over I2C.
 | --- | --- | --- | --- | --- |
 | Temperature | `temp` | `25` | °C | Slider, -40 to 125 |
 | I2C address | `addr` | `0x48` |  | One of `0x48`, `0x49`, `0x4A`, `0x4B`, `0x4C`, `0x4D`, `0x4E`, `0x4F` |
+
+### Motion sensor (MPU-6050, I2C)
+
+An accelerometer and a gyroscope on a small module (GY-521), read by an ESP32 board over I2C. Tilt it with its sliders: it is at rest otherwise, so its acceleration is only gravity, 1 g, spread over three axes. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. It sleeps after power-up: write 0 to register 0x6B first. The acceleration is in registers 0x3B to 0x40, the turning rate in 0x43 to 0x48. The simulated one has no noise and no offset, which a real one has. Its FIFO, its interrupt pin and its motion processor (DMP) aren't simulated.
+
+**Type** `mpu6050` · **Pins** `VCC`, `GND`, `SCL`, `SDA`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Tilt sideways (around X) | `roll` | `0` | ° | Slider, -180 to 180 |
+| Tilt forward (around Y) | `pitch` | `0` | ° | Slider, -90 to 90 |
+| Turning (around Z) | `spin` | `0` | °/s | Slider, -500 to 500 |
+| I2C address | `addr` | `0x68` |  | One of `0x68`, `0x69` |
 
 ### Distance sensor (HC-SR04)
 

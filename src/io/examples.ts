@@ -163,6 +163,40 @@ while True:
     time.sleep_ms(200)
 `;
 
+const LEVEL = `from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+import math, struct, time
+
+MPU = 0x68
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400000)
+oled = SSD1306_I2C(128, 64, i2c)
+i2c.writeto_mem(MPU, 0x6B, b"\\x00")  # it sleeps after power-up
+
+def tilt():
+    # three numbers of 16 bits with a sign; 16384 is 1 g
+    x, y, z = struct.unpack(">hhh", i2c.readfrom_mem(MPU, 0x3B, 6))
+    sideways = math.degrees(math.atan2(y, z))
+    forward = math.degrees(math.atan2(-x, math.sqrt(y * y + z * z)))
+    return sideways, forward
+
+def limit(v, most):
+    return max(-most, min(most, int(v)))
+
+while True:
+    side, front = tilt()
+    oled.fill(0)
+    oled.rect(0, 0, 128, 48, 1)
+    oled.rect(56, 16, 16, 16, 1)
+    # like the bubble in a level, it goes to the side that is up
+    x = 64 - limit(side, 58)
+    y = 24 + limit(front, 18)
+    oled.fill_rect(x - 4, y - 4, 8, 8, 1)
+    oled.text("%d" % round(side), 0, 54)
+    oled.text("%d" % round(front), 64, 54)
+    oled.show()
+    time.sleep_ms(50)
+`;
+
 const FAN = `from machine import Pin, ADC, PWM
 import time
 
@@ -1415,6 +1449,27 @@ export const EXAMPLES: Example[] = [
       b.wire([s, 2], [r1, 0]).wire([r1, 1], [r2, 0]).wire([u, gpio(18)], { x: 550, y: 210 }).wire([r2, 1], [b.add("ground", 550, 310), 0]);
       b.wire([s, 3], [b.add("ground", 610, 150), 0]).wire([u, gpio(5)], [s, 1]);
       b.wire([u, gpio(2)], [r3, 0]).wire([r3, 1], [led, 0]).wire([led, 1], [b.add("ground", 460, 380), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-level",
+    title: "ESP32: bubble level",
+    blurb: "A motion sensor measures which way gravity pulls, and the program works out from that how far it is tilted. The display shows a bubble, as in a spirit level. Tilt U3 with its sliders and bring the bubble back to the middle.",
+    build() {
+      const b = new CircuitBuilder("ESP32: bubble level");
+      const u = b.add("esp32", 240, 220, { params: { code: LEVEL } });
+      const oled = b.add("oled", 420, 30);
+      const mpu = b.add("mpu6050", 580, 40, { params: { roll: "20", pitch: "-8" } });
+      b.wire([u, gpio(22)], [oled, 2]).wire([u, gpio(21)], [oled, 3]);
+      b.wire({ x: 430, y: 150 }, [mpu, 2]).wire({ x: 450, y: 180 }, [mpu, 3]);
+      for (const [g, v] of [[[oled, 0], [oled, 1]], [[mpu, 1], [mpu, 0]]] as [string, number][][]) {
+        const at = b.pin(g);
+        b.wire(g, [b.add("ground", at.x, at.y + 20), 0]);
+        b.add("label", b.pin(v).x, b.pin(v).y, { rot: 1, params: { net: "3V3" } });
+      }
+      b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
       b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
       return b.analysis({ kind: "op" }).c;
     },

@@ -1,5 +1,5 @@
 /**
- * Modules an ESP32 talks to over I2C: two displays and a temperature sensor. Here is what they are to the
+ * Modules an ESP32 talks to over I2C: two displays, a temperature sensor and a motion sensor. Here is what they are to the
  * circuit: a load on the supply and a pull-up on each wire of the bus. What they answer is in src/board/i2c.ts.
  */
 import type { EmitCtx, PartDef } from "./types";
@@ -8,16 +8,18 @@ import type { PartInstance } from "../model/types";
 export const OLED = "oled";
 export const LM75 = "lm75";
 export const LCD = "lcd1602";
-export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD]);
+export const MPU = "mpu6050";
+export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD, MPU]);
 /** The pins of each, by what they are for. */
 export const I2C_PINS: Record<string, { gnd: number; vcc: number; scl: number; sda: number }> = {
   [OLED]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
   [LM75]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
+  [MPU]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
   // in the order on its backpack
   [LCD]: { gnd: 0, vcc: 1, sda: 2, scl: 3 },
 };
 /** Its address on the bus. */
-export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27 }[p.type] || 0x48;
+export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27, [MPU]: 0x68 }[p.type] || 0x48;
 /** An LCD made for 5 V, as most are: at 3.3 V its text is too faint to read. */
 export const lcdNeeds5V = (p: PartInstance) => p.params.supply === "5";
 
@@ -100,4 +102,31 @@ export const lm75: PartDef = {
   // under it are its wires; the slider says the temperature
   summary: () => "",
   spice: module(13e3, 10e3),
+};
+
+const MPU_NAMES = ["VCC", "GND", "SCL", "SDA"];
+
+export const mpu6050: PartDef = {
+  type: MPU,
+  title: "Motion sensor (MPU-6050, I2C)",
+  category: "Sensors",
+  prefix: "U",
+  keywords: ["mpu6050", "mpu-6050", "gy-521", "accelerometer", "gyroscope", "gyro", "imu", "motion", "tilt", "angle", "level", "acceleration", "i2c", "esp32"],
+  description:
+    "An accelerometer and a gyroscope on a small module (GY-521), read by an ESP32 board over I2C. Tilt it with its sliders: it is at rest otherwise, so its acceleration is only gravity, 1 g, spread over three axes. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. It sleeps after power-up: write 0 to register 0x6B first. The acceleration is in registers 0x3B to 0x40, the turning rate in 0x43 to 0x48. The simulated one has no noise and no offset, which a real one has. Its FIFO, its interrupt pin and its motion processor (DMP) aren't simulated.",
+  pins: MPU_NAMES.map((name, k) => ({ name, x: X[k], y: 40 })),
+  box: { x: -40, y: -20, w: 80, h: 60 },
+  symbol: {
+    paths: ["M-40 -20H40V25H-40Z", ...X.map((x) => `M${x} 25V40`)],
+    texts: [...X.map((x, k) => ({ x, y: 21, t: MPU_NAMES[k], size: 6 })), { x: 0, y: -2, t: "MPU-6050", size: 9 }],
+  },
+  params: [
+    { key: "roll", label: "Tilt sideways (around X)", default: "0", unit: "°", kind: "range", min: -180, max: 180 },
+    { key: "pitch", label: "Tilt forward (around Y)", default: "0", unit: "°", kind: "range", min: -90, max: 90 },
+    { key: "spin", label: "Turning (around Z)", default: "0", unit: "°/s", kind: "range", min: -500, max: 500 },
+    address(["0x68", "0x69"]),
+  ],
+  summary: () => "",
+  // about 5 mA with its light
+  spice: module(660, 4700),
 };

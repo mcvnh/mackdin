@@ -545,6 +545,24 @@ describe("I2C", () => {
     expect(lit.at(-1)).toEqual([127, 63]);
   });
 
+  it("reads tilt and turning from a motion sensor, once it is awake", async () => {
+    const c = withBoard({ GND: "0", "3V3": "v", "22": "scl", "21": "sda" }, {}, (b) => void b.part("mpu6050", ["v", "0", "scl", "sda"], { roll: "30", pitch: "-20", spin: "90" }, "U7")).c;
+    const { out, error } = await run(c, `${HEAD}import struct, math
+A = 0x68
+def get(r, n): return struct.unpack(">" + "h" * n, i2c.readfrom_mem(A, r, 2 * n))
+print(hex(i2c.readfrom_mem(A, 0x75, 1)[0]), get(0x3B, 3))
+i2c.writeto_mem(A, 0x6B, b"\\x00")
+x, y, z = get(0x3B, 3)
+print(round(math.degrees(math.atan2(y, z)), 1), round(math.degrees(math.atan2(-x, math.sqrt(y*y + z*z))), 1), round(math.sqrt(x*x + y*y + z*z) / 16384, 3))
+print(round(get(0x41, 1)[0] / 340 + 36.53, 1), round(get(0x47, 1)[0] / 131, 1), get(0x43, 2))
+i2c.writeto_mem(A, 0x1B, b"\\x18\\x08")
+print("%.1f %.2f" % (get(0x47, 1)[0] / 16.4, get(0x3F, 1)[0] / 8192))
+i2c.writeto_mem(A, 0x6B, b"\\x80")
+print(get(0x3F, 1), i2c.readfrom_mem(A, 0x6B, 1))`);
+    expect(error).toBeNull();
+    expect(out).toEqual(["0x68 (0, 0, 0)", "30.0 -20.0 1.0", "25.0 90.0 (0, 0)", "89.9 0.81", "(0,) b'@'"]);
+  });
+
   it("writes text, a degree sign and its own characters on the LCD", async () => {
     const lcd = (params = {}, vcc = "3V3") => withBoard({ GND: "0", [vcc]: "v", "22": "scl", "21": "sda" }, {}, (b) => void b.part("lcd1602", ["0", "v", "sda", "scl"], params, "U7")).c;
     const code = (rest: string) => `${HEAD}from i2c_lcd import I2cLcd\nlcd = I2cLcd(i2c, 0x27, 2, 16)\n${rest}`;

@@ -99,6 +99,24 @@ oled.show()
 - `OSError: ENODEV` means that nothing answers at that address. Look at the wiring, the power and the address. `i2c.scan()` lists the addresses that answer.
 - The bus is simulated message by message. Each message takes as long as its bits would, but the wires stay high: a scope shows no clock.
 
+## Tilt and motion
+
+The **Motion sensor (MPU-6050)** is an accelerometer and a gyroscope. Connect it like the display, and tilt it with its sliders. Example: **ESP32: bubble level**.
+
+```python
+from machine import Pin, I2C
+import struct
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+i2c.writeto_mem(0x68, 0x6B, b"\x00")  # wake it up
+x, y, z = struct.unpack(">hhh", i2c.readfrom_mem(0x68, 0x3B, 6))
+print(x / 16384, y / 16384, z / 16384)  # in g: 0, 0, 1 when it lies flat
+```
+
+- It sleeps after power-up, and all its values are 0 until you wake it.
+- The registers 0x1B and 0x1C set its ranges: up to 2000 °/s and 16 g.
+- A real one has noise and an offset. The simulated one has neither.
+
 ## A text display
 
 The **LCD 16×2 (HD44780, I2C)** shows two lines of 16 characters. Connect it like the OLED display. Example: **ESP32: weather on an LCD**.

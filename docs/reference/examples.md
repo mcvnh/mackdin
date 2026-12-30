@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 38 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 39 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -572,6 +572,24 @@ Things to try:
 - Drag the distance from 150 down to 5 cm.
 - Set the sensor's object to Nothing in range: ECHO then stays high for 38 ms, longer than the program waits.
 - Remove R2 and read the warning on the board: the pin gets 5 V.
+
+### ESP32: bubble level
+
+**Id** `esp32-level`
+
+At rest, an accelerometer feels only gravity: 1 g straight up. How that spreads over its three axes gives the two angles, by atan2.
+
+Each axis is a number of 16 bits. In the range used here, ±2 g, 16384 stands for 1 g.
+
+The sensor sleeps after power-up and then answers with zeros. Writing 0 to its register 0x6B wakes it.
+
+A real one has noise and an offset of a few hundredths of a g, and shaking disturbs it. Average several readings, and take away what it shows when it lies flat.
+
+Things to try:
+
+- Take out the line that wakes it: both angles stay 0.
+- Turn it upside down, with the sideways tilt at 180°.
+- Print the turning rate: struct.unpack(">h", i2c.readfrom_mem(MPU, 0x47, 2))[0] / 131 is in degrees per second.
 
 ### ESP32: thermometer with a display
 
