@@ -5,6 +5,8 @@
  * Times follow the module's data sheet (10 µs trigger, eight cycles at 40 kHz, 38 ms when nothing comes
  * back); ECHO rises about 0.45 ms after the trigger, as measured on real ones. Sound: 343 m/s, at 20 °C.
  */
+import type { NetlistResult } from "../model/netlist";
+import type { Circuit } from "../model/types";
 import { parseSpice } from "../model/units";
 import type { PartDef } from "./types";
 
@@ -102,3 +104,17 @@ export const sonar: PartDef = {
   },
   current: (s) => ({ vector: `i(v${s.toLowerCase()}_s)` }),
 };
+
+/** The nets that carry an ECHO: its own, and those behind one resistor, as in the divider down to 3.3 V. */
+export function echoNets(c: Circuit, nl: NetlistResult): Set<string> {
+  const out = new Set<string>();
+  for (const p of c.parts) if (p.type === SONAR) out.add(nl.nets.pinNets.get(p.id)?.[SONAR_PINS.echo] ?? "");
+  const own = new Set(out);
+  for (const p of c.parts) {
+    const [a, b] = (p.type === "resistor" && nl.nets.pinNets.get(p.id)) || [];
+    if (own.has(a)) out.add(b);
+    if (own.has(b)) out.add(a);
+  }
+  for (const none of ["", "0"]) out.delete(none);
+  return out;
+}

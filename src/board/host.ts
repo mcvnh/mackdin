@@ -10,6 +10,7 @@ import type { NetlistResult } from "../model/netlist";
 import type { Circuit } from "../model/types";
 import { EN_OFF, EN_ON, V_BROWNOUT, VDD } from "../parts/esp32";
 import { LiveRun, NotReady, type Chunk } from "../sim/liveRun";
+import { echoNets } from "../parts/sonar";
 import { DhtSensors } from "./dht";
 import { ETIMEDOUT, I2cBus, type Screen } from "./i2c";
 import { PixelStrips, type Pixels } from "./pixels";
@@ -231,12 +232,17 @@ export class BoardHost {
     this.poke?.();
   }
 
+  /** The nets that carry a distance sensor's ECHO. */
+  private echoes = new Set<string>();
+
   /**
    * A loop that only polls ("while not button.value(): pass") would take a thousand questions for 10 ms.
    * When it goes on and the clock has moved on meanwhile, its polls take longer: half a millisecond at most.
    */
   private hurry(m: Ask): number {
-    this.busy = m.wait < 100 ? this.busy + 1 : 0;
+    // one that times a distance sensor's echo would measure longer polls too, and so would the ticks_us() after it
+    const echo = m.read !== null && this.echoes.has(this.wiring?.nets.get(m.read) ?? "");
+    this.busy = m.wait < 100 && !echo ? this.busy + 1 : 0;
     if (this.busy < BUSY) return 0;
     if (this.until < Infinity) return 200;
     if (this.pace === "free") return 0;
@@ -264,6 +270,7 @@ export class BoardHost {
     if (this.nl === this.run.netlist) return;
     this.nl = this.run.netlist;
     this.wiring = wiringOf(this.circuit, this.nl);
+    this.echoes = echoNets(this.circuit, this.nl);
   }
 
   private took(redrawn = false) {

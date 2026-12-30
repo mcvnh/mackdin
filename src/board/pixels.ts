@@ -90,8 +90,9 @@ export class PixelStrips {
 
   /** The current of each strip's LEDs, by the source in the netlist that sets it. */
   private loads(c: Circuit, nl: NetlistResult): Map<string, number> {
-    const of = (id: string) => ((this.shown.get(id) ?? new Uint8Array(0)).reduce((s, v) => s + v, 0) / 255) * I_COLOUR;
-    return new Map(c.parts.filter((p) => p.type === NEOPIXEL && nl.spiceNames.has(p.id)).map((p) => [pixelSource(nl.spiceNames.get(p.id)!).toLowerCase(), of(p.id)]));
+    // no more LEDs than the strip has now: an edit can have cut it
+    const of = (p: PartInstance) => ((this.shown.get(p.id)?.subarray(0, 3 * pixelCount(p)) ?? new Uint8Array(0)).reduce((s, v) => s + v, 0) / 255) * I_COLOUR;
+    return new Map(c.parts.filter((p) => p.type === NEOPIXEL && nl.spiceNames.has(p.id)).map((p) => [pixelSource(nl.spiceNames.get(p.id)!).toLowerCase(), of(p)]));
   }
 
   alters = (c: Circuit, nl: NetlistResult) => [...this.loads(c, nl)].map(([source, amps]) => `alter ${source} = ${amps.toPrecision(6)}`);

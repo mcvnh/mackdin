@@ -25,7 +25,8 @@ _woken = [False]
 
 
 # rest: only for as long as something can still happen
-def _pass(us, rest=False):
+# loop: the asyncio loop waits, and a handler can end that
+def _pass(us, rest=False, loop=False):
     if not _irqs and not _timers:
         _hw.plan(us)
         _hw.pause()
@@ -40,7 +41,7 @@ def _pass(us, rest=False):
         _hw.pause()
         _collect()
         _handle()
-        if end - _hw.now() < 1 or _woken[0] or (rest and not _irqs and not _timers):
+        if end - _hw.now() < 1 or (loop and _woken[0]) or (rest and not _irqs and not _timers):
             return
 
 
@@ -60,7 +61,9 @@ def _collect():
         n, level, at = [int(x) for x in e.split(",")]
         _edge[n] = (level, at)
         if n in _irqs and _irqs[n][1] & (1 if level else 2):
-            _queue.append(n)
+            # one call waits at most, as a board has one flag for each pin
+            if n not in _queue:
+                _queue.append(n)
 
 
 # Call the handlers whose moment has come. As on a board (soft interrupts), they run between two steps of the
@@ -661,6 +664,19 @@ _tasks = []
 _cur = [None]
 
 
+# the task that runs now waits in a list, until something wakes it
+def _block(line):
+    me = _cur[0]
+    me._due = None
+    me._line = line
+    line.append(me)
+
+
+def _wake(t):
+    t._leave()
+    t._due = _hw.now()
+
+
 class Task:
     def __init__(self, coro):
         self.coro = coro
@@ -670,29 +686,47 @@ class Task:
         self._over = False
         self._error = None
         self._result = None
+        # the tasks that await this one, and functions to call at its end
         self._waiting = []
+        self._watch = []
+        # the list it waits in, and the task it awaits
+        self._line = None
+        self._inner = None
         _tasks.append(self)
 
     def done(self):
         return self._over
+
+    def _leave(self):
+        if self._line is not None and self in self._line:
+            self._line.remove(self)
+        self._line = None
 
     def cancel(self):
         if self._over:
             return False
         if self is _cur[0]:
             raise RuntimeError("can't cancel self")
-        self._throw = CancelledError()
-        self._due = _hw.now()
+        # one that awaits another passes it on
+        t = self
+        while t._inner and not t._inner._over:
+            t = t._inner
+        t._throw = CancelledError()
+        _wake(t)
         return True
 
     def _end(self):
         self._over = True
         _tasks.remove(self)
-        for t in self._waiting:
-            t._due = _hw.now()
+        while self._waiting:
+            _wake(self._waiting[0])
+        for f in list(self._watch):
+            f(self)
 
     def _step(self):
         _cur[0] = self
+        self._leave()
+        self._inner = None
         self._due = _hw.now()
         try:
             e = self._throw
@@ -701,12 +735,15 @@ class Task:
                 self.coro.throw(e)
             else:
                 self.coro.send(None)
+            # cancelled by a task that it cancelled itself
+            if self._throw:
+                _wake(self)
         except StopIteration as e:
             self._result = e.value
             self._end()
         except (CancelledError, Exception) as e:
             self._error = e
-            alone = not self._waiting
+            alone = not self._waiting and not self._watch
             self._end()
             if alone and self is not _main[0] and not isinstance(e, CancelledError):
                 _print("Task exception wasn't retrieved")
@@ -719,9 +756,8 @@ class Task:
     # "await task"
     def __iter__(self):
         while not self._over:
-            me = _cur[0]
-            self._waiting.append(me)
-            me._due = None
+            _cur[0]._inner = self
+            _block(self._waiting)
             yield
         if self._error:
             raise self._error
@@ -751,7 +787,7 @@ def _run(coro):
                 if t._due is not None and (next is None or t._due < next._due):
                     next = t
             # with nothing left to do it waits for an interrupt, for ever if there is none
-            _pass(max(0, next._due - _hw.now()) if next else 60000000)
+            _pass(max(0, next._due - _hw.now()) if next else 60000000, False, True)
             if next and next._due is not None and next._due - _hw.now() < 1:
                 # those that go on at the same moment take turns
                 if next in _tasks:
@@ -771,33 +807,76 @@ def _asleep_us(us):
     yield
 
 
-async def _wait_for(aw, us):
+def _unwatch(ts, f):
+    for t in ts:
+        if f in t._watch:
+            t._watch.remove(f)
+
+
+def _wait_for(aw, us):
     t = _task(aw)
     if us is None:
-        return await t
+        return (yield from t)
+    me = _cur[0]
     end = _hw.now() + us
-    while not t._over and end - _hw.now() >= 1:
-        t._waiting.append(_cur[0])
-        await _asleep_us(end - _hw.now())
-        if _cur[0] in t._waiting:
-            t._waiting.remove(_cur[0])
-    if not t._over:
+    line = []
+
+    def over(_):
+        if me in line:
+            _wake(me)
+
+    t._watch.append(over)
+    try:
+        while not t._over and end - _hw.now() >= 1:
+            _block(line)
+            me._due = end
+            yield
+    except CancelledError:
         t.cancel()
-        raise TimeoutError
-    return await t
+        raise
+    finally:
+        _unwatch([t], over)
+    if t._over:
+        return (yield from t)
+    # let it clean up first
+    t.cancel()
+    try:
+        yield from t
+    except (CancelledError, Exception):
+        pass
+    raise TimeoutError
 
 
-async def _gather(*aws, return_exceptions=False):
-    out = []
+def _gather(*aws, return_exceptions=False):
     ts = [_task(a) for a in aws]
+    me = _cur[0]
+    line = []
+
+    # the first error ends the wait, and the other tasks go on
+    def ready():
+        return all([t._over for t in ts]) or (not return_exceptions and any([t._error for t in ts]))
+
+    def over(_):
+        if me in line and ready():
+            _wake(me)
+
     for t in ts:
-        try:
-            out.append(await t)
-        except Exception as e:
-            if not return_exceptions:
-                raise
-            out.append(e)
-    return out
+        t._watch.append(over)
+    try:
+        while not ready():
+            _block(line)
+            yield
+    except CancelledError:
+        for t in ts:
+            t.cancel()
+        raise
+    finally:
+        _unwatch(ts, over)
+    if not return_exceptions:
+        for t in ts:
+            if t._error:
+                raise t._error
+    return [t._error or t._result for t in ts]
 
 
 class Event:
@@ -810,18 +889,17 @@ class Event:
 
     def set(self):
         self._on = True
-        for t in self._waiting:
-            t._due = _hw.now()
-        self._waiting.clear()
+        while self._waiting:
+            _wake(self._waiting[0])
         _woken[0] = True
 
     def clear(self):
         self._on = False
 
+    # set() lets go everyone who waits, even when clear() follows at once
     def wait(self):
-        while not self._on:
-            self._waiting.append(_cur[0])
-            _cur[0]._due = None
+        if not self._on:
+            _block(self._waiting)
             yield
         return True
 
@@ -830,34 +908,40 @@ class Event:
 class ThreadSafeFlag(Event):
     def wait(self):
         while not self._on:
-            self._waiting.append(_cur[0])
-            _cur[0]._due = None
+            _block(self._waiting)
             yield
         self._on = False
 
 
 class Lock:
     def __init__(self):
+        # False, True, or the task it is handed to, which goes on next
         self._taken = False
         self._waiting = []
 
     def locked(self):
-        return self._taken
+        return bool(self._taken)
 
     def acquire(self):
-        while self._taken:
-            self._waiting.append(_cur[0])
-            _cur[0]._due = None
-            yield
+        if self._taken:
+            me = _cur[0]
+            _block(self._waiting)
+            try:
+                yield
+            except CancelledError:
+                if self._taken is me:
+                    self._taken = True
+                    self.release()
+                raise
         self._taken = True
         return True
 
     def release(self):
-        if not self._taken:
+        if self._taken is not True:
             raise RuntimeError("Lock not acquired")
-        self._taken = False
-        if self._waiting:
-            self._waiting.pop(0)._due = _hw.now()
+        self._taken = self._waiting[0] if self._waiting else False
+        if self._taken:
+            _wake(self._taken)
 
     async def __aenter__(self):
         await self.acquire()

@@ -282,6 +282,19 @@ it("a program measures a distance, with the example's own code", async () => {
   }
 }, 30_000);
 
+it("a loop that times the echo itself measures the same distance, live and in a recording", async () => {
+  const ex = EXAMPLES.find((e) => e.id === "esp32-parking")!.build();
+  Object.assign(ex.parts.find((p) => p.type === "sonar")!.params, { d: "100", object: "yes" });
+  const example = ex.parts.find((p) => p.type === "esp32")!.params.code;
+  const [trig, echo] = ["trig", "echo"].map((n) => /\d+/.exec(new RegExp(`${n}\\w* = .*`, "i").exec(example)![0])![0]);
+  const code = `from machine import Pin\nimport time\nt = Pin(${trig}, Pin.OUT)\ne = Pin(${echo}, Pin.IN)\ntime.sleep_ms(50)\nt.on(); time.sleep_us(10); t.off()\nwhile e.value() == 0: pass\na = time.ticks_us()\nwhile e.value() == 1: pass\nprint((time.ticks_us() - a) / 58.3)`;
+  for (const [until, pace] of [[undefined, "clock"], [0.2, "free"]] as const) {
+    const r = await run(ex, code, undefined, 1e-3, until, pace);
+    expect(r.error).toBeNull();
+    expect(Math.abs(Number(r.out[0]) - 100), r.out[0]).toBeLessThan(1);
+  }
+}, 30_000);
+
 it("a program turns a servo, powered by the board, to the angles it asks for", async () => {
   const { c } = withBoard({ GND: "0", "18": "s", "5V": "v" }, {}, (b) => void b.part("servo", ["0", "v", "s"], { start: "0" }, "M1"));
   const r = await run(c, "from machine import Pin, PWM\nimport time\nm = PWM(Pin(18), freq=50, duty_ns=1500000)\ntime.sleep_ms(400)\nm.duty_ns(2500000)\ntime.sleep_ms(400)\nm.duty_ns(1000000)\ntime.sleep_ms(500)");
@@ -688,6 +701,114 @@ print("after")`);
     expect(r.out).toEqual(["[1, 2]", "in time", "late", "[ValueError('no',), 3]", "[1, 1, 2, 2]", "set True", "after"]);
   });
 
+  it("a Lock goes to the one that waits longest, and survives a cancelled one", async () => {
+    const r = await lines(`n = {"a": 0, "b": 0}
+async def loop(k, lock):
+  while True:
+    async with lock:
+      n[k] += 1
+      await asyncio.sleep_ms(5)
+async def take(lock, k):
+  await lock.acquire()
+  print("got", k)
+async def main():
+  lock = asyncio.Lock()
+  ts = [asyncio.create_task(loop(k, lock)) for k in ("a", "b")]
+  await asyncio.sleep_ms(200)
+  print(abs(n["a"] - n["b"]) <= 1, n["a"] > 15)
+  for t in ts: t.cancel()
+  lock = asyncio.Lock()
+  await lock.acquire()
+  b = asyncio.create_task(take(lock, "b")); c = asyncio.create_task(take(lock, "c"))
+  await asyncio.sleep_ms(1)
+  b.cancel()
+  lock.release()
+  await asyncio.sleep_ms(1)
+  # cancelled after the lock was handed over
+  d = asyncio.create_task(take(lock, "d")); e = asyncio.create_task(take(lock, "e"))
+  await asyncio.sleep_ms(1)
+  lock.release(); d.cancel()
+  await asyncio.sleep_ms(1)
+  print(lock.locked(), b.done(), c.done(), d.done(), e.done())
+asyncio.run(main())`);
+    expect(r.out).toEqual(["True True", "got c", "got e", "True True True True True"]);
+  });
+
+  it("gather raises the first error at once; cancel and timeouts reach the tasks inside", async () => {
+    const r = await lines(`async def bad():
+  await asyncio.sleep_ms(10)
+  raise ValueError("no")
+async def tick(k):
+  try:
+    while True:
+      await asyncio.sleep_ms(30)
+  finally:
+    await asyncio.sleep_ms(1)
+    print("cleanup", k)
+async def main():
+  t0 = time.ticks_ms()
+  slow = asyncio.create_task(tick("slow"))
+  try:
+    await asyncio.gather(slow, bad())
+  except ValueError:
+    print(time.ticks_ms() - t0 < 15, slow.done())
+  slow.cancel()
+  await asyncio.sleep_ms(5)
+  try:
+    await asyncio.wait_for_ms(tick("late"), 50)
+  except asyncio.TimeoutError:
+    print("timeout")
+  try:
+    await asyncio.wait_for_ms(asyncio.gather(tick("x"), tick("y")), 50)
+  except asyncio.TimeoutError:
+    print("timeout")
+  await asyncio.sleep_ms(5)
+  t = asyncio.create_task(asyncio.wait_for(tick("in"), 9))
+  await asyncio.sleep_ms(5)
+  t.cancel()
+  await asyncio.sleep_ms(5)
+  print(t.done())
+asyncio.run(main())`);
+    expect(r.out).toEqual(["True False", "cleanup slow", "cleanup late", "timeout", "timeout", "cleanup x", "cleanup y", "cleanup in", "True"]);
+  });
+
+  it("set() then clear() lets everyone go, and a cancelled wait leaves nothing behind", async () => {
+    const r = await lines(`async def wait(e, k):
+  await e.wait()
+  print("go", k)
+async def stubborn(e):
+  try:
+    await e.wait()
+  except asyncio.CancelledError:
+    t = time.ticks_ms()
+    await asyncio.sleep_ms(300)
+    print(time.ticks_ms() - t >= 299)
+async def main():
+  e = asyncio.Event()
+  for k in (1, 2): asyncio.create_task(wait(e, k))
+  s = asyncio.create_task(stubborn(e))
+  await asyncio.sleep_ms(1)
+  s.cancel()
+  await asyncio.sleep_ms(50)
+  e.set(); e.clear()
+  await s
+asyncio.run(main())`);
+    expect(r.out).toEqual(["go 1", "go 2", "True"]);
+  });
+
+  it("a flag set by a handler doesn't cut time.sleep short", async () => {
+    const r = await lines(`from machine import Timer
+flag = asyncio.ThreadSafeFlag()
+tick = Timer(0)
+tick.init(period=20, callback=lambda t: flag.set())
+for i in range(2):
+  t = time.ticks_ms()
+  time.sleep_ms(100)
+  print(time.ticks_ms() - t >= 100)
+tick.deinit()`);
+    expect(r.out).toEqual(["True", "True"]);
+  });
+
   it("an interrupt wakes a task at once, and errors name their line", async () => {
     const { c } = withBoard({ GND: "0", "4": "x" }, {}, (b) => void b.part("vpulse", ["x", "0"], { v2: "3.3", delay: "10m", width: "3m", period: "20m", rise: "1u", fall: "1u" }));
     const r = await lines(`flag = asyncio.ThreadSafeFlag()
@@ -751,6 +872,25 @@ describe("NeoPixel strips", () => {
     expect(r.events.filter((e) => e.type === "took").length).toBeGreaterThan(1);
     // 8 colours of 20 mA, and 1 mA for each chip
     expect(r.v("v").at(-1)! - r.v("p").at(-1)!).toBeCloseTo(0.164, 3);
+  });
+
+  it("a strip cut to fewer LEDs takes the current of those", async () => {
+    const c = wired((b) => {
+      R(b, "v", "p", "1");
+      strip(b, "d", "nc", "16", "U5", "p");
+    });
+    const cut = structuredClone(c);
+    cut.parts.find((p) => p.type === "neopixel")!.params.count = "1";
+    let sent = false;
+    const r = await run(c, `${HEAD}s = NeoPixel(Pin(18), 16)\ns.fill((255, 255, 255))\ns.write()\ntime.sleep_ms(20)\nprint(1)\ntime.sleep_ms(50)`, (e, h) => {
+      if (e.type !== "out" || sent) return;
+      sent = true;
+      h.edit(cut, 1e-3, 1, 2);
+    }, 1e-3);
+    expect(r.error).toBeNull();
+    const amps = r.v("v").map((v, k) => v - r.v("p")[k]);
+    expect(Math.max(...amps)).toBeGreaterThan(0.5);
+    expect(amps.at(-1)!).toBeLessThan(0.08);
   });
 
   it("stays dark without power, without a common ground, at DOUT, or on another pin, and says why", async () => {
