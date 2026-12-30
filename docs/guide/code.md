@@ -33,6 +33,7 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 | `machine.I2C`, `SoftI2C` | `scan()`, `readfrom()`, `writeto()`, `readfrom_mem()`, `writeto_mem()` and their relatives |
 | `machine.Timer` | `init()` with `period` or `freq`, `mode` and `callback`; `deinit()` |
 | `machine` | `time_pulse_us()`, `Signal`, `bitstream()`, `disable_irq()`, `enable_irq()` |
+| `asyncio` | `run()`, `create_task()`, `sleep()`, `sleep_ms()`, `gather()`, `wait_for()`, `Event`, `ThreadSafeFlag`, `Lock` |
 | `neopixel` | `NeoPixel`: `strip[i] = (r, g, b)`, `fill()`, `write()` |
 | `ssd1306` | `SSD1306_I2C`, to draw on the OLED display |
 | `time` | `sleep`, `sleep_ms`, `sleep_us`, `ticks_ms`, `ticks_us`, `ticks_diff`, `ticks_add`, `time` |
@@ -40,7 +41,7 @@ The program is part of the circuit: it is saved, shared and exported with it. Ch
 
 The names are those of MicroPython on a real ESP32, so you can copy the code to a real board.
 
-**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, `asyncio`, and Arduino C++. A program that uses one of them stops with a message that says so.
+**Not simulated:** Wi-Fi, Bluetooth, SPI, serial ports, and Arduino C++. A program that uses one of them stops with a message that says so.
 
 ## The pins
 
@@ -152,6 +153,32 @@ while True:
 - They are called while the program sleeps, reads a pin or prints. A loop that does nothing, such as `while True: pass`, never lets them in here, so put a `time.sleep()` in it.
 - They go on after the last line of the program, until you press **Stop**.
 - Keep these functions short. While one runs, the program and the other ones wait.
+
+## Several things at once
+
+With `asyncio`, a program does several things in turns. Each `await` lets the others go on:
+
+```python
+import asyncio
+from machine import Pin
+
+async def blink(pin, ms):
+    led = Pin(pin, Pin.OUT)
+    while True:
+        led.toggle()
+        await asyncio.sleep_ms(ms)
+
+async def main():
+    asyncio.create_task(blink(2, 500))
+    asyncio.create_task(blink(4, 180))
+    await asyncio.sleep(10)
+
+asyncio.run(main())
+```
+
+- Use `await asyncio.sleep_ms()` in a task, not `time.sleep_ms()`: that one stops all of them.
+- The program ends when `main()` does, and the other tasks end with it.
+- To wake a task from an interrupt, have the handler call `set()` on a `ThreadSafeFlag`, and `await` its `wait()` in the task.
 
 ## A distance sensor
 

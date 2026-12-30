@@ -564,6 +564,100 @@ it("the shift register example shows its digits, in order", async () => {
   expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
 }, 30_000);
 
+describe("asyncio", () => {
+  const HEAD = "import asyncio, time\nfrom machine import Pin\n";
+  const board = () => withBoard({ GND: "0", "2": "x" }, {}, load).c;
+  const lines = async (code: string, c = board()) => {
+    const r = await run(c, HEAD + code, undefined, 1e-3);
+    return { ...r, out: r.error ? [...r.out, r.error] : r.out };
+  };
+
+  it("tasks take turns, each at its own beat, and time passes only once", async () => {
+    const r = await lines(`async def tick(name, ms, n):
+  for i in range(n):
+    print(name, time.ticks_ms())
+    await asyncio.sleep_ms(ms)
+  return name
+async def main():
+  a = asyncio.create_task(tick("a", 30, 3))
+  b = asyncio.create_task(tick("b", 50, 2))
+  print(await a, await b, time.ticks_ms())
+asyncio.run(main())`);
+    // each line of output takes a moment on the serial port
+    expect(r.out.map((l) => l.replace(/\d+$/, (n) => String(Math.round(Number(n) / 10) * 10)))).toEqual(["a 0", "b 0", "a 30", "b 50", "a 60", "a b 100"]);
+  });
+
+  it("blinks an LED while another task waits, at the right moments", async () => {
+    const r = await lines(`led = Pin(2, Pin.OUT)
+async def blink():
+  while True:
+    led.toggle()
+    await asyncio.sleep(0.02)
+async def main():
+  t = asyncio.create_task(blink())
+  await asyncio.sleep_ms(205)
+  t.cancel()
+  try:
+    await t
+  except asyncio.CancelledError:
+    print("stopped", t.done())
+asyncio.run(main())`);
+    expect(r.out).toEqual(["stopped True"]);
+    const up = rises(r.t, r.v("x"));
+    expect(up).toHaveLength(6);
+    for (let k = 1; k < up.length; k++) expect(up[k] - up[k - 1]).toBeCloseTo(0.04, 4);
+  });
+
+  it("wait_for, gather, Event and Lock do what they do on a board", async () => {
+    const r = await lines(`log = []
+async def slow(ms, v):
+  await asyncio.sleep_ms(ms)
+  return v
+async def bad():
+  raise ValueError("no")
+async def user(lock, n):
+  async with lock:
+    log.append(n); await asyncio.sleep_ms(5); log.append(n)
+async def main():
+  print(await asyncio.gather(slow(20, 1), slow(10, 2)))
+  print(await asyncio.wait_for(slow(5, "in time"), 1))
+  try:
+    await asyncio.wait_for(slow(500, 0), 0.01)
+  except asyncio.TimeoutError:
+    print("late")
+  print(await asyncio.gather(bad(), slow(1, 3), return_exceptions=True))
+  lock = asyncio.Lock()
+  await asyncio.gather(user(lock, 1), user(lock, 2))
+  print(log)
+  e = asyncio.Event()
+  asyncio.create_task(setter(e))
+  await e.wait()
+  print("set", e.is_set())
+async def setter(e):
+  await asyncio.sleep_ms(3)
+  e.set()
+asyncio.run(main())
+print("after")`);
+    expect(r.out).toEqual(["[1, 2]", "in time", "late", "[ValueError('no',), 3]", "[1, 1, 2, 2]", "set True", "after"]);
+  });
+
+  it("an interrupt wakes a task at once, and errors name their line", async () => {
+    const { c } = withBoard({ GND: "0", "4": "x" }, {}, (b) => void b.part("vpulse", ["x", "0"], { v2: "3.3", delay: "10m", width: "3m", period: "20m", rise: "1u", fall: "1u" }));
+    const r = await lines(`flag = asyncio.ThreadSafeFlag()
+Pin(4, Pin.IN).irq(lambda p: flag.set(), Pin.IRQ_RISING)
+async def main():
+  for i in range(3):
+    await flag.wait()
+    print(time.ticks_ms())
+  Pin(4).irq(None)
+asyncio.run(main())`, c);
+    expect(r.out).toEqual(["10", "30", "50"]);
+    expect((await lines("async def main():\n  await asyncio.sleep(0)\n  1/0\nasyncio.run(main())")).error).toMatch(/line 5[^]*ZeroDivisionError/);
+    expect((await lines("async def oops():\n  1/0\nasync def main():\n  asyncio.create_task(oops())\n  await asyncio.sleep_ms(5)\n  print('on')\nasyncio.run(main())")).out.join("\n")).toMatch(/wasn't retrieved[^]*ZeroDivisionError[^]*on$/);
+    expect((await lines("async def main():\n  pass\nasyncio.run(main)")).error).toMatch(/call the async function/);
+  });
+});
+
 describe("NeoPixel strips", () => {
   const HEAD = "from machine import Pin\nfrom neopixel import NeoPixel\nimport time\n";
   const wired = (more: (b: NetBuilder) => void, pins: Record<string, string> = {}) => withBoard({ GND: "0", "5V": "v", "18": "d", ...pins }, {}, more).c;

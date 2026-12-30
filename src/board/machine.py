@@ -20,6 +20,8 @@ _edge = {}
 _queue = []
 # whether a handler runs now, and whether they may
 _now = [False, True]
+# set when a handler has something for a waiting asyncio task
+_woken = [False]
 
 
 # rest: only for as long as something can still happen
@@ -38,7 +40,7 @@ def _pass(us, rest=False):
         _hw.pause()
         _collect()
         _handle()
-        if end - _hw.now() < 1 or (rest and not _irqs and not _timers):
+        if end - _hw.now() < 1 or _woken[0] or (rest and not _irqs and not _timers):
             return
 
 
@@ -605,6 +607,239 @@ class NeoPixel:
         _bitstream(self.pin, 0, self.timing, self.buf)
 
 
+# asyncio, as MicroPython's: tasks take turns at each await, and the time in between passes in the simulation
+class CancelledError(BaseException):
+    pass
+
+
+class TimeoutError(Exception):
+    pass
+
+
+_tasks = []
+_cur = [None]
+
+
+class Task:
+    def __init__(self, coro):
+        self.coro = coro
+        # when it goes on (us), or None while it waits for something else
+        self._due = _hw.now()
+        self._throw = None
+        self._over = False
+        self._error = None
+        self._result = None
+        self._waiting = []
+        _tasks.append(self)
+
+    def done(self):
+        return self._over
+
+    def cancel(self):
+        if self._over:
+            return False
+        if self is _cur[0]:
+            raise RuntimeError("can't cancel self")
+        self._throw = CancelledError()
+        self._due = _hw.now()
+        return True
+
+    def _end(self):
+        self._over = True
+        _tasks.remove(self)
+        for t in self._waiting:
+            t._due = _hw.now()
+
+    def _step(self):
+        _cur[0] = self
+        self._due = _hw.now()
+        try:
+            e = self._throw
+            if e:
+                self._throw = None
+                self.coro.throw(e)
+            else:
+                self.coro.send(None)
+        except StopIteration as e:
+            self._result = e.value
+            self._end()
+        except (CancelledError, Exception) as e:
+            self._error = e
+            alone = not self._waiting
+            self._end()
+            if alone and self is not _main[0] and not isinstance(e, CancelledError):
+                _print("Task exception wasn't retrieved")
+                b = io.StringIO()
+                sys.print_exception(e, b)
+                _print(_clean(b.getvalue()))
+        finally:
+            _cur[0] = None
+
+    # "await task"
+    def __iter__(self):
+        while not self._over:
+            me = _cur[0]
+            self._waiting.append(me)
+            me._due = None
+            yield
+        if self._error:
+            raise self._error
+        return self._result
+
+
+_main = [None]
+
+
+def _task(aw):
+    if isinstance(aw, Task):
+        return aw
+    if not hasattr(aw, "send"):
+        raise TypeError("coroutine expected: call the async function, like main()")
+    return Task(aw)
+
+
+def _run(coro):
+    if _main[0]:
+        raise RuntimeError("asyncio.run() can't be called from a running program: use await")
+    main = _main[0] = _task(coro)
+    try:
+        while not main._over:
+            _woken[0] = False
+            next = None
+            for t in _tasks:
+                if t._due is not None and (next is None or t._due < next._due):
+                    next = t
+            # with nothing left to do it waits for an interrupt, for ever if there is none
+            _pass(max(0, next._due - _hw.now()) if next else 60000000)
+            if next and next._due is not None and next._due - _hw.now() < 1:
+                # those that go on at the same moment take turns
+                if next in _tasks:
+                    _tasks.remove(next)
+                    _tasks.append(next)
+                next._step()
+    finally:
+        _main[0] = None
+        _tasks.clear()
+    if main._error:
+        raise main._error
+    return main._result
+
+
+def _asleep_us(us):
+    _cur[0]._due = _hw.now() + max(0, us)
+    yield
+
+
+async def _wait_for(aw, us):
+    t = _task(aw)
+    if us is None:
+        return await t
+    end = _hw.now() + us
+    while not t._over and end - _hw.now() >= 1:
+        t._waiting.append(_cur[0])
+        await _asleep_us(end - _hw.now())
+        if _cur[0] in t._waiting:
+            t._waiting.remove(_cur[0])
+    if not t._over:
+        t.cancel()
+        raise TimeoutError
+    return await t
+
+
+async def _gather(*aws, return_exceptions=False):
+    out = []
+    ts = [_task(a) for a in aws]
+    for t in ts:
+        try:
+            out.append(await t)
+        except Exception as e:
+            if not return_exceptions:
+                raise
+            out.append(e)
+    return out
+
+
+class Event:
+    def __init__(self):
+        self._on = False
+        self._waiting = []
+
+    def is_set(self):
+        return self._on
+
+    def set(self):
+        self._on = True
+        for t in self._waiting:
+            t._due = _hw.now()
+        self._waiting.clear()
+        _woken[0] = True
+
+    def clear(self):
+        self._on = False
+
+    def wait(self):
+        while not self._on:
+            self._waiting.append(_cur[0])
+            _cur[0]._due = None
+            yield
+        return True
+
+
+# for an interrupt's handler: the one that waits takes the flag down again
+class ThreadSafeFlag(Event):
+    def wait(self):
+        while not self._on:
+            self._waiting.append(_cur[0])
+            _cur[0]._due = None
+            yield
+        self._on = False
+
+
+class Lock:
+    def __init__(self):
+        self._taken = False
+        self._waiting = []
+
+    def locked(self):
+        return self._taken
+
+    def acquire(self):
+        while self._taken:
+            self._waiting.append(_cur[0])
+            _cur[0]._due = None
+            yield
+        self._taken = True
+        return True
+
+    def release(self):
+        if not self._taken:
+            raise RuntimeError("Lock not acquired")
+        self._taken = False
+        if self._waiting:
+            self._waiting.pop(0)._due = _hw.now()
+
+    async def __aenter__(self):
+        await self.acquire()
+        return self
+
+    async def __aexit__(self, *a):
+        self.release()
+
+
+class _Loop:
+    def create_task(self, coro):
+        return _task(coro)
+
+    def run_until_complete(self, coro):
+        return _run(coro)
+
+    def run_forever(self):
+        async def ever():
+            await Event().wait()
+
+        _run(ever())
+
+
 class _Module:
     def __init__(self, name, **k):
         self.__name__ = name
@@ -659,6 +894,27 @@ for _n in ("machine", "umachine"):
     sys.modules[_n] = machine
 for _n in ("time", "utime"):
     sys.modules[_n] = time
+asyncio = _Module(
+    "asyncio",
+    run=_run,
+    sleep=lambda s, result=None: _asleep_us(s * 1000000),
+    sleep_ms=lambda ms: _asleep_us(ms * 1000),
+    create_task=_task,
+    current_task=lambda: _cur[0],
+    gather=_gather,
+    wait_for=lambda aw, s: _wait_for(aw, None if s is None else s * 1000000),
+    wait_for_ms=lambda aw, ms: _wait_for(aw, ms * 1000),
+    get_event_loop=lambda *a: _Loop(),
+    new_event_loop=lambda *a: _Loop(),
+    Task=Task,
+    Event=Event,
+    ThreadSafeFlag=ThreadSafeFlag,
+    Lock=Lock,
+    CancelledError=CancelledError,
+    TimeoutError=TimeoutError,
+)
+for _n in ("asyncio", "uasyncio"):
+    sys.modules[_n] = asyncio
 sys.modules["neopixel"] = _Module("neopixel", NeoPixel=NeoPixel)
 sys.modules["ssd1306"] = _Module("ssd1306", SSD1306_I2C=SSD1306_I2C)
 
@@ -677,7 +933,7 @@ def _input(*a):
     raise NotImplementedError("input() " + _LIMIT)
 
 
-_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "dht", "onewire", "ds18x20", "asyncio", "uasyncio", "_thread")
+_MISSING = ("network", "bluetooth", "ubluetooth", "aioble", "socket", "usocket", "requests", "urequests", "mqtt", "umqtt", "ssl", "esp", "esp32", "espnow", "dht", "onewire", "ds18x20", "_thread")
 _PARTS = ("SPI", "SoftSPI", "UART", "RTC", "WDT", "DAC", "I2S", "TouchPad", "SDCard", "deepsleep", "lightsleep", "reset", "unique_id")
 
 
@@ -693,6 +949,11 @@ def _hint(e):
     return None
 
 
+# the lines about this file are of no use to the reader
+def _clean(s):
+    return "\n".join([l for l in s.split("\n") if "machine_py" not in l and "<stdin>" not in l and "<string>" not in l]).strip()
+
+
 # returns the text of the error that ended the program, or None
 def _go():
     g = {"__name__": "__main__", "print": _print, "input": _input}
@@ -706,7 +967,5 @@ def _go():
     except BaseException as e:
         b = io.StringIO()
         sys.print_exception(e, b)
-        # the lines about this file are of no use to the reader
-        s = "\n".join([l for l in b.getvalue().split("\n") if "machine_py" not in l and "<stdin>" not in l and "<string>" not in l])
         h = _hint(e)
-        _hw.failed(s.strip() + ("\n" + h if h else ""))
+        _hw.failed(_clean(b.getvalue()) + ("\n" + h if h else ""))
