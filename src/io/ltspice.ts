@@ -10,18 +10,20 @@
  */
 import { isGroundName, sanitizeNet } from "../model/nets";
 import { defaultAnalysis, eq, emptyCircuit, key, NOTES_MAX, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
+import { SegmentIndex } from "../model/segments";
 import { parseSpice } from "../model/units";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
 import { ownModels, ownModelsFor } from "../parts/ownModels";
 import { TEMP_ID } from "../sim/sweep";
-import { LABELS_NOTE, on, wireUp, type Drawing, type Link } from "./drawing";
+import { LABELS_NOTE, netNames, on, wireUp, type Drawing, type Link } from "./drawing";
+import { calculate, paramsOf } from "./formula";
 
 /** Longest file read, in characters: LTspice's own are far smaller. */
 export const MAX_ASC = 2_000_000;
 const SCALE = 20 / 16;
 
-export const isLtspice = (text: string) => /^\s*Version\s+4\b/i.test(text) && /^\s*SHEET\b/im.test(text);
+export const isLtspice = (text: string) => /^\s*Version\s+4\b/i.test(text) && /^[ \t]*SHEET\b/im.test(text);
 
 /** LTspice writes plain Windows text, or UTF-16 or UTF-8 in newer versions. */
 export function decodeAsc(bytes: ArrayBuffer): string {
@@ -78,7 +80,7 @@ function words(s: string): string[] {
 /** "Rser=10m Lser = 1n" → { rser: "10m", lser: "1n" } */
 function settings(s: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of s.matchAll(/([a-z_]\w*)\s*=\s*(\{[^}]*\}|[^\s,]+)/gi)) out[m[1].toLowerCase()] = m[2];
+  for (const m of s.matchAll(/\b([a-z_]\w*)\s*=\s*(\{[^}]*\}|[^\s,]+)/gi)) out[m[1].toLowerCase()] = m[2];
   return out;
 }
 
@@ -110,8 +112,13 @@ function readAsc(text: string): Asc {
       ];
       if (!eq(a, b)) out.wires.push([a, b]);
     } else if ((m = /^FLAG\s+(-?\d+)\s+(-?\d+)\s+(.+)$/.exec(line))) out.flags.push({ at: { x: +m[1], y: +m[2] }, name: m[3].trim() });
-    else if ((m = /^SYMBOL\s+(.+?)\s+(-?\d+)\s+(-?\d+)\s+([RM])(0|90|180|270)\s*$/.exec(line)))
-      out.symbols.push({ name: m[1], at: { x: +m[2], y: +m[3] }, mirror: m[4] === "M", rot: (+m[5] / 90) as Rot, attr: {} });
+    else if (/^SYMBOL\s/.test(line)) {
+      // the name may have spaces: what comes last is the place and the turn
+      const w = line.trim().split(/\s+/);
+      const [x, y] = [Number(w.at(-3)), Number(w.at(-2))];
+      m = /^([RM])(0|90|180|270)$/.exec(w.at(-1)!);
+      if (m && w.length > 4 && Number.isInteger(x) && Number.isInteger(y)) out.symbols.push({ name: w.slice(1, -3).join(" "), at: { x, y }, mirror: m[1] === "M", rot: (+m[2] / 90) as Rot, attr: {} });
+    }
     else if ((m = /^SYMATTR\s+(\S+)\s?(.*)$/.exec(line))) {
       const s = out.symbols.at(-1);
       if (s) s.attr[m[1].toLowerCase()] = m[2].trim();
@@ -146,6 +153,8 @@ export interface Maker {
   say(msg: string): void;
   /** add a .model to the circuit's directives */
   model(line: string): void;
+  /** what a number or a formula in braces comes to with the file's .param values, or NaN */
+  calc(text: string): number;
 }
 
 interface AscMaker extends Maker {
@@ -169,7 +178,14 @@ interface Shape {
 const px = (v: number) => v * SCALE;
 const mid = (p: Pt[]): Pt => ({ x: snap((p[0].x + p[1].x) / 2), y: snap((p[0].y + p[1].y) / 2) });
 
+/** Says that some devices in parallel or in series are only one here. */
+const several = (q: Maker, s: Record<string, string>) => {
+  for (const [k, how] of [["m", "in parallel"], ["n", "in series"]]) if (s[k] && q.calc(ltNumber(s[k]) ?? "") !== 1) q.say(`“${k}=${s[k]}”, for ${s[k]} of them ${how}, is left out: this is only one`);
+};
+
 const value = (q: Maker, what: string, fallback: string): string => {
+  const { m } = settings(q.text);
+  if (m) several(q, { m });
   const v = ltNumber(words(q.value)[0]);
   if (v !== null) return v;
   q.say(q.value && q.value.length > 2 ? `its ${what}, “${q.value.slice(0, 60)}”, can't be used here: ${fallback} is set instead` : `it had no ${what}: ${fallback} is set`);
@@ -220,12 +236,12 @@ export function source(q: Maker, volts: boolean): Made {
   const s = settings(t.replace(/\(.*\)/, " "));
   if (s.rser && parseSpice(ltNumber(s.rser) ?? "") > 0) q.say(`its series resistance (${ltNumber(s.rser)}Ω) is left out: add a resistor if it matters`);
   if (/\bload\b/i.test(t)) q.say("LTspice's “load” option is left out: it can feed current even when nothing supplies it");
-  t = t.replace(/[a-z_]\w*\s*=\s*(\{[^}]*\}|[^\s,]+)/gi, " ");
+  t = t.replace(/\b[a-z_]\w*\s*=\s*(\{[^}]*\}|[^\s,]+)/gi, " ");
 
   const f = /\b(SINE?|PULSE|PWL|EXP|SFFM)\s*\((.*)\)/i.exec(t) ?? /\b(SINE?|PULSE|PWL|EXP|SFFM)\b\s*(.*)$/i.exec(t);
   const a = f ? words(f[2]) : [];
   const n = (i: number, fallback = "0") => ltNumber(a[i]) ?? fallback;
-  const num = (i: number) => parseSpice(n(i));
+  const num = (i: number) => q.calc(n(i));
   switch (f?.[1].toUpperCase()) {
     case "SIN":
     case "SINE":
@@ -236,9 +252,10 @@ export function source(q: Maker, volts: boolean): Made {
       return { type: "isin", params: { offset: n(0), amp: n(1), freq: n(2, "1k"), ac } };
     case "PULSE": {
       // LTspice takes 0 to mean "a sensible edge", and nothing for the width to mean "for ever"
-      const once = !(num(5) > 0);
+      // a formula that can't be worked out here stays: ngspice may know more
+      const once = num(5) <= 0;
       const width = once ? 1000 : num(5);
-      const edge = (i: number) => (num(i) === 0 ? String(once ? 1e-9 : Math.min(num(6) || width, width) / 1000) : n(i));
+      const edge = (i: number) => (num(i) === 0 ? String(once || !(width > 0) ? 1e-9 : Math.min(num(6) || width, width) / 1000) : n(i));
       if (num(7)) q.say("it repeats without end, not for a set number of cycles");
       const [v1, v2] = volts ? ["v1", "v2"] : ["i1", "i2"];
       return { type: volts ? "vpulse" : "ipulse", params: { [v1]: n(0), [v2]: n(1), delay: n(2), rise: edge(3), fall: edge(4), width: once ? "1k" : n(5), period: num(6) > 0 || /^\{/.test(n(6)) ? n(6) : "2k", ac } };
@@ -252,10 +269,14 @@ export function source(q: Maker, volts: boolean): Made {
       const pts = a.map((w, i) => {
         if (i % 2) return ltNumber(w) ?? "0";
         // "+1m" counts from the point before
-        const v = parseSpice(ltNumber(w) ?? "0");
+        const v = q.calc(ltNumber(w) ?? "0");
         at = w.startsWith("+") ? at + v : v;
         return String(Number(at.toPrecision(12)));
       });
+      if (Number.isNaN(at)) {
+        q.say(`the times of its waveform can't be worked out: it is set to 0 ${unit}`);
+        break;
+      }
       return { type: volts ? "vpwl" : "ipwl", params: { points: pts.slice(0, pts.length - (pts.length % 2)).join(" "), ac } };
     }
     case "EXP":
@@ -273,7 +294,7 @@ export function source(q: Maker, volts: boolean): Made {
 
 /** LTspice's names for devices MackDin has a model of. */
 const DEVICES: Record<string, [RegExp, string][]> = {
-  diode: [[/^1n(4148|4448|914)/i, "D1N4148"], [/^1n400\d/i, "D1N4001"], [/^1n581[789]/i, "D1N5819"]],
+  diode: [[/^1n(4148|4448|914)/i, "D1N4148"], [/^1n4001/i, "D1N4001"], [/^1n400[2-7]/i, "D1N4007"], [/^1n581[789]/i, "D1N5819"]],
   npn: [[/^2n3904/i, "Q2N3904"], [/^p?2n2222/i, "Q2N2222"]],
   pnp: [[/^2n3906/i, "Q2N3906"]],
   nmos: [[/^2n700[02]/i, "M2N7000"], [/^irlz44/i, "IRLZ44N"], [/^irf540/i, "IRF540N"], [/^ao3400/i, "AO3400A"]],
@@ -290,11 +311,19 @@ export function device(type: string) {
   return (q: Maker): Made => {
     const s = settings(q.text);
     const size: Record<string, string> = type === "nmos" || type === "pmos" ? { W: ltNumber(s.w) ?? "", L: ltNumber(s.l) ?? "" } : {};
+    // some channels side by side are one that is wider
+    const m = ltNumber(s.m);
+    if (size.W && m) size.W = [size.W, m].some((x) => x.startsWith("{")) ? `{(${size.W.replace(/[{}]/g, "")})*(${m.replace(/[{}]/g, "")})}` : String(Number((parseSpice(size.W) * parseSpice(m)).toPrecision(12)));
+    else several(q, type === "diode" ? { m: s.m, n: s.n } : { m: s.m });
     const name = words(q.value)[0] ?? "";
     const own = ownModelsFor(type, q.extra).find((m) => m.name.toLowerCase() === name.toLowerCase());
     if (own) return { type, params: { model: own.name, ...size } };
     const known = DEVICES[type].find(([re]) => re.test(name));
-    if (known) return { type, params: { model: known[1], ...size } };
+    if (known) {
+      const label = getDef(type).params[0].options!.find((o) => o.value === known[1])!.label.split(" ")[0];
+      if (/^1n(400|581)\d/i.test(name) && !name.toUpperCase().startsWith(label)) q.say(`a ${label} of the same family stands in for the ${name}: it differs in the reverse voltage it blocks`);
+      return { type, params: { model: known[1], ...size } };
+    }
     if (!name || name.toUpperCase() === KIND[type]) {
       // no device was picked in LTspice: SPICE's own default model, which both programs share
       q.model(`.model ${KIND[type]} ${KIND[type]}`);
@@ -482,12 +511,15 @@ export const SHAPES: Record<string, Shape> = {
 /** Everything in LTspice's Opamps folder has the same five pins, but for "opamp" itself. */
 const shapeOf = (name: string): Shape | undefined => {
   const parts = name.toLowerCase().split(/[\\/]+/);
-  return SHAPES[parts.at(-1)!] ?? (parts.includes("opamps") || parts.at(-1) === "opamp2" ? OPAMP5 : undefined);
+  const file = parts.at(-1)!;
+  return (Object.hasOwn(SHAPES, file) ? SHAPES[file] : undefined) ?? (parts.includes("opamps") || file === "opamp2" ? OPAMP5 : undefined);
 };
 
 // ---------- directives ----------
 
-/** Options that ngspice has too; the others are about LTspice's own files and plots. */
+/** Options about LTspice's own files and plots, which change nothing here. */
+const PLOT_OPTIONS = /^(plotwinsize|numdgt|measdgt|meascplxfmt|fastaccess|nomarch|plot\w*|list|nopage|acct|baudrate|delim|flagloads|temp)$/i;
+/** Options that ngspice has too. */
 const OPTIONS = /^(reltol|abstol|vntol|chgtol|trtol|gmin|itl\d|method|maxord|pivtol|pivrel|cshunt|gshunt)$/i;
 
 export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: string[]) {
@@ -497,7 +529,16 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
   const steps: string[] = [];
   let kind: Circuit["analysis"]["kind"] | null = null;
   let inSub = false;
-  const n = (s: string | undefined, d: string) => ltNumber(s) ?? d;
+  const names = paramsOf(asc.directives);
+  /** a number, also from a formula: the settings of a run take no formulas */
+  const n = (s: string | undefined, d: string) => {
+    const v = ltNumber(s);
+    if (!v?.startsWith("{")) return v ?? d;
+    const x = calculate(v, names);
+    if (Number.isNaN(x)) report.push(`${v} can't be worked out in a setting of the run: ${d} is set.`);
+    else report.push(`${v} is set to ${Number(x.toPrecision(6))} in the settings of the run, which take no formulas.`);
+    return Number.isNaN(x) ? d : String(Number(x.toPrecision(12)));
+  };
   for (const l of asc.directives) {
     const [word, ...rest] = words(l);
     const w = word.toLowerCase();
@@ -516,6 +557,11 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
       a.tran = { stop: n(stop, "10m"), start: n(start, "0"), step: finest ?? String(Number((stopS / 1000).toPrecision(3))) };
       if (words.includes("startup")) report.push("“startup” is left out: LTspice raises the supplies from 0 at the start of the run, and here they are on from the beginning.");
       if (words.includes("uic")) report.push("“uic” is left out: the run starts from the circuit's resting state. Give a capacitor an initial voltage where it matters.");
+    } else if (w === ".ac" && rest[0]?.toLowerCase() === "list") {
+      kind ??= "ac";
+      const f = rest.slice(1).map((x) => calculate(ltNumber(x) ?? "", names)).filter((x) => x > 0);
+      if (f.length) a.ac = { sweep: "dec", points: "50", fstart: String(Math.min(...f)), fstop: String(f.length > 1 ? Math.max(...f) : Math.max(...f) * 10) };
+      report.push(`“${l.slice(0, 80)}” is a list of frequencies: a sweep over their range is set instead.`);
     } else if (w === ".ac") {
       kind ??= "ac";
       const sweep = (["dec", "oct", "lin"] as const).find((s) => s === rest[0]?.toLowerCase()) ?? "dec";
@@ -537,7 +583,7 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
         const sweep = (["dec", "oct", "lin"] as const).find((s) => s === rest[2]?.toLowerCase()) ?? "dec";
         a.ac = { sweep, points: n(rest[3], "50"), fstart: n(rest[4], "1"), fstop: n(rest[5], "1Meg") };
       }
-    } else if (w === ".temp" && rest.length === 1 && ltNumber(rest[0])) a.temp = ltNumber(rest[0])!;
+    } else if (w === ".temp" && rest.length === 1 && ltNumber(rest[0])) a.temp = n(rest[0], "27");
     else if (w === ".step") steps.push(l);
     else if (w === ".param" || w === ".params") extra.push(`.param ${rest.join(" ")}`);
     else if (w === ".func" || w === ".model" || w === ".nodeset" || w === ".global") extra.push(l);
@@ -545,6 +591,10 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
     else if (w === ".options" || w === ".option" || w === ".opt") {
       const kept = l.slice(word.length).split(/\s+/).filter((o) => OPTIONS.test(o.split("=")[0]) && !/=\s*(trap|modified)/i.test(o));
       if (kept.length) extra.push(`.options ${kept.join(" ")}`);
+      const temp = ltNumber(settings(l).temp);
+      if (temp) a.temp = n(temp, "27");
+      const rest = l.slice(word.length).replace(/\s*=\s*/g, "=").split(/\s+/).filter((o) => o && !kept.includes(o) && !PLOT_OPTIONS.test(o.split("=")[0]) && !/=(trap|modified)/i.test(o));
+      if (rest.length) left.push(`.options ${rest.join(" ")}`);
     } else if (/^k/i.test(w)) extra.push(l);
     else if (!/^\.(backanno|end|save|probe|wave|plot)$/.test(w)) left.push(l);
   }
@@ -557,8 +607,9 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
     const isList = args[0]?.toLowerCase() === "list";
     const nums = (isList ? args.slice(1) : args).map((x) => ltNumber(x) ?? "");
     const [from, to, by] = nums.map(parseSpice);
-    const count = isList || m?.[1] ? 0 : Math.floor(Math.abs((to - from) / by) + 1e-6) + 1;
-    const values = isList ? nums.join(" ") : m?.[1] && !/lin/i.test(m[1]) ? `log ${nums[0]}..${nums[1]} ${Math.min(12, Math.max(2, Math.round(Math.log(to / from) / Math.log(/dec/i.test(m[1]) ? 10 : 2) * by) + 1))}` : `lin ${nums[0]}..${nums[1]} ${Math.min(12, Math.max(2, count))}`;
+    const log = !!m?.[1] && !/lin/i.test(m[1]);
+    const count = isList ? 0 : log ? Math.round((Math.log(to / from) / Math.log(/dec/i.test(m![1]) ? 10 : 2)) * by) + 1 : Math.floor(Math.abs((to - from) / by) + 1e-6) + 1;
+    const values = isList ? nums.join(" ") : log ? `log ${nums[0]}..${nums[1]} ${Math.min(12, Math.max(2, count))}` : `lin ${nums[0]}..${nums[1]} ${Math.min(12, Math.max(2, count))}`;
     const users = c.parts.flatMap((p) => Object.entries(p.params).flatMap(([k, v]) => (v.toLowerCase() === `{${name.toLowerCase()}}` ? [{ part: p.id, param: k }] : [])));
     const mentions = c.parts.flatMap((p) => Object.values(p.params)).filter((v) => new RegExp(`\\{[^}]*\\b${name.replace(/\W/g, "\\$&")}\\b`, "i").test(v)).length;
     const target = /^temp$/i.test(name) ? { part: TEMP_ID, param: "temp" } : users.length === 1 && mentions === 1 ? users[0] : null;
@@ -591,12 +642,22 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   if (!isLtspice(text)) throw new Error("Not an LTspice schematic.");
   const asc = readAsc(text);
   if (!asc.symbols.length) throw new Error("The schematic has no parts.");
+  const params = paramsOf(asc.directives);
   const c: Circuit = { ...emptyCircuit(), title, analysis: defaultAnalysis() };
   const report: string[] = [];
   // where LTspice's things are, on our board
   const pt = (p: Pt): Pt => ({ x: snap(px(p.x)), y: snap(px(p.y)) });
   const ends = new Set([...asc.wires.flat(), ...asc.flags.map((f) => f.at)].map(key));
-  const meets = (p: Pt) => ends.has(key(p)) || asc.wires.some(([a, b]) => on(p, a, b));
+  const index = new SegmentIndex();
+  asc.wires.forEach(([a, b], i) => index.add(a, b, i));
+  const meets = (p: Pt) => {
+    let hit = ends.has(key(p));
+    index.near(p, (i) => (hit ||= on(p, ...asc.wires[i])));
+    return hit;
+  };
+  // GND is LTspice's other name for node 0, and capitals don't matter there
+  const called = netNames(asc.flags.map((f) => f.name).filter((n) => !isGroundName(n)), (n) => n.toLowerCase(), (n) => n, report);
+  for (const f of asc.flags) f.name = isGroundName(f.name) ? "0" : called.get(f.name.toLowerCase())!;
 
   const allModels = asc.directives.filter((d) => /^\.model\b/i.test(d));
   const models = new Set<string>();
@@ -639,6 +700,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
       extra: allModels.join("\n"),
       say: (m) => said.push(m),
       model: (m) => models.add(m),
+      calc: (t) => calculate(t, params),
     };
     const made = shape.make(q);
     const def = getDef(made.type);
@@ -680,7 +742,6 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   c.analysis.extra = [...keep, ...models].join("\n");
 
   if (!wireUp(c, asc, links, lines, pt)) report.unshift(LABELS_NOTE);
-  if (asc.flags.some((f) => f.name !== "0" && isGroundName(f.name))) report.push("The net called GND isn't 0 V by itself, in LTspice or here: it is a net like any other.");
 
   for (const t of asc.comments) {
     const at = pt(t.at);

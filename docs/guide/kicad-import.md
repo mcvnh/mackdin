@@ -17,7 +17,7 @@ A drawing from KiCad 5 or earlier ends in `.sch`. Open it in a newer KiCad and s
 | The drawing | The same layout and wires. Every connection is checked against the file |
 | Resistors, capacitors, inductors, potentiometers, diodes, LEDs, transistors, switches, op-amps, comparators, logic gates, 78xx and 1117 regulators, LM317, TL431, 555, optocouplers and more | The matching part, with its value. `4k7`, `R47` and `100u/25V` are understood |
 | Simulation settings of a source | The same waveform |
-| Labels and power symbols | Net labels and grounds |
+| Labels and power symbols | Net labels and grounds. Two names that MackDin would read as one, such as `RESET` and `~{RESET}`, stay apart: one gets a number, and the notes say which |
 | Text such as `.tran 10u 5m` | The analysis and its settings |
 | Other text | Notes |
 

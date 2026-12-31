@@ -60,10 +60,11 @@ const modelParam = (models: DeviceModel[], def: string): ParamDef =>
   p("model", "Model", def, undefined, { kind: "select", options: opts(models) });
 
 const useModel = (models: DeviceModel[], value: string, ctx: Pick<EmitCtx, "model" | "include" | "own" | "warn" | "name">) => {
+  // the user's own .model line goes before a built-in one of the same name
+  const own = value ? ctx.own?.(value) : undefined;
+  if (own) return own.name;
   const found = models.find((x) => x.value === value);
   if (!found && value) {
-    const own = ctx.own?.(value);
-    if (own) return own.name;
     ctx.warn?.(`${ctx.name("")} uses the model “${value}”, which isn't defined, so ${models[0].label} is used. Add its .model line under Extra SPICE directives, or choose another model.`);
   }
   const m = found ?? models[0];

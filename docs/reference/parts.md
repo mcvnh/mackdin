@@ -715,7 +715,7 @@ PN-junction diode. Current flows from anode (A, triangle side) to cathode (K, ba
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
-| Model | `model` | `D1N4148` |  | One of `D1N4148` (1N4148 small-signal), `D1N4001` (1N4001 rectifier), `D1N5819` (1N5819 Schottky), `DIDEAL` (Ideal-ish diode) |
+| Model | `model` | `D1N4148` |  | One of `D1N4148` (1N4148 small-signal), `D1N4001` (1N4001 rectifier), `D1N4007` (1N4007 rectifier, 1000 V), `D1N5819` (1N5819 Schottky), `DIDEAL` (Ideal-ish diode) |
 
 ### Zener diode
 
@@ -747,7 +747,7 @@ Four diodes in one package that turn AC into DC: whichever way round the AC on ~
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |
-| Model | `model` | `D1N4001` |  | One of `D1N4148` (1N4148 small-signal), `D1N4001` (1N4001 rectifier), `D1N5819` (1N5819 Schottky), `DIDEAL` (Ideal-ish diode) |
+| Model | `model` | `D1N4001` |  | One of `D1N4148` (1N4148 small-signal), `D1N4001` (1N4001 rectifier), `D1N4007` (1N4007 rectifier, 1000 V), `D1N5819` (1N5819 Schottky), `DIDEAL` (Ideal-ish diode) |
 
 ### LED
 

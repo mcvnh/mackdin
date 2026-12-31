@@ -107,7 +107,7 @@ export interface Overload {
  * Average forward current of the built-in diodes, from their datasheets (the 1N4148's differs by
  * maker, 150 to 200 mA: the lower one).
  */
-export const DIODE_IAV: Record<string, number> = { D1N4148: 0.15, D1N4001: 1, D1N5819: 1 };
+export const DIODE_IAV: Record<string, number> = { D1N4148: 0.15, D1N4001: 1, D1N4007: 1, D1N5819: 1 };
 
 /** Diodes are rated for their average current: a rectifier's RMS is far higher, and fine. */
 export const ratedByAverage = (p: PartInstance) => p.type === "diode" || p.type === "schottky";
@@ -185,7 +185,7 @@ export interface Stress {
 }
 
 /** Repetitive peak reverse voltage (VRRM) of the built-in diode models. */
-export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N5819: 40 };
+export const VRRM: Record<string, number> = { D1N4148: 100, D1N4001: 50, D1N4007: 1000, D1N5819: 40 };
 
 /** The small-signal MOSFETs' limits (the power ones are with their models). Makers rate the BS250 at 180 to 230 mA: the lower one. */
 const SMALL_MOS: Record<string, { vds: number; vgs: number; idCont: number }> = { M2N7000: { vds: 60, vgs: 20, idCont: 0.2 }, MBS250: { vds: 45, vgs: 20, idCont: 0.18 } };

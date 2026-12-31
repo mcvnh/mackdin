@@ -292,17 +292,21 @@ export class Ds3231 implements Device {
   /** the last second its alarms were compared with */
   private seen = 0;
   private set = "";
+  /** day, month and year as they were written, while they are no date: 31 February, on the way to 31 January */
+  private odd: Uint8Array | null = null;
 
   /** The time it starts with, when it is asked for the first time or the user changes it. */
-  private start(p: PartInstance) {
+  private start(p: PartInstance, sim: number) {
     const set = `${p.params.start} ${p.params.start === "set" ? p.params.time : ""}`;
     if (set === this.set) return;
+    // a time that was set is that of the start of the run, or of the moment it is changed
+    this.since = this.set || !["set", "lost"].includes(p.params.start) ? sim : 0;
     this.set = set;
     const here = new Date();
     const now = Date.UTC(here.getFullYear(), here.getMonth(), here.getDate(), here.getHours(), here.getMinutes(), here.getSeconds());
     const lost = p.params.start === "lost";
     this.base = lost ? Date.UTC(2000, 0, 1) : ((p.params.start === "set" ? clockTime(p.params.time ?? "") : null) ?? now);
-    this.since = 0;
+    this.odd = null;
     this.twelve = false;
     // 1 is Monday; a clock that was never set starts at day 1, though that was a Saturday
     this.shift = lost ? -5 : 0;
@@ -327,6 +331,7 @@ export class Ds3231 implements Device {
     const years = d.getUTCFullYear() - 2000;
     const out = this.regs.slice();
     out.set([bcd(d.getUTCSeconds()), bcd(d.getUTCMinutes()), hours(d.getUTCHours(), this.twelve), this.dow(t), bcd(d.getUTCDate()), bcd(d.getUTCMonth() + 1) | (years >= 100 ? 0x80 : 0), bcd(years % 100)]);
+    if (this.odd) out.set(this.odd, 4);
     out[0x11] = 25;
     return out;
   }
@@ -348,7 +353,7 @@ export class Ds3231 implements Device {
   }
 
   write(b: Uint8Array, p: PartInstance, { now }: Around) {
-    this.start(p);
+    this.start(p, now);
     if (!b.length) return;
     this.at = b[0] % 19;
     if (b.length < 2) return;
@@ -372,7 +377,11 @@ export class Ds3231 implements Device {
     if (!clock) return;
     this.twelve = (r[2] & 0x40) !== 0;
     const part = seconds ? 0 : now - this.since - Math.floor(now - this.since + 1e-9);
-    const t = Date.UTC(2000 + unbcd(r[6]) + (r[5] & 0x80 ? 100 : 0), unbcd(r[5] & 0x1f) - 1, unbcd(r[4] & 0x3f), unhours(r[2]), unbcd(r[1] & 0x7f), unbcd(r[0] & 0x7f));
+    const [year, month, date] = [2000 + unbcd(r[6]) + (r[5] & 0x80 ? 100 : 0), unbcd(r[5] & 0x1f), unbcd(r[4] & 0x3f)];
+    const real = [Math.min(12, Math.max(1, month)), 1];
+    real[1] = Math.min(new Date(Date.UTC(year, real[0], 0)).getUTCDate(), Math.max(1, date));
+    this.odd = real[0] === month && real[1] === date ? null : r.slice(4, 7);
+    const t = Date.UTC(year, real[0] - 1, real[1], unhours(r[2]), unbcd(r[1] & 0x7f), unbcd(r[0] & 0x7f));
     const day = r[3] !== old[3] ? r[3] & 7 : old[3];
     this.base = t;
     // writing the seconds starts a new second
@@ -382,7 +391,7 @@ export class Ds3231 implements Device {
   }
 
   read(n: number, p: PartInstance, { now }: Around) {
-    this.start(p);
+    this.start(p, now);
     // all from the same moment, so that a second can't turn between two bytes
     const r = this.registers(now);
     return Uint8Array.from({ length: n }, () => {

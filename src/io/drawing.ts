@@ -3,6 +3,7 @@
  * drawing, and a check that the two agree.
  */
 import { extractNets, sanitizeNet } from "../model/nets";
+import { SegmentIndex } from "../model/segments";
 import { eq, key, onSegment, simplify, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { getDef } from "../parts/library";
 
@@ -23,6 +24,26 @@ export interface Link {
 export const on = (p: Pt, a: Pt, b: Pt) =>
   (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
 
+/**
+ * Names for a file's nets that MackDin can use. Two nets whose names differ there keep different names here,
+ * though ours have fewer characters and don't tell capitals apart. `same` gives what makes two names one in
+ * the file. Says in the report which got another name.
+ */
+export function netNames(names: string[], same: (n: string) => string, clean: (n: string) => string, report: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const taken = new Set<string>();
+  const want = [...new Map(names.map((n) => [same(n), n])).entries()].map(([k, n]) => ({ k, n, name: sanitizeNet(clean(n)) }));
+  // those that need no change go first
+  for (const { k, n, name } of [...want.filter((w) => w.n === w.name), ...want.filter((w) => w.n !== w.name)]) {
+    let nm = name;
+    for (let i = 2; taken.has(nm.toLowerCase()); i++) nm = `${name}_${i}`;
+    taken.add(nm.toLowerCase());
+    out.set(k, nm);
+    if (nm !== name) report.push(`The net ${n.slice(0, 40)} is called ${nm} here, to keep it apart from another one.`);
+  }
+  return out;
+}
+
 /** The net each of these points is on, from the file alone: a number for each. */
 export function connections(asc: Drawing, points: Pt[]): number[] {
   const parent: number[] = asc.wires.map((_, i) => i);
@@ -31,11 +52,13 @@ export function connections(asc: Drawing, points: Pt[]): number[] {
   const at = new Map<string, number>();
   const names = new Map<string, number>();
   const join = (a: number, b: number) => void (parent[find(a)] = find(b));
+  const index = new SegmentIndex();
+  asc.wires.forEach(([a, b], w) => index.add(a, b, w));
   const node = (p: Pt) => {
     let n = at.get(key(p));
     if (n === undefined) {
       at.set(key(p), (n = add()));
-      asc.wires.forEach(([a, b], w) => on(p, a, b) && join(n!, w));
+      index.near(p, (w) => on(p, ...asc.wires[w]) && join(n!, w));
     }
     return n;
   };
@@ -61,42 +84,67 @@ function samePartition(a: (number | string)[], b: (number | string)[]): boolean 
   });
 }
 
+/** Lines on the board, and which of them pass a place. */
+class Lines {
+  private index = new SegmentIndex();
+  private parts: { a: Pt; b: Pt; line: Pt[] }[] = [];
+  constructor(lines: Pt[][]) {
+    for (const line of lines) for (let i = 1; i < line.length; i++) this.index.add(line[i - 1], line[i], this.parts.push({ a: line[i - 1], b: line[i], line }) - 1);
+  }
+  /** is this place on a line that `also` accepts? */
+  pass(p: Pt, also: (line: Pt[]) => boolean = () => true): boolean {
+    let hit = false;
+    this.index.near(p, (id) => {
+      const { a, b, line } = this.parts[id];
+      hit ||= onSegment(p, a, b) && also(line);
+    });
+    return hit;
+  }
+}
+
 /** Join wires end to end where nothing else meets them, so that each can be moved as one. */
 function mergeWires(lines: Pt[][], pins: Set<string>): Wire[] {
   const seen = new Set<string>();
-  let list = lines.map((l) => simplify(l)).filter((l) => {
+  const list: (Pt[] | null)[] = lines.map((l) => simplify(l)).filter((l) => {
     if (l.length < 2) return false;
     const k = [key(l[0]), key(l.at(-1)!)].sort().join("|") + l.length;
     if (l.length === 2 && seen.has(k)) return false;
     seen.add(k);
     return true;
   });
-  const ends = new Map<string, number>();
-  for (const l of list) for (const p of [l[0], l.at(-1)!]) ends.set(key(p), (ends.get(key(p)) ?? 0) + 1);
-  const passes = (p: Pt) => list.some((l) => l.some((q, i) => i > 0 && onSegment(p, l[i - 1], q) && !eq(p, l[0]) && !eq(p, l.at(-1)!)));
-  for (const [k, n] of ends) {
-    if (n !== 2 || pins.has(k)) continue;
-    const [i, j] = list.flatMap((l, i) => (key(l[0]) === k || key(l.at(-1)!) === k ? [i] : []));
-    if (j === undefined) continue;
+  const all = new Lines(list as Pt[][]);
+  /** the lines that end at each place */
+  const ends = new Map<string, number[]>();
+  list.forEach((l, i) => {
+    for (const p of [l![0], l!.at(-1)!]) ends.set(key(p), [...(ends.get(key(p)) ?? []), i]);
+  });
+  for (const [k, at] of ends) {
+    if (at.length !== 2 || at[0] === at[1] || pins.has(k)) continue;
+    const [i, j] = [Math.min(...at), Math.max(...at)];
     const [x, y] = k.split(",").map(Number);
-    if (passes({ x, y })) continue;
-    const a = key(list[i].at(-1)!) === k ? list[i] : [...list[i]].reverse();
-    const b = key(list[j][0]) === k ? list[j] : [...list[j]].reverse();
+    if (all.pass({ x, y }, (l) => !eq({ x, y }, l[0]) && !eq({ x, y }, l.at(-1)!))) continue;
+    const [one, two] = [list[i]!, list[j]!];
+    const a = key(one.at(-1)!) === k ? one : [...one].reverse();
+    const b = key(two[0]) === k ? two : [...two].reverse();
     // a wire that comes back over itself stays as two
     const [p, q, r] = [a.at(-2)!, a.at(-1)!, b[1]];
     if ((p.x === q.x && q.x === r.x && Math.sign(q.y - p.y) !== Math.sign(r.y - q.y)) || (p.y === q.y && q.y === r.y && Math.sign(q.x - p.x) !== Math.sign(r.x - q.x))) continue;
     const joined = simplify([...a, ...b.slice(1)]);
-    list = list.filter((_, m) => m !== i && m !== j);
-    list.push(joined);
+    list[i] = list[j] = null;
+    const now = list.push(joined) - 1;
+    for (const e of [joined[0], joined.at(-1)!]) {
+      const l = ends.get(key(e))!;
+      l.forEach((id, m) => (id === i || id === j) && (l[m] = now));
+    }
   }
-  return list.map((points) => ({ id: uid("w"), points }));
+  return list.filter((l): l is Pt[] => !!l).map((points) => ({ id: uid("w"), points }));
 }
 
 /** The way a one-pin part (a ground or a label) should face: where no wire leaves and no part is. */
-function facing(at: Pt, usual: Rot[], dirs: (r: Rot) => Pt, wires: Pt[][], pins: Set<string>): Rot {
+function facing(at: Pt, usual: Rot[], dirs: (r: Rot) => Pt, wires: Lines, pins: Set<string>): Rot {
   const taken = (d: Pt) => {
     const probe = { x: at.x + d.x * 10, y: at.y + d.y * 10 };
-    return pins.has(key(probe)) || wires.some((l) => l.some((q, i) => i > 0 && onSegment(probe, l[i - 1], q)));
+    return pins.has(key(probe)) || wires.pass(probe);
   };
   return usual.find((r) => !taken(dirs(r))) ?? usual[0];
 }
@@ -115,13 +163,14 @@ export function wireUp(c: Circuit, d: Drawing, links: Link[], lines: Pt[][], pt:
   const pins = new Set(c.parts.flatMap((p) => getDef(p.type).pins.map((q) => key(toWorld(q, p)))));
   const flagPins: { from: Pt; part: PartInstance }[] = [];
   const placed = new Set<string>();
+  const around = new Lines(lines);
   for (const f of d.flags) {
     const at = pt(f.at);
     const ground = f.name === "0";
     if (placed.has(`${key(at)} ${f.name}`)) continue;
     placed.add(`${key(at)} ${f.name}`);
     const type = ground ? "ground" : "label";
-    const rot = ground ? facing(at, [0, 1, 3, 2], (r) => DIR[(r + 1) % 4], lines, pins) : facing(at, [0, 2, 3, 1], (r) => DIR[r], lines, pins);
+    const rot = ground ? facing(at, [0, 1, 3, 2], (r) => DIR[(r + 1) % 4], around, pins) : facing(at, [0, 2, 3, 1], (r) => DIR[r], around, pins);
     const part: PartInstance = { id: uid("p"), type, name: "", x: at.x, y: at.y, rot, mirror: false, params: ground ? {} : { net: sanitizeNet(f.name) } };
     c.parts.push(part);
     flagPins.push({ from: f.at, part });
@@ -139,19 +188,33 @@ export function wireUp(c: Circuit, d: Drawing, links: Link[], lines: Pt[][], pt:
     const k = flagPins.findIndex((p) => eq(p.from, f.at));
     if (k >= 0) names.set(should[links.length + k], f.name === "0" ? "0" : sanitizeNet(f.name));
   });
+  const used = new Set([...names.values()].map((n) => n.toLowerCase()));
   let count = 0;
   const nameOf = (net: number) => {
-    if (!names.has(net)) names.set(net, `n${String(++count).padStart(3, "0")}`);
+    if (!names.has(net)) {
+      let nm: string;
+      do nm = `n${String(++count).padStart(3, "0")}`;
+      while (used.has(nm));
+      names.set(net, nm);
+    }
     return names.get(net)!;
   };
   const flags = new Set(flagPins.map((f) => f.part.id));
   c.parts = c.parts.filter((p) => !flags.has(p.id));
   c.wires = [];
-  const alone = (net: number) => should.filter((x) => x === net).length < 2;
-  links.forEach((l, i) => {
-    if (!alone(should[i])) c.parts.push(pinLabel(l.part, l.pin, nameOf(should[i])));
-  });
-  return false;
+  const times = new Map<number, number>();
+  for (const x of should) times.set(x, (times.get(x) ?? 0) + 1);
+  const parts = c.parts;
+  const was = parts.map(({ x, y }) => ({ x, y }));
+  const apart = should.slice(0, links.length);
+  // parts drawn so close that their pins touch need more room between them
+  for (let room = 1; room <= 6; room++) {
+    parts.forEach((p, i) => Object.assign(p, { x: was[i].x * room, y: was[i].y * room }));
+    c.parts = [...parts, ...links.flatMap((l, i) => (times.get(should[i])! > 1 ? [pinLabel(l.part, l.pin, nameOf(should[i]))] : []))];
+    const now = extractNets(c).pinNets;
+    if (samePartition(apart, links.map((l) => now.get(l.part.id)![l.pin].toLowerCase()))) return false;
+  }
+  throw new Error("Its parts are drawn on top of each other, so what is connected to what can't be kept.");
 }
 
 /** A label, or a ground for net "0", on a part's pin, pointing away from the part. */

@@ -10,13 +10,15 @@
  */
 import { sanitizeNet } from "../model/nets";
 import { defaultAnalysis, emptyCircuit, eq, NOTES_MAX, onSegment, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
+import { PointIndex, SegmentIndex } from "../model/segments";
 import { eng, parseSpice } from "../model/units";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
-import { ownModels } from "../parts/ownModels";
+import { ownModels, ownModelsFor } from "../parts/ownModels";
 import { HC595, HC595_PADS } from "../parts/shiftRegister";
-import { connections, LABELS_NOTE, pinLabel, wireUp, type Drawing, type Link } from "./drawing";
+import { connections, LABELS_NOTE, netNames, pinLabel, wireUp, type Drawing, type Link } from "./drawing";
+import { calculate, paramsOf } from "./formula";
 import { device, directives, led, OPAMP_ICS, source, zener, type Made, type Maker } from "./ltspice";
 
 export const MAX_SCH = 20_000_000;
@@ -29,8 +31,9 @@ type Node = (string | Node)[];
 /** S-expressions as nested lists. */
 export function parseSexpr(text: string): Node {
   const stack: Node[] = [[]];
-  const re = /\(|\)|"((?:[^"\\]|\\[^])*)"|[^\s()"]+/g;
+  const re = /\(|\)|"([^"\\]*(?:\\[^][^"\\]*)*)("|\\?$)|[^\s()"]+/g;
   for (let m = re.exec(text); m; m = re.exec(text)) {
+    if (m[2] !== undefined && m[2] !== '"') throw new Error("The KiCad file is incomplete.");
     if (m[0] === "(") stack.push([]);
     else if (m[0] === ")") {
       if (stack.length < 2) throw new Error("The KiCad file is damaged: it closes more than it opens.");
@@ -125,8 +128,11 @@ function readSymbols(root: Node, report: string[]): KiSymbol[] {
 
 /** A value as people write it in KiCad, in our units: 4k7, 100nF, 1M (mega), 2,2uF, 10R. Null when it isn't one. */
 export function kiNumber(raw: string | undefined): string | null {
-  const s = (raw ?? "").trim().replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "R");
+  const s = (raw ?? "").trim().replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "R").replace(/\s*(?:ohms?|farads?|henr(?:y|ies)|volts?|amp(?:ere)?s?|hertz|watts?)\b.*$/i, "");
   if (/^\{.*\}$/.test(s)) return s;
+  // V in place of the decimal point: 3V7
+  const volts = /^([+-]?\d+)V(\d+)(?=$|\s)/i.exec(s);
+  if (volts) return `${volts[1]}.${volts[2]}`;
   const suffix = (u: string) => (/^meg$/i.test(u) || u === "M" ? "Meg" : u === "R" || u === "" ? "" : u === "G" || u === "T" ? u : u.toLowerCase());
   // the prefix in place of the decimal point: 4k7, 2u2, 4R7, R47
   const infix = /^(\d*)([RrkKmMuUnNpPG])(\d+)(?![\d.])/.exec(s);
@@ -139,7 +145,7 @@ export function kiNumber(raw: string | undefined): string | null {
 /** "dc=0 ampl=1 f=1k", with spaces around the = or not, and quoted values. */
 function simParams(s: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const m of (s ?? "").matchAll(/([\w.]+)\s*=\s*(?:"([^"]*)"|([^\s"]+))/g)) out[m[1].toLowerCase()] = m[2] ?? m[3];
+  for (const m of (s ?? "").matchAll(/(?<![\w.])([\w.]+)\s*=\s*(?:"([^"]*)"|([^\s"]+))/g)) out[m[1].toLowerCase()] = m[2] ?? m[3];
   return out;
 }
 
@@ -203,20 +209,20 @@ function supply(q: Ask, volts: boolean): Match {
         if (parseSpice(v("theta"))) q.say("its damping is left out");
         return mm(volts ? { type: "vsin", params: { offset: v("dc"), amp: v("ampl", "1"), freq: v("f", "1k"), delay: v("td"), phase: v("phase"), ac: ac || "1" } } : { type: "isin", params: { offset: v("dc"), amp: v("ampl", "1m"), freq: v("f", "1k"), ac } });
       case "PULSE": {
-        const t = { delay: v("td"), rise: v("tr", "1n"), fall: v("tf", "1n"), width: v("tw", "1"), period: v("per", "2") };
+        const t = { delay: v("td"), rise: v("tr", "1n"), fall: v("tf", "1n"), width: v("tw", "1"), period: v("per", "2"), ac };
         return mm(volts ? { type: "vpulse", params: { v1: v("y1"), v2: v("y2", "5"), ...t } } : { type: "ipulse", params: { i1: v("y1"), i2: v("y2", "1m"), ...t } });
       }
       case "EXP":
-        if (volts) return mm({ type: "vexp", params: { v1: v("y1"), v2: v("y2", "5"), td1: v("td1"), tau1: v("tau1", "1m"), td2: v("td2", "1"), tau2: v("tau2", "1m") } });
+        if (volts) return mm({ type: "vexp", params: { v1: v("y1"), v2: v("y2", "5"), td1: v("td1"), tau1: v("tau1", "1m"), td2: v("td2", "1"), tau2: v("tau2", "1m"), ac } });
         break;
       case "PWL": {
         const nums = (sim.pwl ?? "").split(/[\s,]+/).map(kiNumber);
-        if (nums.length > 1 && nums.every((x) => x !== null)) return mm({ type: volts ? "vpwl" : "ipwl", params: { points: nums.join(" ") } });
+        if (nums.length > 1 && nums.every((x) => x !== null)) return mm({ type: volts ? "vpwl" : "ipwl", params: { points: nums.join(" "), ac } });
         break;
       }
       case "DC":
       case "": {
-        const dc = kiNumber(sim.dc) ?? kiNumber(/^(?:DC\s*)?([+-]?[\d.,]+\s*[a-zµμ]{0,4})(?:\s*DC)?$/i.exec(s.value)?.[1]) ?? (ac ? "0" : null);
+        const dc = kiNumber(sim.dc) ?? kiNumber(/^[+-]?\d+V\d+$/i.exec(s.value)?.[0]) ?? kiNumber(/^(?:DC\s*)?([+-]?[\d.,]+\s*[a-zµμ]{0,4})(?:\s*DC)?$/i.exec(s.value)?.[1]) ?? (ac ? "0" : null);
         if (dc !== null) return mm(volts ? { type: "vdc", params: { V: dc, ac } } : { type: "idc", params: { I: dc, ac } });
       }
     }
@@ -299,7 +305,7 @@ function counterpart(q: Ask): Match | "skip" | null {
   const pins = s.pins.length;
   const pair = (type: string, params: Record<string, string> = {}): Match => ({ type, params, pins: two(s) });
 
-  if (is(/^(MountingHole|Fiducial|Logo|TestPoint|Heatsink|Housing|NetTie|PWR_FLAG)/i) || !pins) return "skip";
+  if (is(/^(MountingHole|Fiducial|Logo|TestPoint|Heatsink|Housing|NetTie|SolderJumper_\d_Bridged|PWR_FLAG)/i) || !pins) return "skip";
   if (pins === 2 && (prim === "V" || (!prim && is(/^V(SOURCE|DC|SIN|PULSE|PWL|EXP|AC)/i)))) return supply(q, true);
   if (pins === 2 && (prim === "I" || (!prim && is(/^I(SOURCE|DC|SIN|PULSE|PWL|EXP|AC)/i)))) return supply(q, false);
   if (is(/^Battery/i) && pins === 2) return { type: "battery", params: { type: "custom", V: kiNumber(s.value) ?? (q.say("it had no voltage: 9 V is set"), "9") }, pins: [named(s, "+") ?? two(s)[0], named(s, "-") ?? two(s)[1]] };
@@ -324,7 +330,7 @@ function counterpart(q: Ask): Match | "skip" | null {
   }
   if (pins === 2 && (prim === "L" || (!prim && is(/^(L|INDUCTOR)(_|\d|$)/i)))) return pair("inductor", { L: amount(q, "l", "inductance", "1m") });
   if (is(/^(Fuse|Polyfuse)/i) && pins === 2) return pair("fuse", { rating: amount(q, "rating", "rating", "1") });
-  if (is(/^(Lamp|Heater)/i) && pins === 2) return pair("lamp");
+  if (is(/^(Lamp(?!_Neon)|Heater)/i) && pins === 2) return pair("lamp");
   if (is(/^Crystal/i) && pins >= 2) return { type: "crystal", params: { freq: amount(q, "f", "frequency", "1Meg") }, pins: is(/GND24/) ? [find(s, "1"), find(s, "3")] : two(s) };
   if (is(/^Buzzer/i) && pins === 2) return { type: "buzzer", pins: [named(s, "+") ?? two(s)[0], named(s, "-") ?? two(s)[1]] };
   if (is(/^Speaker/i) && pins === 2) return pair("speaker");
@@ -346,10 +352,15 @@ function counterpart(q: Ask): Match | "skip" | null {
   if (is(/^(D_Photo|BPW)/i) && pins === 2) return { type: "photodiode", pins: diode };
   if (pins === 2 && (prim === "D" || is(/^(D|DIODE\w*)(_|$)|^1N\d|^BZX|^BAT|^BZ|^D_/i) || s.lib === "Diode")) {
     if (is(/Zener|^BZ|^1N47|^1N52/i) || /zener/i.test(s.about)) {
-      const v = /(\d+)V(\d*)\b/i.exec(s.value) ?? /^(\d+)\.?(\d*)\s*V?$/i.exec(s.value);
+      const v = /(?<![\d.,])(\d+)[.,](\d+)\s*V\b/i.exec(s.value) ?? /(\d+)V(\d*)\b/i.exec(s.value) ?? /^(\d+)\.?(\d*)\s*V?$/i.exec(s.value);
       return v && !/^1N/i.test(s.value) ? { type: "zener", params: { bv: `${v[1]}${v[2] ? `.${v[2]}` : ""}` }, pins: diode } : { ...model(q, "zener"), pins: diode };
     }
-    if ((is(/Schottky|^DIODESCH/i) || /schottky/i.test(s.about)) && !/1n581/i.test(s.value)) return { type: "schottky", pins: diode };
+    if ((is(/Schottky|^DIODESCH/i) || /schottky/i.test(s.about)) && !/1n581/i.test(s.value)) {
+      const own = ownModelsFor("schottky", q.extra).find((m) => m.name.toLowerCase() === s.value.toLowerCase());
+      if (own) return { type: "schottky", params: { model: own.name }, pins: diode };
+      if (/\d/.test(s.value)) q.say(`a 1N5819 (1 A, 40 V) stands in for the ${s.value}`);
+      return { type: "schottky", pins: diode };
+    }
     return { ...model(q, "diode"), pins: diode };
   }
   if (is(/^Q_SCR|^BT15\d/i)) return { type: "scr", pins: [named(s, "A"), named(s, "K"), named(s, "G")] };
@@ -478,8 +489,22 @@ function stubs(links: Link[], c: Circuit, d: Drawing, pt: ToBoard, reach: number
   const wires = d.wires.map(([a, b], i) => ({ a: pt(a), b: pt(b), net: ids[links.length + 2 * i] }));
   const own = new Map(links.map((l, i) => [`${l.part.id} ${l.pin}`, linkNet[i]]));
   for (const p of c.parts) getDef(p.type).pins.forEach((q, k) => spots.push({ at: toWorld(q, p), net: own.get(`${p.id} ${k}`) ?? -1 }));
-  const made: { line: Pt[]; net: number }[] = [];
-  const along = (p: Pt, line: Pt[]) => line.some((q, i) => i > 0 && onSegment(p, line[i - 1], q));
+  const spotIndex = new PointIndex();
+  spots.forEach((s, i) => spotIndex.add(s.at, i));
+  const lineIndex = new SegmentIndex();
+  // the drawing's wires, and then ours: their corners too
+  const segs: { a: Pt; b: Pt; net: number }[] = [];
+  const corners: { at: Pt; net: number }[] = [];
+  const cornerIndex = new PointIndex();
+  const addLine = (line: Pt[], net: number) => line.slice(1).forEach((b, i) => lineIndex.add(line[i], b, segs.push({ a: line[i], b, net }) - 1));
+  for (const w of wires) addLine([w.a, w.b], w.net);
+  /** does the line touch a place of another net, or does one of its corners lie on another's wire? */
+  const touches = (line: Pt[], net: number) => {
+    let hit = false;
+    for (const p of line) lineIndex.near(p, (i) => (hit ||= segs[i].net !== net && onSegment(p, segs[i].a, segs[i].b)));
+    const meets = (index: PointIndex, of: { at: Pt; net: number }[]) => line.slice(1).some((b, i) => index.near(line[i], b).some((k) => of[k].net !== net && onSegment(of[k].at, line[i], b)));
+    return hit || meets(spotIndex, spots) || meets(cornerIndex, corners);
+  };
   return links.map((l, i) => {
     const from = pt(l.from);
     const to = toWorld(getDef(l.part.type).pins[l.pin], l.part);
@@ -487,13 +512,11 @@ function stubs(links: Link[], c: Circuit, d: Drawing, pt: ToBoard, reach: number
     if (eq(from, to)) return [from];
     if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) > reach) return null;
     const lines = from.x === to.x || from.y === to.y ? [[from, to]] : [[from, { x: to.x, y: from.y }, to], [from, { x: from.x, y: to.y }, to]];
-    const good = lines.find(
-      (line) =>
-        !spots.some((s) => s.net !== net && along(s.at, line)) &&
-        !wires.some((w) => w.net !== net && line.some((p) => onSegment(p, w.a, w.b))) &&
-        !made.some((m) => m.net !== net && (line.some((p) => along(p, m.line)) || m.line.some((p) => along(p, line)))),
-    );
-    if (good) made.push({ line: good, net });
+    const good = lines.find((line) => !touches(line, net));
+    if (good) {
+      addLine(good, net);
+      for (const at of good) cornerIndex.add(at, corners.push({ at, net }) - 1);
+    }
     return good ?? null;
   });
 }
@@ -526,12 +549,19 @@ function draw(file: Drawing, placed: Placed[], notes: { at: Pt; text: string; bg
   const occupy = (at: Pt, net: number) => spots.set(`${at.x},${at.y}`, (spots.get(`${at.x},${at.y}`) ?? new Set()).add(net));
   [...pins, ...ends, ...d.flags.map((f) => f.at)].forEach((p, i) => occupy(pt(p), ids[i]));
   const wires = d.wires.map(([a, b], i) => ({ a: pt(a), b: pt(b), net: ids[pins.length + 2 * i] }));
+  const wireIndex = new SegmentIndex();
+  wires.forEach((w, i) => wireIndex.add(w.a, w.b, i));
+  const onOther = (at: Pt, net: number) => {
+    let hit = false;
+    wireIndex.near(at, (i) => (hit ||= wires[i].net !== net && onSegment(at, wires[i].a, wires[i].b)));
+    return hit;
+  };
   const links: Link[] = [];
   const far = new Set<Link>();
   let k = 0;
   for (const p of placed) {
     const nets = p.pins.map((at, i) => (at ?? p.far[i] ? ids[k++] : -1));
-    const clash = (i: number, at: Pt) => [...(spots.get(`${at.x},${at.y}`) ?? [])].some((n) => n !== nets[i]) || wires.some((w) => w.net !== nets[i] && onSegment(at, w.a, w.b));
+    const clash = (i: number, at: Pt) => [...(spots.get(`${at.x},${at.y}`) ?? [])].some((n) => n !== nets[i]) || onOther(at, nets[i]);
     const part: PartInstance = { id: uid("p"), type: p.type, name: p.name, ...fit(p.type, p.pins.map((at) => at && pt(at)), clash), params: p.params };
     c.parts.push(part);
     getDef(p.type).pins.forEach((q, i) => occupy(toWorld(q, part), nets[i]));
@@ -555,7 +585,9 @@ function draw(file: Drawing, placed: Placed[], notes: { at: Pt; text: string; bg
   let missed = 0;
   const lines: Pt[][] = wires.map(({ a, b }) => (a.x === b.x || a.y === b.y ? [a, b] : [a, { x: b.x, y: a.y }, b]));
   const labels: PartInstance[] = [];
-  const alone = (net: number) => nets.filter((x) => x === net).length < 2;
+  const times = new Map<number, number>();
+  for (const x of nets) times.set(x, (times.get(x) ?? 0) + 1);
+  const alone = (net: number) => times.get(net)! < 2;
   links.forEach((l, i) => {
     const line = far.has(l) ? null : routes[i];
     if (line) {
@@ -618,12 +650,17 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
   }
   // a dot joins the wires that cross under it
   const dots = all(root, "junction").map((j) => mm(one(j, "at")));
+  const dotIndex = new PointIndex();
+  dots.forEach((p, i) => dotIndex.add(p, i));
   d.wires = d.wires.flatMap(([a, b]) => {
-    const cuts = dots.filter((p) => !eq(p, a) && !eq(p, b) && (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) && Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y));
+    const cuts = dotIndex.near(a, b).map((i) => dots[i]).filter((p) => !eq(p, a) && !eq(p, b) && (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) && Math.min(a.x, b.x) <= p.x && p.x <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= p.y && p.y <= Math.max(a.y, b.y));
     const far = (p: Pt) => Math.abs(p.x - a.x) + Math.abs(p.y - a.y);
     const on = [a, ...cuts.sort((p, q) => far(p) - far(q)), b];
     return on.slice(1).map((p, i): [Pt, Pt] => [on[i], p]);
   });
+
+  // a net tie joins its pins, and so does a bridged jumper
+  for (const s of symbols) if (/^(NetTie|SolderJumper_\d_Bridged)/i.test(s.name)) for (let i = 1; i < s.pins.length; i++) d.wires.push([s.pins[i - 1].at, s.pins[i].at]);
 
   // names on the nets: labels, and the symbols of supplies and grounds
   const power = symbols.filter((s) => s.power && s.pins.length && !/PWR_FLAG/i.test(s.name));
@@ -631,7 +668,10 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
   const spare = names.some((n) => GROUND.test(n)) ? undefined : names.filter((n) => GROUND_LIKE.test(n)).sort((a, b) => names.filter((n) => n === b).length - names.filter((n) => n === a).length)[0];
   if (spare) report.push(`${spare} is taken as 0 V: the schematic has no GND.`);
   power.forEach((s, i) => s.pins.forEach((p) => d.flags.push({ at: p.at, name: GROUND.test(names[i]) || names[i] === spare ? "0" : names[i] })));
-  for (const kind of ["label", "global_label", "hierarchical_label"]) for (const l of all(root, kind)) d.flags.push({ at: mm(one(l, "at")), name: GROUND.test(str(l)) || str(l) === spare ? "0" : str(l).replace(/~\{([^}]*)\}/g, "$1") });
+  for (const kind of ["label", "global_label", "hierarchical_label"]) for (const l of all(root, kind)) d.flags.push({ at: mm(one(l, "at")), name: GROUND.test(str(l)) || str(l) === spare ? "0" : str(l) });
+  // capitals and a bar over the name tell nets apart in KiCad
+  const called = netNames(d.flags.map((f) => f.name).filter((n) => n !== "0"), (n) => n, (n) => n.replace(/~\{([^}]*)\}/g, "$1"), report);
+  for (const f of d.flags) if (f.name !== "0") f.name = called.get(f.name)!;
 
   // SPICE directives and notes
   const notes: { at: Pt; text: string; bg?: string }[] = [];
@@ -653,6 +693,7 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
   }
 
   // parts
+  const params = paramsOf(lines);
   const models = new Set<string>();
   /** our parts, and where the file has their pins */
   const placed: Placed[] = [];
@@ -672,7 +713,7 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
     const said: string[] = [];
     const sim = simParams(s.field["Sim.Params"]);
     const value = s.value.includes("${") ? "" : s.value;
-    const q: Ask = { s: { ...s, value }, sim, value, text: value, extra: lines.filter((l) => /^\.model\b/i.test(l)).join("\n"), say: (m) => said.push(m), model: (m) => models.add(m) };
+    const q: Ask = { s: { ...s, value }, sim, value, text: value, extra: lines.filter((l) => /^\.model\b/i.test(l)).join("\n"), say: (m) => said.push(m), model: (m) => models.add(m), calc: (t) => calculate(t, params) };
     // the unit that only carries a chip's supply pins
     if (s.unit > 1 && s.pins.length === 2 && s.pins.every((p) => p.kind === "power_in")) continue;
     const got = counterpart(q);
@@ -728,7 +769,7 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
       continue;
     }
     const v: PartInstance = { id: uid("p"), type: "vdc", name: nameFor("V1", "vdc"), x, y, rot: 0, mirror: false, params: { ...defaultParams(getDef("vdc")), V } };
-    c.parts.push(v, pinLabel(v, 0, sanitizeNet(name)), pinLabel(v, 1, "0"));
+    c.parts.push(v, pinLabel(v, 0, called.get(name)!), pinLabel(v, 1, "0"));
     report.push(`${v.name}: added to supply ${name}, which the schematic only names.`);
     x += 100;
   }

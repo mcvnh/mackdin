@@ -1,4 +1,5 @@
 import { getDef } from "../parts/library";
+import { SegmentIndex } from "./segments";
 import { key, onSegment, toWorld, type Circuit, type PartInstance, type Pt } from "./types";
 
 export interface NetResult {
@@ -76,6 +77,7 @@ export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(
   }
 
   const segments: [Pt, Pt][] = [];
+  const index = new SegmentIndex();
   for (const w of c.wires) {
     for (let i = 0; i < w.points.length; i++) {
       const p = w.points[i];
@@ -83,7 +85,7 @@ export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(
       dsu.find(key(p));
       if (i > 0) {
         dsu.union(key(w.points[i - 1]), key(p));
-        segments.push([w.points[i - 1], p]);
+        index.add(w.points[i - 1], p, segments.push([w.points[i - 1], p]) - 1);
       }
     }
     if (w.points.length >= 2) {
@@ -95,12 +97,13 @@ export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(
 
   // T-junctions: any point lying in the middle of a segment joins that segment
   for (const p of points.values()) {
-    for (const [a, b] of segments) {
+    index.near(p, (id) => {
+      const [a, b] = segments[id];
       if (onSegment(p, a, b) && !(p.x === a.x && p.y === a.y) && !(p.x === b.x && p.y === b.y)) {
         dsu.union(key(p), key(a));
         bump(p, 2);
       }
-    }
+    });
   }
 
   // name nets
@@ -118,8 +121,10 @@ export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(
   const inUse = new Set([...labelNames].map((l) => l.toLowerCase()));
   let n = 1;
   const auto = (): string => {
-    const nm = `N${String(n++).padStart(3, "0")}`;
-    return inUse.has(nm.toLowerCase()) ? auto() : nm;
+    let nm: string;
+    do nm = `N${String(n++).padStart(3, "0")}`;
+    while (inUse.has(nm.toLowerCase()));
+    return nm;
   };
   const nameOf = (k: string) => {
     const r = dsu.find(k);

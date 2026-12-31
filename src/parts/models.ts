@@ -12,11 +12,12 @@ export interface DeviceModel {
 export const DIODES: DeviceModel[] = [
   { value: "D1N4148", label: "1N4148 small-signal", text: ".model D1N4148 D(Is=2.52n Rs=0.568 N=1.752 Cjo=4p M=0.4 Tt=20n Bv=100 Ibv=100u)" },
   { value: "D1N4001", label: "1N4001 rectifier", text: ".model D1N4001 D(Is=14.11n N=1.984 Rs=33.89m Ikf=94.81 Xti=3 Eg=1.11 Cjo=25.89p M=0.44 Vj=0.3245 Fc=0.5 Bv=75 Ibv=10u Tt=5.7u)" },
+  { value: "D1N4007", label: "1N4007 rectifier, 1000 V", text: ".model D1N4007 D(Is=14.11n N=1.984 Rs=33.89m Ikf=94.81 Xti=3 Eg=1.11 Cjo=25.89p M=0.44 Vj=0.3245 Fc=0.5 Bv=1200 Ibv=10u Tt=5.7u)" },
   { value: "D1N5819", label: "1N5819 Schottky", text: ".model D1N5819 D(Is=31.7u Rs=51m N=1.373 Cjo=110p M=0.35 Eg=0.69 Xti=2 Bv=40 Ibv=1m)" },
   { value: "DIDEAL", label: "Ideal-ish diode", text: ".model DIDEAL D(Is=1e-14 N=0.05 Rs=1m)" },
 ];
 
-export const SCHOTTKY: DeviceModel[] = [DIODES[2]];
+export const SCHOTTKY: DeviceModel[] = DIODES.filter((d) => d.value === "D1N5819");
 
 /**
  * LED colours, with forward voltages at 20 mA typical of datasheets: red 1.85 V, yellow 2.03 V,
