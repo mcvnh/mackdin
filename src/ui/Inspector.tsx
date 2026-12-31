@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { canSwap, useStore } from "../store/store";
 import { isUserType, getDef, transformerModel, varistorModel } from "../parts/library";
 import { ESP32 } from "../parts/esp32";
+import { modelOptions } from "../parts/ownModels";
 import type { ParamDef } from "../parts/types";
 import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
@@ -298,6 +299,7 @@ function SharedParams({ partIds }: { partIds: string[] }) {
   const parts = useStore((s) => s.circuit.parts);
   const commit = useStore((s) => s.commit);
   const mutate = useStore((s) => s.mutate);
+  const extra = useStore((s) => s.circuit.analysis.extra);
   const sel = parts.filter((p) => partIds.includes(p.id) && getDef(p.type).params.length);
   if (sel.length < 2) return null;
   const defs = sel.map((p) => getDef(p.type).params);
@@ -327,7 +329,7 @@ function SharedParams({ partIds }: { partIds: string[] }) {
             key={`${q.key}:${[...vals].join("|")}`}
             label={q.label}
             unit={q.unit}
-            options={q.kind === "select" ? q.options : undefined}
+            options={q.kind === "select" ? modelOptions(types.size === 1 ? sel[0].type : "", q.key, q.options!, extra) : undefined}
             value={same}
             onCommit={(v) => commit(setAll(v))}
           />
@@ -635,7 +637,7 @@ function PartInspector({ partId }: { partId: string }) {
     if (q.kind === "select")
       return (
         <select className="input" aria-label={q.label} value={val} onChange={(e) => st.setParam(part.id, q.key, e.target.value)}>
-          {q.options!.map((o) => (
+          {modelOptions(part.type, q.key, q.options!, st.circuit.analysis.extra, val).map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>

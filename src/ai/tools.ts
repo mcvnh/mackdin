@@ -8,6 +8,7 @@
  */
 import { boardOf, codeSize, ESP32, MAX_CODE } from "../parts/esp32";
 import { defaultParams, designator, getDef, isUserType, PART_MAP, userDef } from "../parts/library";
+import { modelOptions } from "../parts/ownModels";
 import { componentType, collectComponents } from "../parts/user";
 import { useComponents } from "../io/components";
 import { extractNets } from "../model/nets";
@@ -781,7 +782,8 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       const params = { ...defaultParams(def) };
       for (const [k, v] of Object.entries((a.params as Record<string, string>) ?? {})) {
         const q = def.params.find((p) => p.key === k) ?? fail(`${type} has no parameter "${k}". Its parameters: ${def.params.map((p) => p.key).join(", ") || "none"}.`);
-        if (q.options && !q.options.some((o) => o.value === v)) fail(`${type}.${k} must be one of ${q.options.map((o) => o.value).join(", ")}.`);
+        const options = q.options && modelOptions(type, k, q.options, c.analysis.extra);
+        if (options && !options.some((o) => o.value === v)) fail(`${type}.${k} must be one of ${options.map((o) => o.value).join(", ")}.`);
         if (q.kind === "code" && codeSize(String(v)) > MAX_CODE) fail(`The program is too long: ${MAX_CODE / 1024} KB at most.`);
         params[k] = String(v);
       }
@@ -827,7 +829,8 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
       const params = { ...part.params };
       for (const [k, v] of Object.entries((a.params as Record<string, string>) ?? {})) {
         const q = def.params.find((p) => p.key === k) ?? fail(`${part.type} has no parameter "${k}". Its parameters: ${def.params.map((p) => p.key).join(", ") || "none"}.`);
-        if (q.options && !q.options.some((o) => o.value === v)) fail(`${part.type}.${k} must be one of ${q.options.map((o) => o.value).join(", ")}.`);
+        const options = q.options && modelOptions(part.type, k, q.options, c.analysis.extra);
+        if (options && !options.some((o) => o.value === v)) fail(`${part.type}.${k} must be one of ${options.map((o) => o.value).join(", ")}.`);
         if (q.kind === "code" && codeSize(String(v)) > MAX_CODE) fail(`The program is too long: ${MAX_CODE / 1024} KB at most.`);
         params[k] = String(v);
       }

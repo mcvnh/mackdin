@@ -55,14 +55,20 @@ const withUnit = (v: string | undefined, unit: string) => {
 const modelParam = (models: DeviceModel[], def: string): ParamDef =>
   p("model", "Model", def, undefined, { kind: "select", options: opts(models) });
 
-const useModel = (models: DeviceModel[], value: string, ctx: { model(t: string): void; include(f: string): void }) => {
-  const m = models.find((x) => x.value === value) ?? models[0];
+const useModel = (models: DeviceModel[], value: string, ctx: Pick<EmitCtx, "model" | "include" | "own" | "warn" | "name">) => {
+  const found = models.find((x) => x.value === value);
+  if (!found && value) {
+    const own = ctx.own?.(value);
+    if (own) return own.name;
+    ctx.warn?.(`${ctx.name("")} uses the model “${value}”, which isn't defined, so ${models[0].label} is used. Add its .model line under Extra SPICE directives, or choose another model.`);
+  }
+  const m = found ?? models[0];
   if (m.include) ctx.include(m.include);
   if (m.text) ctx.model(m.text);
   return m.value;
 };
 
-const modelLabel = (models: DeviceModel[], v?: string) => (models.find((m) => m.value === v) ?? models[0]).label.split(" ")[0];
+const modelLabel = (models: DeviceModel[], v?: string) => models.find((m) => m.value === v)?.label.split(" ")[0] ?? (v || models[0].label.split(" ")[0]);
 
 /* ----------------------------- passives ----------------------------- */
 
@@ -2026,7 +2032,7 @@ const MOS_PATHS = "M-20 0H-8 M-8 -12V12 M-3 -14V-8 M-3 -3V3 M-3 8V14";
 const mosSpice = (models: DeviceModel[]): PartDef["spice"] => (i, n, c) => {
   const m = useModel(models, i.params.model, c);
   // a power MOSFET: three terminals, and its size is part of the model
-  if (POWER_MOS[m]) return [`${c.name("M")} ${n[0]} ${n[1]} ${n[2]} ${m}`];
+  if (POWER_MOS[m] || c.own?.(m)?.kind === "vdmos") return [`${c.name("M")} ${n[0]} ${n[1]} ${n[2]} ${m}`];
   const bsim = m === "N90" || m === "P90";
   const w = i.params.W?.trim() || (bsim ? "1u" : "");
   const l = i.params.L?.trim() || (bsim ? "0.1u" : "");

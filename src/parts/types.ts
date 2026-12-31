@@ -1,4 +1,5 @@
 import type { PartInstance, Pt } from "../model/types";
+import type { OwnModel } from "./ownModels";
 
 export interface ParamDef {
   key: string;
@@ -32,6 +33,10 @@ export interface EmitCtx {
   include(file: string): void;
   /** report a problem that stops the circuit from being simulated */
   error(msg: string): void;
+  /** say something that doesn't stop the simulation */
+  warn?(msg: string): void;
+  /** a .model the user defined in the extra directives that this part can use */
+  own?(name: string): OwnModel | undefined;
   /** the instance's SPICE element name with the given prefix letter, e.g. "R1" or "EU1" */
   name(prefix?: string): string;
   /** is this pin the only one on its net? */

@@ -26,6 +26,16 @@ You can turn a circuit into a reusable part, or import a manufacturer's model. B
 
 Ground inside a component is the same as ground outside, so it doesn't need a pin. Components can contain other components.
 
+## Use a .model line
+
+A diode or transistor is often published as one `.model` line. You can use it without making a component:
+
+1. Paste the line under [**Extra SPICE directives**](simulation.md#extra-spice-directives) in the Simulation panel.
+2. Select the diode or transistor on the board.
+3. Under **Model**, choose its name. It is marked *your .model*.
+
+The model belongs to this circuit. To use it in others, [import it](#import-a-spice-model) instead. MackDin doesn't know the ratings of your own models, so it checks only their heat.
+
 ## Import a SPICE model
 
 Many manufacturers publish SPICE models on their product pages, often as `.lib` files.

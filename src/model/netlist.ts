@@ -1,5 +1,6 @@
 import { commandLine, refusal } from "../sim/safeDeck";
 import { getDef, powerNode, withNoiseModels } from "../parts/library";
+import { ownModelsFor } from "../parts/ownModels";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
 import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } from "./noise";
@@ -169,6 +170,8 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       },
       include: (f: string) => includes.add(f),
       error: (msg: string) => errors.push(msg),
+      warn: (msg: string) => warnings.push(msg),
+      own: (name: string) => ownModelsFor(inst.type, c.analysis.extra).find((m) => m.name.toLowerCase() === name.toLowerCase()),
       name: (prefix?: string) => spiceName(inst, prefix ?? def.prefix),
       loose: (net: string) => nets.dangling.has(net),
       analysis: opts.analysis === "op" ? ("op" as const) : c.analysis.kind,

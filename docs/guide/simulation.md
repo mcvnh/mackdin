@@ -177,6 +177,7 @@ This is for people who know SPICE, the language simulators use. Open **Extra SPI
 | `.param R=1k` | Defines a value you can use as `{R}` in any part |
 | `.ic v(out)=0` | Sets a starting voltage |
 | `.options reltol=1e-4` | Asks for more precision |
+| `.model MyNPN NPN(Bf=200)` | Defines a diode or transistor you can then [choose under **Model**](components.md#use-a-model-line) |
 
 They are saved with the circuit. Lines that run scripts or read files are refused, because circuits can come from other people.
 

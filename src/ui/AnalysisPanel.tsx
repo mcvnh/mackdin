@@ -58,7 +58,7 @@ function ExtraDirectives({ value, onCommit }: { value: string; onCommit(v: strin
       <textarea
         className="input mono"
         rows={3}
-        placeholder={".options reltol=1e-4\n.ic v(out)=0"}
+        placeholder={".options reltol=1e-4\n.model MyNPN NPN(Bf=200)"}
         value={d.v}
         onChange={(e) => d.setV(e.target.value)}
         onBlur={() => d.commit()}

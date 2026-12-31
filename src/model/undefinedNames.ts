@@ -111,5 +111,5 @@ export function undefinedNames(netlist: string): UndefinedName[] {
 export const undefinedMessage = (name: string, where: string) =>
   `${where} uses "${name}", which isn't defined. Type a number such as 4.7k, or give it a value under Extra SPICE directives, like .param ${name}=1k`;
 
-/** The .param and .func statements in extra directives: values need them in every run, not only the main one. */
-export const definitions = (extra: string): string[] => statements(`\n${extra}`).filter((l) => /^\.(param|func)\s/i.test(l));
+/** The .param, .func and .model statements in extra directives: values and parts need them in every run, not only the main one. */
+export const definitions = (extra: string): string[] => statements(`\n${extra}`).filter((l) => /^\.(param|func|model)\s/i.test(l));
