@@ -133,7 +133,9 @@ describe("LTspice export", () => {
     const b = new NetBuilder();
     b.part(d.type, d.pins.map((_, i) => `p${i}`), {}, "X1");
     d.pins.forEach((_, i) => {
-      b.part("vdc", [`s${i}`, "0"], { V: String(3 - (i % 4)) }, `V${i + 1}`);
+      // an op-amp needs a supply it can work on: without one the solver takes ages to find a balance
+      const volts = d.type === "opamp_ic" ? [3, 2, 1, 5, 0][i] : 3 - (i % 4);
+      b.part("vdc", [`s${i}`, "0"], { V: String(volts) }, `V${i + 1}`);
       b.part("resistor", [`s${i}`, `p${i}`], { R: "1k" }, `R${i + 1}`);
     });
     b.c.analysis.kind = "op";
