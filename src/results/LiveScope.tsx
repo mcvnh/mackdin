@@ -18,7 +18,7 @@ const WIDTHS = [2, 5, HISTORY];
 export function axisRange(_u: unknown, min: number | null, max: number | null): [number, number] {
   if (min === null || max === null || !Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
   const size = Math.max(Math.abs(min), Math.abs(max));
-  if (max - min > Math.max(1e-10, 1e-6 * size)) return uPlot.rangeNum(min, max, 0.1, true) as [number, number];
+  if (max - min > Math.max(1e-10, 1e-4 * size)) return uPlot.rangeNum(min, max, 0.1, true) as [number, number];
   const mid = size < 1e-10 ? 0 : (min + max) / 2;
   const half = mid ? Math.abs(mid) * 0.1 : 1;
   return [mid - half, mid + half];

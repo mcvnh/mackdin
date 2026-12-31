@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { produce } from "immer";
 import { openCode } from "../ui/SideTabs";
 import { atRest, useStore, joinMessage, LOST_CONNECTION, reattachWires, pinPositions } from "../store/store";
@@ -737,6 +737,15 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
   const liveOp = play?.op ?? liveValues;
   const live = liveOn || !!play;
   const def = getDef(part.type);
+  const card = useRef<HTMLDivElement>(null);
+  // near the right or lower edge it moves back onto the board
+  useLayoutEffect(() => {
+    const el = card.current;
+    const room = el?.offsetParent;
+    if (!el || !room) return;
+    const over = (at: number, size: number, max: number) => Math.max(0, Math.min(at - 4, at + size + 4 - max));
+    el.style.transform = `translate(${-over(el.offsetLeft, el.offsetWidth, room.clientWidth)}px, ${-over(el.offsetTop, el.offsetHeight, room.clientHeight)}px)`;
+  });
   if (part.type === "ground" || part.type === "label" || part.type === "port" || part.type === "note") return null;
   const v = (n: string) => (n === "0" ? 0 : liveOp?.nodeV[n.toLowerCase()]);
   const i = liveOp?.partI[part.id];
@@ -744,7 +753,7 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
   const vb = pinNets.length >= 2 ? v(pinNets[1]) : undefined;
   const vd = va !== undefined && vb !== undefined ? va - vb : undefined;
   return (
-    <div className="hover-card" style={{ left: pos.x + 16, top: pos.y + 16 }}>
+    <div className="hover-card" ref={card} style={{ left: pos.x + 16, top: pos.y + 16 }}>
       <div className="hc-title">
         <b>{part.name}</b> <span>{def.title}</span>
       </div>
@@ -773,11 +782,17 @@ function HoverCard({ part, pos, pinNets, reading }: { part: PartInstance; pos: {
             <div>R = V/I = {eng(Math.abs(vd / i), "Ω")}</div>
           )}
           {pinNets.length > 2 &&
-            def.pins.map((pin, k) => (
-              <div key={k}>
-                V({pin.name}) = {v(pinNets[k]) !== undefined ? liveEng(v(pinNets[k])!, "V") : "—"}
-              </div>
-            ))}
+            // only the pins that are on something: a board has dozens
+            def.pins.map((pin, k) => {
+              const volts = v(pinNets[k]);
+              return (
+                volts !== undefined && (
+                  <div key={k}>
+                    V({pin.name}) = {liveEng(volts, "V")}
+                  </div>
+                )
+              );
+            })}
         </div>
       )}
     </div>

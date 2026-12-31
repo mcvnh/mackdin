@@ -773,7 +773,9 @@ a.tbtn {
   padding: 8px 10px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
   font-size: 12px;
+  width: max-content;
   min-width: 140px;
+  max-width: min(320px, 90%);
   z-index: 5;
 }
 .hc-title span {
