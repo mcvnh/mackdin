@@ -34,6 +34,18 @@ describe("units", () => {
 });
 
 describe("nets", () => {
+  it("never gives an unnamed net the name of a label", () => {
+    // a label called N001 used to be shorted to the first net without a name
+    const b = new CircuitBuilder("t");
+    const r1 = b.add("resistor", 100, 0);
+    const r2 = b.add("resistor", 100, 200);
+    b.add("label", 70, 200, { params: { net: "n001" } });
+    const { pinNets } = extractNets(b.c);
+    const names = [...pinNets.get(r1)!, ...pinNets.get(r2)!].map((n) => n.toLowerCase());
+    expect(names).toContain("n001");
+    expect(new Set(names).size).toBe(4);
+  });
+
   it("joins pins via wires, T-junctions and labels", () => {
     const b = new CircuitBuilder("t");
     const v = b.add("vdc", 0, 0);

@@ -114,14 +114,20 @@ export function extractNets(c: Circuit, pinsOf = (part: PartInstance) => getDef(
   }
   const gndRoot = dsu.parent.has("#GND") ? dsu.find("#GND") : null;
   const labelNames = new Set([...labelsByRoot.values()].flat());
+  // an automatic name is never one that a label uses, in any case: ngspice would short the two nets
+  const inUse = new Set([...labelNames].map((l) => l.toLowerCase()));
   let n = 1;
+  const auto = (): string => {
+    const nm = `N${String(n++).padStart(3, "0")}`;
+    return inUse.has(nm.toLowerCase()) ? auto() : nm;
+  };
   const nameOf = (k: string) => {
     const r = dsu.find(k);
     let nm = rootName.get(r);
     if (!nm) {
       if (r === gndRoot) nm = "0";
       else if (labelsByRoot.has(r)) nm = nodeName(labelsByRoot.get(r)!.sort()[0], labelNames);
-      else nm = `N${String(n++).padStart(3, "0")}`;
+      else nm = auto();
       rootName.set(r, nm);
     }
     return nm;
