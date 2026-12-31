@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { fusesToBlow } from "../src/model/fuse";
 import { generateNetlist } from "../src/model/netlist";
+import { overloads } from "../src/model/power";
 import type { Circuit } from "../src/model/types";
 import { LESSONS, type LessonState } from "../src/lessons/lessons";
 import { runNetlist } from "../src/sim/engine";
@@ -26,6 +27,10 @@ const set = (name: string, params: Record<string, string>) => (c: Circuit) => vo
 /** How to do each task, in order. The live simulation blows an overloaded fuse by itself. */
 const SOLVE: Record<string, ((c: Circuit) => void | Promise<void>)[]> = {
   "led-resistor": [set("S1", { state: "closed" }), set("R1", { R: "1.5k" })],
+  "divider-load": [set("S1", { state: "closed" }), (c) => { set("R1", { R: "1k" })(c); set("R2", { R: "1k" })(c); }],
+  "transistor-switch": [set("RB", { R: "560" })],
+  "regulator-heat": [set("V1", { V: "7.5" })],
+  "opamp-gain": [set("Rf", { R: "25k" }), (c) => { set("Rin", { R: "10k" })(c); set("Rf", { R: "100k" })(c); }],
   "rc-corner": [(c) => void (c.analysis.kind = "ac"), set("C1", { C: "100n" })],
   "supply-ripple": [set("C1", { C: "470u" })],
   "fuse-rating": [
@@ -63,6 +68,19 @@ describe("lessons", () => {
       // what the text says the plot shows
       const peak = (name: string) => state.result!.vectors.find((v) => v.name === state.netlist!.probes.find((p) => p.label === name)!.vector)!;
       if (l.id === "flyback") expect(Math.abs(Math.max(...peak("collector").re) - 700)).toBeLessThan(60);
+      const at = (name: string) => state.liveOp!.nodeV[state.netlist!.nets.pinNets.get(c.parts.find((p) => p.name === name)!.id)![0].toLowerCase()];
+      if (l.id === "divider-load") expect(at("mid")).toBeCloseTo(4.5, 2);
+      if (l.id === "transistor-switch") expect(Math.abs(at("collector") - 4)).toBeLessThan(0.3);
+      if (l.id === "regulator-heat") {
+        const hot = async (V: string) => {
+          set("V1", { V })(c);
+          state = await simulate(c);
+          return [at("out"), overloads(c, state.liveOp!).size];
+        };
+        expect((await hot("6"))[0]).toBeCloseTo(4, 0);
+        expect((await hot("7.5"))[1]).toBe(0);
+        expect((await hot("12"))[1]).toBe(1);
+      }
       if (l.id === "supply-ripple") {
         const y = peak("out").re.filter((_, i) => state.result!.x!.re[i] > 0.055);
         expect(Math.max(...y) - Math.min(...y)).toBeCloseTo(1.5, 1);

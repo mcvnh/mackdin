@@ -274,7 +274,7 @@ Place an **ESP32 board**, wire it, double-click it to write MicroPython, and pre
 
 ### Lessons
 
-**Examples → Lessons** has six short exercises: choosing an LED's resistor, moving a filter's corner, smoothing a supply, sizing a fuse, the missing flyback diode, and op-amp phase margin. Each asks for a prediction, then has you change the circuit and recognises when it's right. They are in `src/lessons/lessons.ts`, and `tests/lessons.test.ts` solves each one with the real engine.
+**Examples → Lessons** has ten short exercises: choosing an LED's resistor, loading a divider, turning a transistor fully on, moving a filter's corner, smoothing a supply, keeping a regulator cool, sizing a fuse, the missing flyback diode, op-amp gain and op-amp phase margin. Each asks for a prediction, then has you change the circuit and recognises when it's right. They are in `src/lessons/lessons.ts`, and `tests/lessons.test.ts` solves each one with the real engine.
 
 ### Appearance
 

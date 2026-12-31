@@ -6,6 +6,7 @@
  */
 import { CircuitBuilder, EXAMPLES } from "../io/examples";
 import type { NetlistResult } from "../model/netlist";
+import { extractNets } from "../model/nets";
 import type { Circuit } from "../model/types";
 import { parseSpice } from "../model/units";
 import { magDb, phaseDeg } from "../results/data";
@@ -47,6 +48,14 @@ const amps = (s: LessonState, name: string) => {
   const p = part(s, name);
   return p ? Math.abs(s.liveOp?.partI[p.id] ?? NaN) : NaN;
 };
+/** Live voltage at a voltage probe. */
+const volts = (s: LessonState, probe: string) => {
+  const p = part(s, probe);
+  const net = p && extractNets(s.circuit).pinNets.get(p.id)?.[0];
+  return net === undefined ? NaN : s.liveOp?.nodeV[net.toLowerCase()] ?? NaN;
+};
+/** A part still has the value the lesson gave it. */
+const kept = (s: LessonState, name: string, key: string, value: number) => Math.abs(parseSpice(part(s, name)?.params[key] ?? "") / value - 1) < 0.01;
 /** A probe's trace in the current results. */
 const trace = (s: LessonState, probe: string) => {
   const name = s.netlist?.probes.find((p) => p.label === probe)?.vector;
@@ -93,6 +102,48 @@ function relayDriver(): Circuit {
   return b.analysis({ kind: "tran", tran: { step: "20u", stop: "25m", start: "0" } }).c;
 }
 
+/** Two equal resistors halve 9 V, and a switch connects a load to the middle. */
+function divider(): Circuit {
+  const b = new CircuitBuilder("Lesson: a divider under load");
+  const v = b.add("vdc", 100, 200, { name: "V1", params: { V: "9" } });
+  const r1 = b.add("resistor", 240, 140, { rot: 1, name: "R1", params: { R: "10k" } });
+  const r2 = b.add("resistor", 240, 260, { rot: 1, name: "R2", params: { R: "10k" } });
+  const sw = b.add("switch", 340, 200, { name: "S1", params: { state: "open" } });
+  const rl = b.add("resistor", 420, 260, { rot: 1, name: "RL", params: { R: "10k" } });
+  b.wire([v, 0], [r1, 0]).wire([r1, 1], [r2, 0]).wire({ x: 240, y: 200 }, [sw, 0]).wire([sw, 1], [rl, 0]);
+  b.wire([v, 1], [b.add("ground", 100, 310), 0]).wire([r2, 1], [b.add("ground", 240, 310), 0]).wire([rl, 1], [b.add("ground", 420, 310), 0]);
+  b.add("vprobe", 240, 200, { name: "mid" });
+  return b.analysis({ kind: "op" }).c;
+}
+
+/** A 3.3 V signal switches a 50 mA load with a transistor whose base resistor is far too big. */
+function weakSwitch(): Circuit {
+  const b = new CircuitBuilder("Lesson: turn a transistor fully on");
+  const sig = b.add("vdc", 100, 270, { name: "PIN", params: { V: "3.3" } });
+  const rb = b.add("resistor", 200, 220, { name: "RB", params: { R: "47k" } });
+  const q = b.add("npn", 310, 220, { name: "Q1" });
+  const rl = b.add("resistor", 320, 120, { rot: 1, name: "RL", params: { R: "100" } });
+  const v = b.add("vdc", 460, 180, { name: "V1", params: { V: "5" } });
+  b.wire([sig, 0], [rb, 0]).wire([rb, 1], [q, 1]).wire([rl, 1], [q, 0]).wire([v, 0], [rl, 0]);
+  b.wire([sig, 1], [b.add("ground", 100, 320), 0]).wire([q, 2], [b.add("ground", 320, 320), 0]).wire([v, 1], [b.add("ground", 460, 320), 0]);
+  const c = b.pin([q, 0]);
+  b.add("vprobe", c.x, c.y, { name: "collector" });
+  return b.analysis({ kind: "op" }).c;
+}
+
+/** A 7805 that makes 5 V at half an ampere out of 12 V, with no heatsink. */
+function hotRegulator(): Circuit {
+  const b = new CircuitBuilder("Lesson: heat in a regulator");
+  const v = b.add("vdc", 100, 200, { name: "V1", params: { V: "12" } });
+  const u = b.add("reg78", 260, 150, { name: "U1", params: { model: "7805" } });
+  const rl = b.add("resistor", 400, 200, { rot: 1, name: "RL", params: { R: "10", prated: "5" } });
+  b.wire([v, 0], [u, 0]).wire([u, 1], [rl, 0]);
+  b.wire([v, 1], [b.add("ground", 100, 270), 0]).wire([u, 2], [b.add("ground", 260, 270), 0]).wire([rl, 1], [b.add("ground", 400, 270), 0]);
+  b.add("vprobe", 140, 150, { name: "in" });
+  b.add("vprobe", 400, 150, { name: "out" });
+  return b.analysis({ kind: "op" }).c;
+}
+
 export const LESSONS: Lesson[] = [
   {
     id: "led-resistor",
@@ -111,6 +162,33 @@ export const LESSONS: Lesson[] = [
       { kind: "do", text: "Check it: double-click S1 to close it. The numbers beside the wires are the simulated current.", hint: "You can also click S1 and set its state to Closed. Live has to be on, in the Simulation panel.", done: (s) => amps(s, "D1") > 14e-3 && amps(s, "D1") < 16e-3, after: "About 15 mA, as worked out." },
       { kind: "do", text: "Many LEDs are bright enough at 5 mA. Change R1 so that the LED gets between 4.5 and 5.5 mA.", hint: "7 V ÷ 5 mA = 1.4 kΩ. Click R1 and type the value under Resistance: 1.4k, or a value you can buy, such as 1.5k.", done: (s) => amps(s, "D1") >= 4.5e-3 && amps(s, "D1") <= 5.5e-3, after: "That's the design rule: R = (supply − LED voltage) ÷ current." },
       { kind: "ask", text: "You add a second red LED in series and keep the resistor. What happens to the current?", options: ["It halves", "It drops by about 2 V ÷ R1", "It stays the same"], answer: 1, why: "The second LED takes another 2 V, so the resistor is left with 5 V instead of 7 V. The current falls in that proportion, to about 70 %." },
+    ],
+  },
+  {
+    id: "divider-load",
+    title: "Load a voltage divider",
+    goal: "See why a divider's voltage sags, and choose resistors that hold it up.",
+    minutes: 4,
+    build: divider,
+    steps: [
+      { kind: "read", text: "R1 and R2 are equal, so they halve the 9 V supply: the probe “mid” reads 4.5 V. Switch S1 connects a load to it, RL, also 10 kΩ." },
+      { kind: "ask", text: "What will “mid” read once S1 is closed?", options: ["Still 4.5 V", "3 V", "2.25 V"], answer: 1, why: "RL is in parallel with R2, and together they are 5 kΩ. The divider is then 10 kΩ over 5 kΩ, which leaves a third of 9 V." },
+      { kind: "do", text: "Check it: double-click S1 to close it.", hint: "Live has to be on, in the Simulation panel.", done: (s) => part(s, "S1")?.params.state === "closed" && Math.abs(volts(s, "mid") - 3) < 0.1, after: "3 V. The formula with R1 and R2 alone holds only while nothing draws current from the middle." },
+      { kind: "do", text: "Bring “mid” back above 4.2 V with the load connected. Keep R1 and R2 equal, and leave V1 and RL as they are.", hint: "Make R1 and R2 much smaller than RL: 1k each.", done: (s) => { const [a, b] = ["R1", "R2"].map((n) => parseSpice(part(s, n)?.params.R ?? "")); return part(s, "S1")?.params.state === "closed" && Math.abs(a / b - 1) < 0.01 && kept(s, "V1", "V", 9) && kept(s, "RL", "R", 1e4) && volts(s, "mid") > 4.2; }, after: "As a rule, let the divider carry ten times the load's current. The price is what it wastes: 1 kΩ and 1 kΩ take 4.5 mA all the time." },
+      { kind: "ask", text: "Would a divider be a good way to run a 5 V motor from 12 V?", options: ["Yes, with small enough resistors", "No, use a regulator"], answer: 1, why: "A motor's current changes with its load, and the voltage would follow. Resistors small enough to hold it steady would waste far more than the motor uses. Dividers are for signals and references." },
+    ],
+  },
+  {
+    id: "transistor-switch",
+    title: "Turn a transistor fully on",
+    goal: "Choose the base resistor that makes a transistor a good switch.",
+    minutes: 4,
+    build: weakSwitch,
+    steps: [
+      { kind: "read", text: "A 3.3 V signal, PIN, should switch a 5 V load of 100 Ω with Q1, a 2N3904. The load would take 50 mA. But the probe “collector” still reads about 4 V, so the load gets only a fifth of its voltage." },
+      { kind: "ask", text: "Why isn't Q1 fully on?", options: ["3.3 V is too little to switch 5 V", "Its base gets too little current", "The load's resistance is too low"], answer: 1, why: "The base sits at about 0.7 V, so RB has 2.6 V across it: 2.6 V ÷ 47 kΩ = 55 µA. Q1 multiplies that by about 150 to 200, and gets nowhere near 50 mA." },
+      { kind: "do", text: "Change RB so that “collector” falls below 0.3 V. Don't take more than 10 mA from the signal.", hint: "For a switch, give the base about a tenth of the load's current: 5 mA. 2.6 V ÷ 5 mA is 520 Ω, so try 560 or 470.", done: (s) => kept(s, "RL", "R", 100) && kept(s, "PIN", "V", 3.3) && volts(s, "collector") < 0.3 && amps(s, "RB") < 10e-3, after: "Now Q1 is saturated: it has more base current than it needs, and drops only a fraction of a volt." },
+      { kind: "ask", text: "When does Q1 get hottest?", options: ["When it is off", "When it is half on", "When it is fully on"], answer: 1, why: "Heat is voltage times current. Off, there is no current, and fully on, there is hardly any voltage. Half on it has both, which is why a switch should be one or the other." },
     ],
   },
   {
@@ -141,6 +219,21 @@ export const LESSONS: Lesson[] = [
     ],
   },
   {
+    id: "regulator-heat",
+    title: "Keep a regulator cool",
+    goal: "Work out a linear regulator's heat, and choose its input voltage.",
+    minutes: 4,
+    quiet: true,
+    build: hotRegulator,
+    steps: [
+      { kind: "read", text: "U1, a 7805, makes 5 V from 12 V for a load that takes half an ampere. It has a red outline: something is wrong, although the output is right." },
+      { kind: "ask", text: "How much heat does U1 have to get rid of?", options: ["About 2.5 W", "About 3.5 W", "None, it only passes the current on"], answer: 1, why: "The load's 0.5 A flows through U1, which has the other 12 V − 5 V = 7 V across it. 7 V × 0.5 A = 3.5 W. The load itself gets only 2.5 W." },
+      { kind: "read", show: true, text: "The results are open now, and their warning says how much U1 can take: without a heatsink, its TO-220 case sheds about 1.4 W before the chip inside gets too hot. You could add a heatsink, or give U1 less to burn." },
+      { kind: "do", text: "Lower V1 until U1 has to lose less than 1.35 W, and “out” still reads 5 V.", hint: "At 0.5 A, 1.35 W is 2.7 V. So the input can be at most 7.7 V. Try 7.5 V.", done: (s) => kept(s, "RL", "R", 10) && (volts(s, "in") - volts(s, "out")) * amps(s, "RL") < 1.35 && Math.abs(volts(s, "out") - 5) < 0.1, after: "The outline is gone. A linear regulator wastes whatever voltage it doesn't need." },
+      { kind: "ask", text: "And with 6 V on the input?", options: ["The output stays at 5 V, with even less heat", "The output falls to about 4 V"], answer: 1, why: "A 7805 needs about 2 V more at its input than it gives. Set V1 to 6 and look. From 6 V you would take a low-dropout regulator, such as an AMS1117." },
+    ],
+  },
+  {
     id: "fuse-rating",
     title: "Blow a fuse, then size it",
     goal: "See what a fuse protects against and choose its rating.",
@@ -166,6 +259,20 @@ export const LESSONS: Lesson[] = [
       { kind: "read", show: true, text: "Now the plot is open. Find the spike at 12 ms: it reaches about 700 V. That is what kills transistors in relay and motor drivers." },
       { kind: "do", text: "Give the current a way round: put a diode across the coil, between A1 and A2 of K1. Its cathode, the end with the bar, goes to the 12 V side.", hint: "Press Shift D for a diode, R to rotate it, and click to the left of K1. Then drag a wire from the cathode to A1 and from the anode to A2. The wrong way round, the diode shorts the supply through Q1.", done: (s) => { const r = range(s, "collector"); return !!r && r[1] < 16 && r[0] < 1; }, after: "Now the collector stops a diode drop above 12 V. The current circles through the diode until the coil has used it up." },
       { kind: "ask", text: "What does the diode cost you?", options: ["The relay lets go a little later", "The relay needs more current", "Nothing at all"], answer: 0, why: "The current dies away slowly through the diode, so the contact opens a few milliseconds later. When that matters, a Zener in series with the diode makes it faster." },
+    ],
+  },
+  {
+    id: "opamp-gain",
+    title: "Set an op-amp's gain",
+    goal: "Choose the two resistors of an inverting amplifier.",
+    minutes: 4,
+    build: example("opamp-inverting"),
+    steps: [
+      { kind: "read", text: "The op-amp moves its output until its two inputs are equal. The + input is at ground, so the − input stays at 0 V as well. All the current through Rin, 1 kΩ, then goes on through Rf, 10 kΩ." },
+      { kind: "ask", text: "The input swings to +0.2 V. Where is the output at that moment?", options: ["At +2 V", "At −2 V", "At −0.2 V"], answer: 1, why: "0.2 V across 1 kΩ is 0.2 mA. The same current through 10 kΩ gives 2 V, and it flows away from the 0 V point, so the output is below zero. The gain is −Rf ÷ Rin = −10." },
+      { kind: "do", text: "Make the output swing to 5 V, with the same input.", hint: "That is a gain of 25: set Rf to 25k. With a value you can buy, 24k, it comes to 4.8 V, which counts too.", done: (s) => { const r = range(s, "out"); const i = range(s, "in"); return !!r && !!i && Math.abs(i[1] - 0.2) < 0.01 && r[1] > 4.7 && r[1] < 5.3; }, after: "Only the ratio of the two resistors sets the gain." },
+      { kind: "do", text: "The source has to drive Rin. Lighten its load: make Rin at least 10 kΩ, and bring the output back to 2 V.", hint: "A gain of 10 again: with Rin at 10k, Rf has to be 100k.", done: (s) => { const r = range(s, "out"); return parseSpice(part(s, "Rin")?.params.R ?? "") >= 1e4 && !!r && r[1] > 1.9 && r[1] < 2.1; }, after: "The source now gives a tenth of the current. Don't go on to megohms: then noise and the op-amp's own input current start to show." },
+      { kind: "ask", text: "This op-amp is ideal. What would a real one on ±5 V do at a gain of 50?", options: ["Swing to 10 V", "Flatten the peaks a little below 5 V", "Switch itself off"], answer: 1, why: "50 × 0.2 V would be 10 V, but no op-amp gives more than its supply. The tops are cut off, which is called clipping." },
     ],
   },
   {
