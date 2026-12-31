@@ -5,6 +5,7 @@
  * comes straight back, so a stretch is an ordinary function call.
  */
 import type { ResultType } from "eecircuit-engine";
+import { exitMessage } from "../sim/engineExit";
 import { LiveSession, messages, type RawSim, type Slice } from "../sim/liveSession";
 
 type Quick = RawSim & {
@@ -25,6 +26,13 @@ export class QuickSession extends LiveSession {
   /** once, however many ask while it loads */
   protected get(): Promise<RawSim> {
     return (this.ready ??= super.get().then((s) => this.park(s as Quick)));
+  }
+
+  protected drop() {
+    super.drop();
+    this.ready = null;
+    this.wake = null;
+    this.parked = false;
   }
 
   private async park(s: Quick): Promise<RawSim> {
@@ -59,8 +67,17 @@ export class QuickSession extends LiveSession {
     s.cmd = 0;
     const go = this.wake;
     this.wake = null;
-    go(0);
-    if (!this.wake) throw new Error("The simulator stopped.");
+    let end: unknown;
+    try {
+      go(0);
+    } catch (e) {
+      end = e;
+    }
+    if (end || !this.wake) {
+      const said = messages(s);
+      this.drop();
+      throw new Error(exitMessage(said, this.deck));
+    }
     return { r: readRaw(s.spiceModule.FS.readFile("out.raw")), msgs: messages(s) };
   }
 }

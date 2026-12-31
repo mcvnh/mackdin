@@ -1353,6 +1353,38 @@ test("an LTspice schematic dropped on the board opens, simulates and says what i
   await expect(page.locator(".toast")).toContainText("One thing changed or needs a look");
 });
 
+test("a mistake that ends the simulator is told at once, and the next run works", async ({ page }) => {
+  await acceptConfirms(page);
+  await page.goto("/app");
+  await expect(page.getByTestId("canvas")).toBeVisible();
+  const open = async (formula: string) => {
+    const c = {
+      title: "Formula", parts: [
+        { id: "b", type: "bsource", name: "B1", x: 200, y: 200, rot: 0, mirror: false, params: { expr: formula, out: "v" } },
+        { id: "r", type: "resistor", name: "R1", x: 300, y: 200, rot: 1, mirror: false, params: { R: "1k" } },
+        { id: "g", type: "ground", name: "GND", x: 200, y: 230, rot: 0, mirror: false, params: {} },
+      ],
+      wires: [{ id: "w1", points: [{ x: 200, y: 170 }, { x: 300, y: 170 }] }, { id: "w2", points: [{ x: 200, y: 230 }, { x: 300, y: 230 }] }],
+      analysis: { kind: "op" },
+    };
+    const dropped = await page.evaluateHandle((t) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([t], "formula.json"));
+      return dt;
+    }, JSON.stringify(c));
+    await page.getByTestId("canvas").dispatchEvent("drop", { dataTransfer: dropped });
+    await expect(page.getByTestId("canvas")).toContainText(formula);
+    await page.keyboard.press("ControlOrMeta+Enter");
+  };
+  await open("2*(3+");
+  await page.getByRole("tab", { name: "Log" }).click({ timeout: 15_000 });
+  await expect(page.getByText(/can't read the formula in “B1/).first()).toBeVisible({ timeout: 15_000 });
+  await open("2*(3+1)");
+  await expect(page.getByText(/can't read the formula/)).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole("tab", { name: "Log has errors" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId("canvas")).toContainText(/8(\.0+)?\s*V/, { timeout: 15_000 });
+});
+
 test("a circuit is saved as an LTspice schematic", async ({ page }) => {
   await page.goto("/app");
   await expect(page.getByTestId("canvas")).toBeVisible();

@@ -6,6 +6,7 @@
  * instance, so the session gives it a list of its own ("stop when", "resume").
  */
 import type { ResultType } from "eecircuit-engine";
+import { orExit, stoppable } from "./engineExit";
 import { knownModels } from "./knownModels";
 import { commandLine, refusal } from "./safeDeck";
 
@@ -53,6 +54,8 @@ const ROUTINE = /condition met|pause requested|simulation interrupted|using tran
 
 export class LiveSession implements LiveEngine {
   private sim: RawSim | null = null;
+  /** the netlist it runs */
+  protected deck = "";
   private last = 0;
   private points = 0;
   private runs = 0;
@@ -71,6 +74,7 @@ export class LiveSession implements LiveEngine {
     const { Simulation } = await import("eecircuit-engine");
     const s = new Simulation() as unknown as RawSim;
     await s.start();
+    stoppable(s);
     // a first run that fails never answers (see engine.ts), so make the first one a run that can't
     s.setNetList("MackDin warm-up\nV1 a 0 1\nR1 a 0 1k\n.op\n.end");
     await s.runSim();
@@ -96,8 +100,18 @@ export class LiveSession implements LiveEngine {
   protected async command(s: RawSim, cmds: string[]): Promise<{ r: ResultType; msgs: string[] }> {
     s.commandList = [" ", ...cmds];
     s.cmd = 0;
-    const r = await s.runSim();
-    return { r, msgs: messages(s) };
+    try {
+      const r = await orExit(s, this.deck, () => s.runSim());
+      return { r, msgs: messages(s) };
+    } catch (e) {
+      this.drop();
+      throw e;
+    }
+  }
+
+  /** Forget an engine that ended itself: the next run gets a new one. */
+  protected drop() {
+    this.sim = null;
   }
 
   /** Load a netlist and run it up to `to` seconds. */
@@ -106,7 +120,8 @@ export class LiveSession implements LiveEngine {
     if (bad) throw new Error(refusal(bad));
     const s = await this.get();
     const title = `mackdin live ${++this.runs}`;
-    s.setNetList(`${title}\n${knownModels(`\n${deck}`).text.slice(1)}`);
+    this.deck = `${title}\n${knownModels(`\n${deck}`).text.slice(1)}`;
+    s.setNetList(this.deck);
     // the sample at 0 is the starting point as it was solved, while everything was held in place
     this.last = 0;
     this.points = 0;

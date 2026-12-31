@@ -24,6 +24,10 @@ Start with the **Log** tab at the bottom of the editor. It lists errors and warn
 | DC sweep needs a voltage or current source | Add a source |
 | No source has an AC magnitude | Select the input source and set **AC magnitude** to 1 |
 | Extra SPICE directives can't use … | Remove that line. Scripts and file includes aren't allowed |
+| The simulator can't read the formula in “…” | Look in that line for a missing bracket, value or operator |
+| The simulator has no function called … | Check its spelling, or define it with `.func` under **Extra SPICE directives** |
+| The simulator can't read “…” | The line has a value or a model that it doesn't know. The message says which |
+| The model … has settings that the simulator doesn't know | Nothing to do: makers' models have extra settings, which are skipped |
 | Simulation timed out (30 s) | Use a shorter **Stop time** or a larger **Max step**. The simulator restarts by itself |
 
 **The status stays on "Loading engine…".** The simulator is about 20 MB, so a slow connection takes a while the first time. If it doesn't finish, reload the page. Your board is kept.

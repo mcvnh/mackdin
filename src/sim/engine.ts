@@ -4,6 +4,7 @@
  */
 import { commandLine, refusal } from "./safeDeck";
 import type { ResultType } from "eecircuit-engine";
+import { EngineExit, orExit, readable, stoppable } from "./engineExit";
 import { droppedMessage, knownModels } from "./knownModels";
 import { eng, parseSpice } from "../model/units";
 
@@ -77,6 +78,7 @@ async function getSim(): Promise<SimLike> {
     starting = import("eecircuit-engine").then(async ({ Simulation }) => {
       const s = new Simulation() as unknown as SimLike;
       await s.start();
+      stoppable(s);
       // The engine reads its results file after every run. If its very first run fails there is no file
       // yet, and it never answers; later failures leave the previous run's file, which runNetlist
       // recognises by its title. So make one with a run that can't fail.
@@ -116,7 +118,15 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   const deck = `${tag}\n* ${userTitle.replace(/^\*\s*/, "")}\n${rest}`;
   const t0 = performance.now();
   s.setNetList(deck);
-  const r = await s.runSim();
+  let r: ResultType;
+  try {
+    r = await orExit(s, deck, () => s.runSim());
+  } catch (e) {
+    if (!(e instanceof EngineExit)) throw e;
+    // the next run gets a new one
+    sim = starting = null;
+    return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: [e.message], warnings: dropped.map(droppedMessage), ms: performance.now() - t0 };
+  }
   const ms = performance.now() - t0;
   const msgs = s.getError().map((m) => m.trim()).filter(Boolean);
   const errors = msgs.filter((m) => /error|could not|not parsed|interrupted|unknown|fatal|too many|aborted|timestep too small/i.test(m));
@@ -126,7 +136,7 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   const ok = title?.toLowerCase() === tag.toLowerCase() && r.numVariables > 0;
   if (!ok) {
     if (!errors.length) errors.push(...(msgs.length ? msgs.slice(-6) : ["Simulation failed (no output). Check the netlist."]));
-    return { ok, kind: "other", plotName, vectors: [], complex: false, points: 0, errors, warnings, ms };
+    return { ok, kind: "other", plotName, vectors: [], complex: false, points: 0, errors: readable(errors, deck), warnings, ms };
   }
   const complex = r.dataType === "complex";
   const vectors: Vector[] = r.data.map((d) => {
