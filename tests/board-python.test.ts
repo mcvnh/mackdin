@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BoardHost, type HostEvent, type Port } from "../src/board/host";
 import { errorLine } from "../src/board/program";
 import { QuickSession } from "../src/board/quickSession";
@@ -17,6 +17,9 @@ const engine = new QuickSession();
 
 const python = (code: string, port: MessagePort) =>
   runtime({ load: () => import(/* @vite-ignore */ resolve("src/board/micropython.mjs")), wasm: resolve("src/board/micropython.wasm"), machine, code, port });
+
+// GitHub's machine takes many times as long as a laptop for programs that only poll
+vi.setConfig({ testTimeout: 120_000 });
 
 /** Runs a program to its end, as fast as it goes. `during` sees every event and may act on the host. */
 async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHost) => void, step = 5e-5, until?: number, pace: "free" | "clock" = "free") {
@@ -35,7 +38,11 @@ async function run(c: Circuit, code: string, during?: (e: HostEvent, h: BoardHos
       if (e.type === "chunk") {
         names = e.names ?? names;
         t.push(...e.t);
-        names.forEach((n, k) => wave.set(n, [...(wave.get(n) ?? []), ...e.data[k]]));
+        names.forEach((n, k) => {
+          const all = wave.get(n) ?? [];
+          if (!all.length) wave.set(n, all);
+          for (const v of e.data[k]) all.push(v);
+        });
       }
       during?.(e, host);
       if ((until ? ["done", "failed"] : ["over", "cut", "failed"]).includes(e.type)) done();
@@ -283,7 +290,7 @@ it("the joystick example drives its motor both ways, and brakes", async () => {
     if (way) expect((a - b) * way).toBeGreaterThan(6);
     else expect(Math.abs(a - b)).toBeLessThan(0.3);
   }
-}, 30_000);
+}, 120_000);
 
 it("the motion alarm sounds, and goes quiet a while after the movement ends", async () => {
   const ex = EXAMPLES.find((e) => e.id === "esp32-motion")!.build();
@@ -300,7 +307,7 @@ it("the motion alarm sounds, and goes quiet a while after the movement ends", as
   }, 1e-3);
   expect(r.error).toBeNull();
   expect(r.out).toEqual(["Movement, number 1", "All quiet"]);
-}, 30_000);
+}, 120_000);
 
 it("a program measures a distance, with the example's own code", async () => {
   const ex = EXAMPLES.find((e) => e.id === "esp32-parking")!.build();
@@ -314,7 +321,7 @@ it("a program measures a distance, with the example's own code", async () => {
     for (const l of r.out) if (object === "yes") expect(Math.abs(Number(l) - Number(d)), l).toBeLessThan(0.5);
     else expect(l).toBe("None");
   }
-}, 30_000);
+}, 120_000);
 
 it("a loop that times the echo itself measures the same distance, live and in a recording", async () => {
   const ex = EXAMPLES.find((e) => e.id === "esp32-parking")!.build();
@@ -327,7 +334,7 @@ it("a loop that times the echo itself measures the same distance, live and in a 
     expect(r.error).toBeNull();
     expect(Math.abs(Number(r.out[0]) - 100), r.out[0]).toBeLessThan(1);
   }
-}, 30_000);
+}, 120_000);
 
 it("a program turns a servo, powered by the board, to the angles it asks for", async () => {
   const { c } = withBoard({ GND: "0", "18": "s", "5V": "v" }, {}, (b) => void b.part("servo", ["0", "v", "s"], { start: "0" }, "M1"));
@@ -337,7 +344,7 @@ it("a program turns a servo, powered by the board, to the angles it asks for", a
   expect(Math.abs(at(0.39) - 90)).toBeLessThan(1.5);
   expect(Math.abs(at(0.79) - 180)).toBeLessThan(1.5);
   expect(Math.abs(at(1.29) - 45)).toBeLessThan(1.5);
-}, 30_000);
+}, 120_000);
 
 describe("mistakes in a program", () => {
   const { c } = withBoard({ GND: "0", "2": "x" }, {}, load);
@@ -683,7 +690,7 @@ it("the shift register example shows its digits, in order", async () => {
   const latched = Array.from({ length: 7 }, (_, k) => r.v(seen.find((n) => n.endsWith(`_o${k}d)`))!.slice(2, -1)));
   const shown = latched[0].map((_, i) => latched.reduce((s, v, k) => s | (v[i] > 0.5 ? 1 << k : 0), 0)).filter((v, i, a) => v !== a[i - 1]);
   expect(shown.filter((v) => v !== 0)).toEqual([0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f]);
-}, 30_000);
+}, 120_000);
 
 it("goes on when a part is taken off its pins while it runs", async () => {
   for (const [id, type] of [["esp32-blink", "resistor"], ["esp32-stepper", "stepper"], ["esp32-servo", "servo"], ["esp32-stepper", "label"]] as const) {
@@ -707,7 +714,7 @@ print("end")`, (e, h) => {
     expect(r.out).toEqual(["go", "end"]);
     expect(r.events.filter((e) => e.type === "took").length, `${id} ${type}`).toBeGreaterThan(1);
   }
-}, 30_000);
+}, 120_000);
 
 it("a stepper's GND can come loose while it runs", async () => {
   const c = EXAMPLES.find((e) => e.id === "esp32-stepper")!.build();
@@ -722,7 +729,7 @@ it("a stepper's GND can come loose while it runs", async () => {
     h.edit(loose, 1e-3, 1, 2);
   }, 1e-3);
   expect(r.error).toBeNull();
-}, 30_000);
+}, 120_000);
 
 describe("DS18B20 on 1-Wire", () => {
   const HEAD = "import onewire, ds18x20, time\nfrom machine import Pin\now = onewire.OneWire(Pin(4))\nds = ds18x20.DS18X20(ow)\n";
@@ -963,7 +970,7 @@ describe("keypad and encoder", () => {
     }, 1e-3);
     expect(r.error).toBeNull();
     expect(r.out).toEqual(["Type 1234, then #", "*", "wrong code", "*", "**", "***", "****", "open"]);
-  }, 30_000);
+  }, 120_000);
 
   it("counts every click of a knob, both ways, and reads its button", async () => {
     const c = code("esp32-encoder");
@@ -991,7 +998,7 @@ clk.irq(None)`, (e, h) => {
     }, 1e-3);
     expect(r.error).toBeNull();
     expect(r.out).toEqual(["right", "12 0 1", "left", "12 15 1", "push", "12 15 0"]);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("SPI", () => {
@@ -1512,7 +1519,7 @@ ${driver}`);
 print(now()); time.sleep(3); print(now())
 i2c.writeto_mem(0x68, 0, bytes((0x59, 0x59, 0x71, 7, 0x31, 0x12, 0x99)))
 print(now()); time.sleep_ms(1100); print(now())
-print("%02x %02x" % tuple(get(0x68, 0x0E, 2)), get(0x68, 0x11, 1)[0], get(0x68, 0x12, 2))`);
+print("%02x %02x" % tuple(get(0x68, 0x0E, 2)), get(0x68, 0x11, 1)[0], get(0x68, 0x12, 2))`, undefined, 1e-3);
     expect(error).toBeNull();
     // 28 February 2028 is a Monday, and that year has a 29th
     expect(out.slice(0, 2)).toEqual(["58 59 23 01 28 02 28", "01 00 00 02 29 02 28"]);
@@ -1528,7 +1535,7 @@ print("%02x %02x" % tuple(get(0x68, 0x0E, 2)), get(0x68, 0x11, 1)[0], get(0x68, 
 i2c.writeto_mem(0x68, 7, b"\\x02\\x80\\x80\\x80")
 i2c.writeto_mem(0x68, 0x0F, b"\\x00")
 print(get(0x68, 0x0F, 1)[0]); time.sleep(3); print(get(0x68, 0x0F, 1)[0])
-i2c.writeto_mem(0x68, 0x0F, b"\\x00"); print(get(0x68, 0x0F, 1)[0])`);
+i2c.writeto_mem(0x68, 0x0F, b"\\x00"); print(get(0x68, 0x0F, 1)[0])`, undefined, 1e-3);
     expect(error).toBeNull();
     expect(out).toEqual(["00 00 00 01 01 01 00 0x88", "0", "1", "0"]);
   });
