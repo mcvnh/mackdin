@@ -1,6 +1,6 @@
 /**
  * The settings a `.model` line may have, for each kind of device, as the bundled ngspice lists them itself
- * (its `devhelp` command). Written by a script: see tests/model-settings.test.ts, which compares them.
+ * (its `devhelp` command). Written by a script: see tests/known-models.test.ts, which compares them.
  */
 export const MODEL_SETTINGS: Record<string, string> = {
   diode: "af area bv bv_max cj cj0 cjo cjp cjsw cta ctc cth0 ctp d eg fc fcs fv_max gap1 gap2 ib ibv id_max ik ikf ikr is isr isw js jsw jtun jtunsw keg kf level lm lp m mj mjsw n nbv nr ns ntun nz pb pd_max php pj rs rth0 tbv1 tcv te_max tlev tlevc tm1 tm2 tnom tpb tphp tref trs trs1 trs2 tt ttt1 ttt2 tvj var vb vj vjsw vrb wm wp xm xoi xom xp xti xtitun xw",

@@ -1,9 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { runNetlist } from "../src/sim/engine";
 import { knownModels } from "../src/sim/knownModels";
+import { MODEL_SETTINGS } from "../src/sim/modelSettings";
 
 const diode = (model: string) => runNetlist(`* t\nV1 a 0 5\nR1 a b 1k\nD1 b 0 DX\n${model}\n.op\n.end`);
 const drop = (model: string) => knownModels(`* t\n${model}\n.end`);
+
+describe("the table of model settings", () => {
+  it("is what the simulator lists itself", async () => {
+    const { Simulation } = (await import("eecircuit-engine")) as unknown as { Simulation: new () => { start(): Promise<void>; setNetList(s: string): void; runSim(): Promise<unknown>; getInfo(): string } };
+    const s = new Simulation();
+    await s.start();
+    for (const [device, known] of Object.entries(MODEL_SETTINGS)) {
+      s.setNetList(`* t\nV1 a 0 1\nR1 a 0 1k\n.control\ndevhelp ${device}\n.endc\n.op\n.end`);
+      await s.runSim();
+      const list = /Model Parameters\n(.*?)(?:Instance Parameters|$)/s.exec(s.getInfo())![1];
+      expect([...new Set([...list.matchAll(/^\s*\d+\s+(\S+)\s+(?:in|inout)\b/gm)].map((m) => m[1].toLowerCase()))].sort().join(" "), device).toBe(known);
+    }
+  });
+});
 
 describe("model settings the simulator doesn't know", () => {
   it("are left out and named, where they used to stop the simulator for good", async () => {

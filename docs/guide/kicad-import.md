@@ -36,5 +36,5 @@ A pin that sits elsewhere on MackDin's symbol gets a short wire, or a net label 
 ## Related
 
 - [Exporting for a PCB](pcb-export.md), for the way back to KiCad
-- [Opening an LTspice schematic](ltspice.md)
+- [LTspice schematics](ltspice.md)
 - [Saving circuits](saving.md)

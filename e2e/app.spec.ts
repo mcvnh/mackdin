@@ -1353,6 +1353,19 @@ test("an LTspice schematic dropped on the board opens, simulates and says what i
   await expect(page.locator(".toast")).toContainText("One thing changed or needs a look");
 });
 
+test("a circuit is saved as an LTspice schematic", async ({ page }) => {
+  await page.goto("/app");
+  await expect(page.getByTestId("canvas")).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+o");
+  await page.getByRole("button", { name: "Export to LTspice…" }).click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download .asc" }).click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toMatch(/\.asc$/);
+  expect(await readFile(await file.path(), "utf8")).toMatch(/^Version 4\r\nSHEET 1 [^]*SYMATTR InstName/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("a KiCad schematic dropped on the board opens with its wires and supplies", async ({ page }) => {
   await acceptConfirms(page);
   await page.goto("/app");

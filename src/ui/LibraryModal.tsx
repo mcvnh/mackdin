@@ -279,6 +279,9 @@ export function LibraryModal() {
         <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file, a single circuit, or a schematic from LTspice (.asc) or KiCad (.kicad_sch)">
           Import…
         </button>
+        <button className="btn" disabled={!st.circuit.parts.length} onClick={() => st.set({ modal: { kind: "ltspice" } })} title="Save the open circuit as an LTspice schematic (.asc)">
+          Export to LTspice…
+        </button>
         <button
           className="btn"
           disabled={!n || busy}

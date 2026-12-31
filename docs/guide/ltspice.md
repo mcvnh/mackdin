@@ -1,6 +1,8 @@
-# How to open an LTspice schematic
+# LTspice schematics
 
-MackDin opens LTspice drawings (`.asc` files) as circuits you can edit, run, share and lay out on a breadboard.
+MackDin opens LTspice drawings (`.asc` files) as circuits you can edit, run, share and lay out on a breadboard. It also [saves circuits for LTspice](#save-a-circuit-for-ltspice).
+
+## Open a schematic
 
 1. Choose **Open** in the toolbar, then **Import…**, and pick the `.asc` file. Or drop the file on the board.
 2. Read the **Notes** tab at the bottom. It lists everything that was left out or changed.
@@ -34,6 +36,21 @@ LTspice reads `1M` as a thousandth and `1F` as a femtofarad. The import takes th
 - **`.lib`, `.include` and `.meas`** are left out.
 
 If a wire can't be followed exactly, net labels take its place. The circuit is still connected as it was.
+
+## Save a circuit for LTspice
+
+1. Open the circuit in MackDin.
+2. Choose **Open** in the toolbar, then **Export to LTspice…**. The dialog says what will be different.
+3. Choose **Download .asc**, and open the file in LTspice.
+
+| In MackDin | In LTspice |
+| --- | --- |
+| Resistors, capacitors, inductors, sources, diodes, transistors, op-amps, voltage-controlled sources and switches | LTspice's symbol, with the value and the model used here |
+| Any other part, such as a lamp, a relay or a 555 | SPICE lines on the sheet that behave the same, joined to the drawing by net labels |
+| Names of labels and probes | Net names |
+| The analysis, a sweep of one value or the temperature, and extra SPICE directives | The same directives. A sweep becomes `.step` |
+
+An ESP32 board comes along without its program, so its pins do nothing. Text is written without accents and symbols: Ω becomes `Ohm`.
 
 ## Related
 
