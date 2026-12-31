@@ -141,6 +141,41 @@ print(x / 16384, y / 16384, z / 16384)  # in g: 0, 0, 1 when it lies flat
 - The registers 0x1B and 0x1C set its ranges: up to 2000 °/s and 16 g.
 - A real one has noise and an offset. The simulated one has neither.
 
+## Current and power
+
+The **Current sensor (INA219)** measures the current through a wire and the voltage at its end. Put it in the plus wire of a load: the supply on **VIN+**, the load on **VIN−**. Connect the other pins like the display's. Example: **ESP32: power meter**.
+
+```python
+from machine import Pin, I2C
+import struct
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+i2c.writeto_mem(0x40, 5, struct.pack(">H", 4096))  # steps of 0.1 mA with the 0.1 Ω shunt
+volts = (struct.unpack(">H", i2c.readfrom_mem(0x40, 2, 2))[0] >> 3) * 0.004
+amps = struct.unpack(">h", i2c.readfrom_mem(0x40, 4, 2))[0] * 0.0001
+print(volts, amps, volts * amps)
+```
+
+- It reads up to 26 V and 3.2 A. Its **GND** must be the load's ground too.
+- Without the line that writes register 5, the current is always 0.
+- The simulated one measures at the moment it is read. A real one averages over half a millisecond.
+
+## The time
+
+The **Clock (DS3231)** has a battery and keeps the time while the board is off. Connect it like the display. Example: **ESP32: clock with a battery**.
+
+```python
+from machine import Pin, I2C
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21))
+r = i2c.readfrom_mem(0x68, 0, 7)      # seconds, minutes, hours, weekday, date, month, year
+print("%02x:%02x:%02x" % (r[2], r[1], r[0]))  # two decimal digits in each byte
+```
+
+- **Time at the start**, in its properties, is your computer's time, a time you type, or a clock that was never set.
+- Its time runs with the simulation's. In a circuit that can't keep up, it falls behind real time.
+- It has the same address as the motion sensor, 0x68. Set the motion sensor to 0x69 to use both.
+
 ## A text display
 
 The **LCD 16×2 (HD44780, I2C)** shows two lines of 16 characters. Connect it like the OLED display. Example: **ESP32: weather on an LCD**.

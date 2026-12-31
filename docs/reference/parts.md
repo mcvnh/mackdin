@@ -2,18 +2,18 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 119 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 121 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
 - [Switches](#switches): 13
 - [Sources](#sources): 12
-- [Sensors](#sensors): 10
+- [Sensors](#sensors): 11
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
-- [ICs](#ics): 10
+- [ICs](#ics): 11
 - [Logic](#logic): 21
 - [Probes & wiring](#probes--wiring): 10
 
@@ -634,6 +634,17 @@ An accelerometer and a gyroscope on a small module (GY-521), read by an ESP32 bo
 | Turning (around Z) | `spin` | `0` | °/s | Slider, -500 to 500 |
 | I2C address | `addr` | `0x68` |  | One of `0x68`, `0x69` |
 
+### Current sensor (INA219, I2C)
+
+Measures the current through a wire, and the voltage at its end, for an ESP32 board to read over I2C. Put it in the plus wire of a load: the supply on VIN+, the load on VIN−. The current runs through a 0.1 Ω shunt, so up to 3.2 A can be read. VIN+ and VIN− take up to 26 V, whatever its own supply is. Connect SCL and SDA to two of the board's pins, such as 22 and 21, VCC to 3V3, and GND to the ground of the board and of the load. Register 1 holds the voltage across the shunt in steps of 10 µV, register 2 the voltage at VIN− in steps of 4 mV from bit 3 up. Registers 3 and 4 hold power and current once register 5, the calibration, is written. The simulated one measures at the moment it is read; a real one averages over half a millisecond, which matters with PWM.
+
+**Type** `ina219` · **Pins** `VCC`, `GND`, `SCL`, `SDA`, `VIN−`, `VIN+`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Shunt | `shunt` | `0.1` | Ω |  |
+| I2C address | `addr` | `0x40` |  | One of `0x40`, `0x41`, `0x44`, `0x45` |
+
 ### Distance sensor (HC-SR04)
 
 Measures the distance to an object, 2 cm to 4 m, by ultrasound. Give TRIG a pulse of 10 µs, then measure how long ECHO stays high: 58 µs for each centimetre. In MicroPython, time_pulse_us measures it. Drag the distance slider while the program runs. When nothing is in range ECHO stays high for 38 ms. ECHO is as high as the supply: at 5 V it needs two resistors (1 kΩ and 2 kΩ) before a 3.3 V board. The HC-SR04P works from 3.3 V and connects directly.
@@ -998,6 +1009,17 @@ Two lines of 16 characters that an ESP32 board writes over I2C, through the smal
 | --- | --- | --- | --- | --- |
 | Made for | `supply` | `3.3` |  | One of `3.3` (3.3 V), `5` (5 V (most kits)) |
 | I2C address | `addr` | `0x27` |  | One of `0x27`, `0x3F`, `0x26`, `0x25`, `0x24`, `0x23`, `0x22`, `0x21`, `0x20` |
+
+### Clock (DS3231, I2C)
+
+A clock that knows the date and the time, for an ESP32 board to read over I2C. Its battery keeps it running while the power is off. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. Registers 0 to 6 hold the seconds, minutes, hours, day of the week, date, month and year, each as two decimal digits (BCD). Write them to set it. A module with a new battery starts at 1 January 2000, and bit 7 of register 0x0F says that its time can't be trusted. Its two alarms set their flags in that register. Its SQW and 32K outputs aren't simulated. It shares address 0x68 with the MPU-6050: set that one to 0x69 to use both. The time runs with the simulation's, which can be slower than real time.
+
+**Type** `ds3231` · **Pins** `GND`, `VCC`, `SCL`, `SDA`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Time at the start | `start` | `now` |  | One of `now` (This computer's time), `set` (The time below), `lost` (Never set (new battery)) |
+| Date and time | `time` | `2027-01-01 12:00:00` |  | for “The time below”: year-month-day hours:minutes:seconds |
 
 ### Voltage regulator (78xx)
 

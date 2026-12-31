@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 42 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 44 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -636,6 +636,40 @@ Things to try:
 - Take out the line that wakes it: both angles stay 0.
 - Turn it upside down, with the sideways tilt at 180°.
 - Print the turning rate: struct.unpack(">h", i2c.readfrom_mem(MPU, 0x47, 2))[0] / 131 is in degrees per second.
+
+### ESP32: power meter
+
+**Id** `esp32-power-meter`
+
+The current runs through a shunt of 0.1 Ω inside the sensor. At 417 mA, one lamp's current, that drops 42 mV: the sensor measures this small voltage and the lamps hardly notice it.
+
+The sensor sits in the plus wire, the high side. The lamps stay joined to ground, and a short to ground behind the sensor would be seen, too.
+
+Register 5 tells the sensor how much current one step stands for. Until it is written, the current register stays 0.
+
+Power times time is energy. The program adds up a little for each turn of its loop: 3600 J are one watt-hour.
+
+Things to try:
+
+- Close S1: the current and the power double.
+- Swap the wires at VIN+ and VIN−: the current turns negative.
+- Lower V1 to 6 V. The simulated lamp is a plain resistor, so the power falls to a quarter; a real filament is colder then and takes more.
+
+### ESP32: clock with a battery
+
+**Id** `esp32-clock`
+
+The clock keeps each part of the time as two decimal digits in one byte: 0x59 is 59. This is called BCD.
+
+All seven bytes are read in one go. The chip holds them still meanwhile, so that a new minute can't come between two of them.
+
+Bit 7 of register 0x0F is set when the clock stood still: a new module, or an empty battery. The program then sets a time.
+
+Things to try:
+
+- Select the clock and set Time at the start to Never set: the program finds out and sets it itself.
+- Set a date and time just before midnight on 28 February 2028, and watch what follows.
+- Show the hours as 1 to 12 with AM and PM.
 
 ### ESP32: thermometer with a display
 

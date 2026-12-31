@@ -163,6 +163,73 @@ while True:
     time.sleep_ms(200)
 `;
 
+const POWER_METER = `from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+import struct, time
+
+INA = 0x40
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400000)
+oled = SSD1306_I2C(128, 64, i2c)
+
+# 0.04096 / (0.0001 A x 0.1 ohm): the current then comes in steps of 0.1 mA
+i2c.writeto_mem(INA, 5, struct.pack(">H", 4096))
+
+def read(register, form):
+    return struct.unpack(form, i2c.readfrom_mem(INA, register, 2))[0]
+
+joules = 0
+last = time.ticks_ms()
+while True:
+    volts = (read(2, ">H") >> 3) * 0.004
+    amps = read(4, ">h") * 0.0001   # with a sign: current can flow back
+    watts = volts * amps
+    now = time.ticks_ms()
+    joules += watts * time.ticks_diff(now, last) / 1000
+    last = now
+    oled.fill(0)
+    oled.text("%6.2f V" % volts, 0, 0)
+    oled.text("%6.0f mA" % (amps * 1000), 0, 16)
+    oled.text("%6.2f W" % watts, 0, 32)
+    oled.text("%6.1f J" % joules, 0, 48)
+    oled.show()
+    time.sleep_ms(100)
+`;
+
+const CLOCK = `from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+import time
+
+RTC = 0x68
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400000)
+oled = SSD1306_I2C(128, 64, i2c)
+
+def number(b):  # 0x59 stands for 59
+    return (b >> 4) * 10 + (b & 15)
+
+def digits(n):  # and back
+    return n // 10 << 4 | n % 10
+
+def set_clock(year, month, day, weekday, hour, minute, second):
+    parts = (second, minute, hour, weekday, day, month, year - 2000)
+    i2c.writeto_mem(RTC, 0, bytes(digits(p) for p in parts))
+    i2c.writeto_mem(RTC, 0x0F, b"\\x00")  # the time can be trusted now
+
+if i2c.readfrom_mem(RTC, 0x0F, 1)[0] & 0x80:
+    print("The clock was never set, or its battery ran out.")
+    set_clock(2027, 1, 1, 5, 12, 0, 0)
+
+while True:
+    r = i2c.readfrom_mem(RTC, 0, 7)
+    second, minute, hour = number(r[0]), number(r[1]), number(r[2] & 0x3F)
+    oled.fill(0)
+    oled.text("%02d:%02d:%02d" % (hour, minute, second), 32, 12)
+    oled.text(DAYS[r[3] - 1], 0, 36)
+    oled.text("20%02d-%02d-%02d" % (number(r[6]), number(r[5] & 0x1F), number(r[4])), 0, 50)
+    oled.show()
+    time.sleep_ms(200)
+`;
+
 const LEVEL = `from machine import Pin, I2C
 from ssd1306 import SSD1306_I2C
 import math, struct, time
@@ -1603,6 +1670,55 @@ export const EXAMPLES: Example[] = [
         const at = b.pin(g);
         b.wire(g, [b.add("ground", at.x, at.y + 20), 0]);
         b.add("label", b.pin(v).x, b.pin(v).y, { rot: 1, params: { net: "3V3" } });
+      }
+      b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-power-meter",
+    title: "ESP32: power meter",
+    blurb: "A current sensor sits in the plus wire of two 12 V lamps. The program reads the voltage and the current from it and works out the power, and the energy used since the start. Close S1 to light the second lamp.",
+    build() {
+      const b = new CircuitBuilder("ESP32: power meter");
+      const u = b.add("esp32", 240, 220, { params: { code: POWER_METER } });
+      const oled = b.add("oled", 420, 30);
+      const ina = b.add("ina219", 580, 40);
+      b.wire([u, gpio(22)], [oled, 2]).wire([u, gpio(21)], [oled, 3]);
+      b.wire({ x: 430, y: 150 }, [ina, 2]).wire({ x: 450, y: 180 }, [ina, 3]);
+      for (const [g, v] of [[[oled, 0], [oled, 1]], [[ina, 1], [ina, 0]]] as [string, number][][]) {
+        const at = b.pin(g);
+        b.wire(g, [b.add("ground", at.x, at.y + 20), 0]);
+        b.add("label", b.pin(v).x, b.pin(v).y, { rot: 1, params: { net: "3V3" } });
+      }
+      const v1 = b.add("vdc", 500, 70, { params: { V: "12" } });
+      b.wire([v1, 1], [b.add("ground", 500, 120), 0]).wire([v1, 0], [ina, 5]);
+      const l1 = b.add("lamp", 680, 90, { rot: 1, name: "LA1" });
+      const sw = b.add("switch", 740, 30);
+      const l2 = b.add("lamp", 800, 90, { rot: 1, name: "LA2" });
+      b.wire([ina, 4], [sw, 0]).wire({ x: 680, y: 30 }, [l1, 0]).wire([sw, 1], [l2, 0]);
+      for (const l of [l1, l2]) b.wire([l, 1], [b.add("ground", b.pin([l, 1]).x, 150), 0]);
+      b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-clock",
+    title: "ESP32: clock with a battery",
+    blurb: "The ESP32 forgets the time when its power goes off. A DS3231 has a battery and goes on counting. The program reads the date and the time from it five times a second and shows them. It starts with your computer's time.",
+    build() {
+      const b = new CircuitBuilder("ESP32: clock with a battery");
+      const u = b.add("esp32", 240, 220, { params: { code: CLOCK } });
+      const oled = b.add("oled", 420, 30);
+      const rtc = b.add("ds3231", 580, 40);
+      b.wire([u, gpio(22)], [oled, 2]).wire([u, gpio(21)], [oled, 3]);
+      b.wire({ x: 430, y: 150 }, [rtc, 2]).wire({ x: 450, y: 180 }, [rtc, 3]);
+      for (const m of [oled, rtc]) {
+        const [g, v] = [b.pin([m, 0]), b.pin([m, 1])];
+        b.wire([m, 0], [b.add("ground", g.x, g.y + 20), 0]);
+        b.add("label", v.x, v.y, { rot: 1, params: { net: "3V3" } });
       }
       b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
       b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);

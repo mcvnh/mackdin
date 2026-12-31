@@ -5,7 +5,7 @@
  */
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit, PartInstance } from "../model/types";
-import { I2C_PINS, I2C_TYPES, i2cAddress, LCD, lcdNeeds5V, MPU, OLED } from "../parts/i2c";
+import { I2C_PINS, I2C_TYPES, i2cAddress, INA, INA_PINS, LCD, lcdNeeds5V, MPU, OLED, RTC } from "../parts/i2c";
 
 import { Lcd1602 } from "./hd44780";
 
@@ -30,9 +30,19 @@ export interface Screen {
   bits: Uint8Array<ArrayBuffer>;
 }
 
+/** What a device can see of the circuit while it is spoken to. */
+interface Around {
+  /** the voltage of one of its pins against its GND (V) */
+  volt(pin: number): number;
+  /** the simulation's time (s) */
+  now: number;
+}
+
 interface Device {
-  write(b: Uint8Array): void;
-  read(n: number, p: PartInstance): Uint8Array;
+  write(b: Uint8Array, p: PartInstance, around: Around): void;
+  read(n: number, p: PartInstance, around: Around): Uint8Array;
+  /** it has a battery: without power it goes on, and only stops answering */
+  battery?: boolean;
   screen?(): Omit<Screen, "id">;
 }
 
@@ -205,6 +215,193 @@ export class Mpu6050 implements Device {
   }
 }
 
+/** An INA219: a voltmeter across a shunt and another at its end. Registers and scales are those of its data sheet (SBOS448G). */
+export class Ina219 implements Device {
+  private at = 0;
+  /** configuration, shunt voltage, bus voltage, power, current, calibration: 16 bits each */
+  private regs = [0x399f, 0, 0, 0, 0, 0];
+
+  write(b: Uint8Array, _p: PartInstance, around: Around) {
+    if (!b.length) return;
+    this.at = b[0];
+    if (b.length < 3) return;
+    const v = (b[1] << 8) | b[2];
+    if (this.at === 5) this.regs[5] = v & 0xfffe;
+    if (this.at !== 0) return;
+    if (v & 0x8000) this.regs = [0x399f, 0, 0, 0, 0, 0];
+    else this.regs[0] = v;
+    // modes 1 to 3 measure once, when they are written
+    if (this.mode >= 1 && this.mode <= 3) this.measure(around);
+  }
+
+  read(n: number, _p: PartInstance, around: Around) {
+    if (this.mode > 4) this.measure(around);
+    const v = this.regs[this.at] ?? 0;
+    return Uint8Array.from({ length: n }, (_, k) => (k % 2 ? v & 0xff : (v >> 8) & 0xff));
+  }
+
+  private get mode() {
+    return this.regs[0] & 7;
+  }
+
+  private measure(around: Around) {
+    const [config] = this.regs;
+    const most = 4000 << ((config >> 11) & 3);
+    if (this.mode & 1) this.regs[1] = Math.max(-most, Math.min(most, Math.round((around.volt(INA_PINS.plus) - around.volt(INA_PINS.minus)) / 10e-6))) & 0xffff;
+    let bus = this.regs[2] >> 3;
+    if (this.mode & 2) bus = Math.max(0, Math.min(config & 0x2000 ? 8000 : 4000, Math.round(around.volt(INA_PINS.minus) / 4e-3)));
+    const shunt = (this.regs[1] << 16) >> 16;
+    const current = Math.trunc((shunt * this.regs[5]) / 4096);
+    const power = Math.trunc((Math.abs(current) * bus) / 5000);
+    const over = Math.abs(current) > 32767 || power > 65535;
+    this.regs[4] = current & 0xffff;
+    this.regs[3] = power & 0xffff;
+    // bit 1: a new measurement is there; bit 0: current or power is out of range
+    this.regs[2] = (bus << 3) | 2 | Number(over);
+  }
+}
+
+const bcd = (v: number) => (Math.floor(v / 10) << 4) | (v % 10);
+const unbcd = (v: number) => (v >> 4) * 10 + (v & 15);
+/** Hours as the chip keeps them: 24 of them, or 12 with a bit for the afternoon. */
+const hours = (h: number, twelve: boolean) => (twelve ? 0x40 | (h >= 12 ? 0x20 : 0) | bcd(h % 12 || 12) : bcd(h));
+const unhours = (v: number) => (v & 0x40 ? (unbcd(v & 0x1f) % 12) + (v & 0x20 ? 12 : 0) : unbcd(v & 0x3f));
+
+/** A date and time typed in, as if in UTC (ms), or null. Years 2000 to 2099. */
+export function clockTime(text: string): number | null {
+  const m = /^\s*(20\d\d)-(\d\d?)-(\d\d?)(?:[ T]+(\d\d?):(\d\d)(?::(\d\d))?)?\s*$/.exec(text);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1).map((v) => Number(v ?? 0));
+  const t = Date.UTC(y, mo - 1, d, h, mi, s);
+  // 31 February and 25 o'clock don't exist
+  return new Date(t).getUTCMonth() === mo - 1 && h < 24 && mi < 60 && s < 60 ? t : null;
+}
+
+/** A DS3231: registers and rules are those of its data sheet (19-5170). */
+export class Ds3231 implements Device {
+  battery = true;
+  private at = 0;
+  /** all but the time: alarms, control, status, aging */
+  private regs = new Uint8Array(19);
+  /** its time (ms, as if in UTC) at a moment of the simulation (s) */
+  private base = 0;
+  private since = 0;
+  /** what to add to the date's own day of the week: the user numbers the days */
+  private shift = 0;
+  private twelve = false;
+  /** the last second its alarms were compared with */
+  private seen = 0;
+  private set = "";
+
+  /** The time it starts with, when it is asked for the first time or the user changes it. */
+  private start(p: PartInstance) {
+    const set = `${p.params.start} ${p.params.start === "set" ? p.params.time : ""}`;
+    if (set === this.set) return;
+    this.set = set;
+    const here = new Date();
+    const now = Date.UTC(here.getFullYear(), here.getMonth(), here.getDate(), here.getHours(), here.getMinutes(), here.getSeconds());
+    const lost = p.params.start === "lost";
+    this.base = lost ? Date.UTC(2000, 0, 1) : ((p.params.start === "set" ? clockTime(p.params.time ?? "") : null) ?? now);
+    this.since = 0;
+    this.twelve = false;
+    // 1 is Monday; a clock that was never set starts at day 1, though that was a Saturday
+    this.shift = lost ? -5 : 0;
+    this.regs.fill(0);
+    this.regs[0x0e] = 0x1c;
+    this.regs[0x0f] = lost ? 0x88 : 0x08;
+    this.seen = Math.floor(this.base / 1000);
+  }
+
+  private time(now: number) {
+    return this.base + Math.floor(now - this.since + 1e-9) * 1000;
+  }
+  private dow(t: number) {
+    return ((((new Date(t).getUTCDay() + 6 + this.shift) % 7) + 7) % 7) + 1;
+  }
+
+  /** The nineteen registers now. */
+  private registers(now: number): Uint8Array {
+    this.alarms(now);
+    const t = this.time(now);
+    const d = new Date(t);
+    const years = d.getUTCFullYear() - 2000;
+    const out = this.regs.slice();
+    out.set([bcd(d.getUTCSeconds()), bcd(d.getUTCMinutes()), hours(d.getUTCHours(), this.twelve), this.dow(t), bcd(d.getUTCDate()), bcd(d.getUTCMonth() + 1) | (years >= 100 ? 0x80 : 0), bcd(years % 100)]);
+    out[0x11] = 25;
+    return out;
+  }
+
+  /** Raise the flags of the alarms that came by since the last time. */
+  private alarms(now: number) {
+    const to = Math.floor(this.time(now) / 1000);
+    // a day of seconds is enough: later ones are the same alarms again
+    for (let s = Math.max(this.seen + 1, to - 86400); s <= to; s++) {
+      const d = new Date(s * 1000);
+      const day = (r: number) => (r & 0x40 ? (r & 15) === this.dow(s * 1000) : unbcd(r & 0x3f) === d.getUTCDate());
+      // the top bit of each leaves that part out of the comparison
+      const match = (r: number, same: boolean) => (this.regs[r] & 0x80) !== 0 || same;
+      const later = (r: number) => match(r, unbcd(this.regs[r] & 0x7f) === d.getUTCMinutes()) && match(r + 1, unhours(this.regs[r + 1] & 0x7f) === d.getUTCHours()) && match(r + 2, day(this.regs[r + 2]));
+      if (match(7, unbcd(this.regs[7] & 0x7f) === d.getUTCSeconds()) && later(8)) this.regs[0x0f] |= 1;
+      if (d.getUTCSeconds() === 0 && later(0x0b)) this.regs[0x0f] |= 2;
+    }
+    this.seen = to;
+  }
+
+  write(b: Uint8Array, p: PartInstance, { now }: Around) {
+    this.start(p);
+    if (!b.length) return;
+    this.at = b[0] % 19;
+    if (b.length < 2) return;
+    const r = this.registers(now);
+    const old = r.slice();
+    let clock = false;
+    let seconds = false;
+    for (const v of b.slice(1)) {
+      const k = this.at;
+      this.at = (k + 1) % 19;
+      if (k <= 6) {
+        r[k] = v;
+        clock = true;
+        seconds ||= k === 0;
+      } else if (k === 0x0f) {
+        // its flags can only be cleared
+        this.regs[k] = (v & 0x08) | (this.regs[k] & v & 0x83);
+      } else if (k === 0x0e) this.regs[k] = v & ~0x20;
+      else if (k < 0x11) this.regs[k] = v;
+    }
+    if (!clock) return;
+    this.twelve = (r[2] & 0x40) !== 0;
+    const part = seconds ? 0 : now - this.since - Math.floor(now - this.since + 1e-9);
+    const t = Date.UTC(2000 + unbcd(r[6]) + (r[5] & 0x80 ? 100 : 0), unbcd(r[5] & 0x1f) - 1, unbcd(r[4] & 0x3f), unhours(r[2]), unbcd(r[1] & 0x7f), unbcd(r[0] & 0x7f));
+    const day = r[3] !== old[3] ? r[3] & 7 : old[3];
+    this.base = t;
+    // writing the seconds starts a new second
+    this.since = now - part;
+    this.shift = day - 1 - ((new Date(t).getUTCDay() + 6) % 7);
+    this.seen = Math.floor(t / 1000);
+  }
+
+  read(n: number, p: PartInstance, { now }: Around) {
+    this.start(p);
+    // all from the same moment, so that a second can't turn between two bytes
+    const r = this.registers(now);
+    return Uint8Array.from({ length: n }, () => {
+      const v = r[this.at];
+      this.at = (this.at + 1) % 19;
+      return v;
+    });
+  }
+}
+
+/** What each module is to the bus. */
+const MAKE: Record<string, () => Device> = {
+  [OLED]: () => new Ssd1306(),
+  [LCD]: () => new Lcd1602(),
+  [MPU]: () => new Mpu6050(),
+  [INA]: () => new Ina219(),
+  [RTC]: () => new Ds3231(),
+};
+
 /** At this supply (V) nobody can read what is on an LCD. */
 const tooFaint = (p: PartInstance, supply: number) => lcdNeeds5V(p) && supply < 4.2;
 
@@ -212,8 +409,8 @@ export class I2cBus {
   private devices = new Map<string, Device>();
   private changed = new Set<string>();
 
-  /** volt: the voltage of a net now. Returns the bytes read, or the number of the error. */
-  transfer(t: Transfer, c: Circuit, nl: NetlistResult, gnd: string, vdd: number, volt: (net: string) => number, note: (key: string, text: string) => void): Uint8Array | number {
+  /** volt: the voltage of a net now, and now: the simulation's time. Returns the bytes read, or the number of the error. */
+  transfer(t: Transfer, c: Circuit, nl: NetlistResult, gnd: string, vdd: number, volt: (net: string) => number, note: (key: string, text: string) => void, now: number): Uint8Array | number {
     if (t.scl === undefined || t.sda === undefined) return ENODEV;
     const base = volt(gnd);
     const here = c.parts.filter((p) => I2C_TYPES.has(p.type));
@@ -239,8 +436,9 @@ export class I2cBus {
         d.faint = tooFaint(p, volt(pins[k.vcc]) - volt(pins[k.gnd]));
         if (d.faint) note(`lcd-faint-${p.id}`, `${p.name} answers, but it is made for 5 V: at this supply its text is too faint to read.`);
       }
-      if (t.write.length) d.write(t.write);
-      if (t.read) got = d.read(t.read, p);
+      const around = { now, volt: (pin: number) => volt(pins[pin]) - volt(pins[k.gnd]) };
+      if (t.write.length) d.write(t.write, p, around);
+      if (t.read) got = d.read(t.read, p, around);
       if (d.screen && t.write.length) this.changed.add(p.id);
     }
     return got;
@@ -248,11 +446,11 @@ export class I2cBus {
 
   private device(p: PartInstance): Device {
     let d = this.devices.get(p.id);
-    if (!d) this.devices.set(p.id, (d = p.type === OLED ? new Ssd1306() : p.type === LCD ? new Lcd1602() : p.type === MPU ? new Mpu6050() : new Lm75()));
+    if (!d) this.devices.set(p.id, (d = (MAKE[p.type] ?? (() => new Lm75()))()));
     return d;
   }
 
-  /** Modules without power forget everything. */
+  /** Modules without power forget everything, unless they have a battery. */
   watch(c: Circuit, nl: NetlistResult, volt: (net: string) => number) {
     for (const id of this.devices.keys()) {
       const p = c.parts.find((q) => q.id === id);
@@ -266,6 +464,7 @@ export class I2cBus {
         }
         continue;
       }
+      if (p && this.devices.get(id)!.battery) continue;
       this.devices.delete(id);
       this.changed.add(id);
     }

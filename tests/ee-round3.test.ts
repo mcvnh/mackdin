@@ -493,12 +493,14 @@ describe("EE-21: moved wires stay tidy", () => {
           for (const [x, y] of [[step, 0], [-step, 0], [0, step], [0, -step]]) {
             const out = drag(c, p.id, { x, y });
             expect(loops(out), `${ex.id} ${p.name} ${x},${y}`).toBe(0);
-            if (step === 20) continue;
+            // dropped on another part's pin it joins that, and stays joined when it goes back
+            const joins = S.pinPositions({ ...p, x: p.x + x, y: p.y + y }).some((q) => c.parts.some((o) => o.id !== p.id && S.pinPositions(o).some((r) => r.x === q.x && r.y === q.y)));
+            if (step === 20 || joins) continue;
             was += length(c);
             back += length(drag(out, p.id, { x: -x, y: -y }));
           }
     }
-    expect(back / was).toBeLessThan(1.01);
+    expect(back / was).toBeLessThan(1.007);
   }, 120_000);
 
   it("loops don't build up over 30 moves in a row", () => {

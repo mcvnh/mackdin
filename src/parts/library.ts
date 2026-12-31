@@ -3,7 +3,7 @@ import { DIODES, LED_COLORS, ledModel, NJF, NMOS, NPN, PJF, PMOS, PNP, POWER_MOS
 import { parseSpice, spiceValue as sv, eng } from "../model/units";
 import { NOTE_BACKGROUNDS, NOTE_TEXT_COLORS } from "./note";
 import { esp32 } from "./esp32";
-import { lcd, lm75, mpu6050, oled } from "./i2c";
+import { ds3231, ina219, lcd, lm75, mpu6050, oled } from "./i2c";
 import { hc595 } from "./shiftRegister";
 import { dht } from "./dht";
 import { ds18b20 } from "./ds18b20";
@@ -3476,8 +3476,10 @@ export const PARTS: PartDef[] = [
   neopixel,
   oled,
   lcd,
+  ds3231,
   lm75,
   mpu6050,
+  ina219,
   sonar,
   pir,
   dht,

@@ -1,27 +1,40 @@
 /**
- * Modules an ESP32 talks to over I2C: two displays, a temperature sensor and a motion sensor. Here is what they are to the
- * circuit: a load on the supply and a pull-up on each wire of the bus. What they answer is in src/board/i2c.ts.
+ * Modules an ESP32 talks to over I2C: two displays, sensors for temperature, motion and current, and a clock. Here is what they
+ * are to the circuit: a load on the supply and a pull-up on each wire of the bus. What they answer is in src/board/i2c.ts.
  */
 import type { EmitCtx, PartDef } from "./types";
 import type { PartInstance } from "../model/types";
+import { parseSpice } from "../model/units";
 
 export const OLED = "oled";
 export const LM75 = "lm75";
 export const LCD = "lcd1602";
 export const MPU = "mpu6050";
-export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD, MPU]);
+export const INA = "ina219";
+export const RTC = "ds3231";
+export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD, MPU, INA, RTC]);
 /** The pins of each, by what they are for. */
 export const I2C_PINS: Record<string, { gnd: number; vcc: number; scl: number; sda: number }> = {
   [OLED]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
   [LM75]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
   [MPU]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
+  [INA]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
+  [RTC]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
   // in the order on its backpack
   [LCD]: { gnd: 0, vcc: 1, sda: 2, scl: 3 },
 };
 /** Its address on the bus. */
-export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27, [MPU]: 0x68 }[p.type] || 0x48;
+export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27, [MPU]: 0x68, [INA]: 0x40, [RTC]: 0x68 }[p.type] || 0x48;
 /** An LCD made for 5 V, as most are: at 3.3 V its text is too faint to read. */
 export const lcdNeeds5V = (p: PartInstance) => p.params.supply === "5";
+
+/** The two ends of an INA219's shunt, and the most they take against GND (V). */
+export const INA_PINS = { minus: 4, plus: 5 };
+export const INA_MAX_V = 26;
+export const shuntOf = (p: PartInstance) => {
+  const r = parseSpice(p.params.shunt ?? "");
+  return r > 0 ? r : 0.1;
+};
 
 /** load and pull-ups (Ω) */
 const module = (load: number, pull: number) => (i: PartInstance, n: string[], c: EmitCtx) => {
@@ -129,4 +142,63 @@ export const mpu6050: PartDef = {
   summary: () => "",
   // about 5 mA with its light
   spice: module(660, 4700),
+};
+
+const INA_X = [-30, -10, 10, 30];
+
+export const ina219: PartDef = {
+  type: INA,
+  title: "Current sensor (INA219, I2C)",
+  category: "Sensors",
+  prefix: "U",
+  keywords: ["ina219", "current", "sensor", "power", "voltage", "ammeter", "wattmeter", "power meter", "shunt", "battery", "i2c", "esp32"],
+  description:
+    "Measures the current through a wire, and the voltage at its end, for an ESP32 board to read over I2C. Put it in the plus wire of a load: the supply on VIN+, the load on VIN−. The current runs through a 0.1 Ω shunt, so up to 3.2 A can be read. VIN+ and VIN− take up to 26 V, whatever its own supply is. Connect SCL and SDA to two of the board's pins, such as 22 and 21, VCC to 3V3, and GND to the ground of the board and of the load. Register 1 holds the voltage across the shunt in steps of 10 µV, register 2 the voltage at VIN− in steps of 4 mV from bit 3 up. Registers 3 and 4 hold power and current once register 5, the calibration, is written. The simulated one measures at the moment it is read; a real one averages over half a millisecond, which matters with PWM.",
+  pins: [...["VCC", "GND", "SCL", "SDA"].map((name, k) => ({ name, x: INA_X[k], y: 40 })), { name: "VIN−", x: 50, y: -10 }, { name: "VIN+", x: -50, y: -10 }],
+  box: { x: -50, y: -30, w: 100, h: 70 },
+  symbol: {
+    paths: ["M-40 -30H40V25H-40Z", "M-50 -10H-14V-14H14V-6H-14V-10 M14 -10H50", ...INA_X.map((x) => `M${x} 25V40`)],
+    texts: [...["VCC", "GND", "SCL", "SDA"].map((t, k) => ({ x: INA_X[k], y: 21, t, size: 6 })), { x: -28, y: -14, t: "VIN+", size: 6 }, { x: 28, y: -14, t: "VIN−", size: 6 }, { x: 0, y: 8, t: "INA219", size: 9 }],
+  },
+  params: [{ key: "shunt", label: "Shunt", default: "0.1", unit: "Ω" }, address(["0x40", "0x41", "0x44", "0x45"])],
+  summary: () => "",
+  // the chip takes 0.7 mA, and its VIN− pin is 320 kΩ to ground
+  spice: (i, n, c) => {
+    const lines = module(4700, 10e3)(i, n, c);
+    const nm = lines[0].slice(1).split("_vcc")[0];
+    return [...lines, `R${nm}_sh ${n[INA_PINS.plus]} ${n[INA_PINS.minus]} ${shuntOf(i)}`, `R${nm}_in ${n[INA_PINS.minus]} ${n[1]} 320k`];
+  },
+};
+
+export const ds3231: PartDef = {
+  type: RTC,
+  title: "Clock (DS3231, I2C)",
+  category: "ICs",
+  prefix: "U",
+  keywords: ["ds3231", "rtc", "clock", "real-time clock", "time", "date", "calendar", "alarm", "battery", "ds1307", "zs-042", "i2c", "esp32"],
+  description:
+    "A clock that knows the date and the time, for an ESP32 board to read over I2C. Its battery keeps it running while the power is off. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VCC to 3V3. Registers 0 to 6 hold the seconds, minutes, hours, day of the week, date, month and year, each as two decimal digits (BCD). Write them to set it. A module with a new battery starts at 1 January 2000, and bit 7 of register 0x0F says that its time can't be trusted. Its two alarms set their flags in that register. Its SQW and 32K outputs aren't simulated. It shares address 0x68 with the MPU-6050: set that one to 0x69 to use both. The time runs with the simulation's, which can be slower than real time.",
+  pins: NAMES.map((name, k) => ({ name, x: X[k], y: 40 })),
+  box: { x: -40, y: -20, w: 80, h: 60 },
+  symbol: {
+    paths: ["M-40 -20H40V25H-40Z", ...X.map((x) => `M${x} 25V40`), "M-25 -13A9 9 0 1 0 -24.9 -13 M-25 -10V-4H-20"],
+    texts: [...X.map((x, k) => ({ x, y: 21, t: NAMES[k], size: 6 })), { x: 9, y: -2, t: "DS3231", size: 9 }],
+  },
+  params: [
+    {
+      key: "start",
+      label: "Time at the start",
+      default: "now",
+      kind: "select",
+      options: [
+        { value: "now", label: "This computer's time" },
+        { value: "set", label: "The time below" },
+        { value: "lost", label: "Never set (new battery)" },
+      ],
+    },
+    { key: "time", label: "Date and time", default: "2027-01-01 12:00:00", kind: "text", help: "for “The time below”: year-month-day hours:minutes:seconds" },
+  ],
+  summary: () => "",
+  // about 2 mA, most of it for the light on the module
+  spice: module(1800, 4700),
 };

@@ -1436,3 +1436,75 @@ describe("the board's supply", () => {
     }
   });
 });
+
+describe("I2C: current sensor and clock", () => {
+  const HEAD = "from machine import I2C, Pin\nimport struct, time\ni2c = I2C(0, scl=Pin(22), sda=Pin(21))\ndef get(a, r, n): return i2c.readfrom_mem(a, r, n)\n";
+  const board = (more: (b: NetBuilder) => void) => withBoard({ GND: "0", "3V3": "v", "22": "scl", "21": "sda" }, {}, more).c;
+  /** 12 V through the sensor into 24 Ω */
+  const meter = (load = "24", params = {}, volts = "12") =>
+    board((b) => {
+      b.part("vdc", ["in", "0"], { V: volts });
+      b.part("ina219", ["v", "0", "scl", "sda", "load", "in"], params);
+      b.part("resistor", ["load", "0"], { R: load });
+    });
+
+  it("reads voltage, current and power, once it is calibrated", async () => {
+    const { out, error } = await run(meter(), `${HEAD}A = 0x40
+def reg(r, f=">h"): return struct.unpack(f, get(A, r, 2))[0]
+print(hex(reg(0, ">H")), reg(4), reg(3))
+i2c.writeto_mem(A, 5, struct.pack(">H", 4097))
+print(reg(5), reg(1), (reg(2, ">H") >> 3) * 4, reg(4), reg(3), reg(2) & 3)
+i2c.writeto_mem(A, 0, b"\\x80\\x00")
+print(reg(5))`);
+    expect(error).toBeNull();
+    // 12 V / 24.1 Ω, and 37 µA into the sensor, are 497.96 mA: 49.80 mV on the shunt, 11.95 V behind it, 5.95 W in steps of 2 mW
+    expect(out).toEqual(["0x399f 0 0", "4096 4980 11952 4980 2976 2", "0"]);
+  });
+
+  it("has a sign, ranges and an overflow, and measures once when told so", async () => {
+    // a source of 12 V behind the sensor pushes the current back
+    const back = board((b) => {
+      b.part("vdc", ["in", "0"], { V: "10" });
+      b.part("ina219", ["v", "0", "scl", "sda", "load", "in"]);
+      b.part("resistor", ["load", "s"], { R: "0.9" });
+      b.part("vdc", ["s", "0"], { V: "12" });
+    });
+    const { out, error } = await run(back, `${HEAD}A = 0x40
+def reg(r, f=">h"): return struct.unpack(f, get(A, r, 2))[0]
+print(reg(1))
+i2c.writeto_mem(A, 0, b"\\x01\\x9f")
+print(reg(1), reg(2, ">H") >> 3)
+i2c.writeto_mem(A, 5, b"\\xff\\xfe")
+print(reg(2) & 1)`);
+    expect(error).toBeNull();
+    // 2 A back is −200 mV; the smallest range ends at 40 mV
+    expect(out).toEqual(["-20000", "-4000 2550", "1"]);
+  });
+
+  it("tells the time, counts on, and rolls over", async () => {
+    const c = board((b) => void b.part("ds3231", ["0", "v", "scl", "sda"], { start: "set", time: "2028-02-28 23:59:58" }));
+    const { out, error } = await run(c, `${HEAD}def now(): return " ".join("%02x" % b for b in get(0x68, 0, 7))
+print(now()); time.sleep(3); print(now())
+i2c.writeto_mem(0x68, 0, bytes((0x59, 0x59, 0x71, 7, 0x31, 0x12, 0x99)))
+print(now()); time.sleep_ms(1100); print(now())
+print("%02x %02x" % tuple(get(0x68, 0x0E, 2)), get(0x68, 0x11, 1)[0], get(0x68, 0x12, 2))`);
+    expect(error).toBeNull();
+    // 28 February 2028 is a Monday, and that year has a 29th
+    expect(out.slice(0, 2)).toEqual(["58 59 23 01 28 02 28", "01 00 00 02 29 02 28"]);
+    // 11:59:59 PM in twelve-hour mode, at the end of the century: bit 7 of the month turns
+    expect(out.slice(2, 4)).toEqual(["59 59 71 07 31 12 99", "00 00 52 01 01 81 00"]);
+    // the pointer goes from the last register to the seconds
+    expect(out[4]).toMatch(/^1c 08 25 b'\\x00\\x00'$/);
+  });
+
+  it("knows that it was never set, and raises its alarm", async () => {
+    const c = board((b) => void b.part("ds3231", ["0", "v", "scl", "sda"], { start: "lost" }));
+    const { out, error } = await run(c, `${HEAD}print(" ".join("%02x" % b for b in get(0x68, 0, 7)), hex(get(0x68, 0x0F, 1)[0]))
+i2c.writeto_mem(0x68, 7, b"\\x02\\x80\\x80\\x80")
+i2c.writeto_mem(0x68, 0x0F, b"\\x00")
+print(get(0x68, 0x0F, 1)[0]); time.sleep(3); print(get(0x68, 0x0F, 1)[0])
+i2c.writeto_mem(0x68, 0x0F, b"\\x00"); print(get(0x68, 0x0F, 1)[0])`);
+    expect(error).toBeNull();
+    expect(out).toEqual(["00 00 00 01 01 01 00 0x88", "0", "1", "0"]);
+  });
+});

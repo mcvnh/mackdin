@@ -296,6 +296,14 @@ test("a program is recorded, plotted and played back", async ({ page }) => {
   await expect(glow).toHaveCount(1);
 });
 
+test("the power meter shows what its sensor reads", async ({ page }) => {
+  await open(page, "esp32-power-meter", true);
+  await run(page);
+  const picture = page.getByTestId("oled");
+  await expect(picture).toHaveAttribute("d", /M/);
+  await expect(page.locator(".toast.error")).toHaveCount(0);
+});
+
 test("the thermometer draws the sensor's temperature on the display", async ({ page }) => {
   await open(page, "esp32-thermometer", true);
   await run(page);

@@ -11,7 +11,7 @@ import { BOARD_OWN_A, BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, P
 import { HC595, HC595_ALL_A, HC595_GND, HC595_MAX_V, HC595_OUT, HC595_PIN_A, HC595_VCC } from "../parts/shiftRegister";
 import { DHT, DHT_PINS } from "../parts/dht";
 import { DS18B20, DS_PINS } from "../parts/ds18b20";
-import { I2C_PINS } from "../parts/i2c";
+import { I2C_PINS, INA, INA_MAX_V, INA_PINS } from "../parts/i2c";
 import { SONAR, SONAR_PINS } from "../parts/sonar";
 import { driverOf, HB_PINS, HBRIDGE } from "../parts/hbridge";
 import { PIR, PIR_PINS } from "../parts/pir";
@@ -388,6 +388,12 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [
       { pins: [supply.vcc, supply.gnd], max: supply.max, what: "on its supply", advice: `it takes ${supply.max} V at most, and a real one would be destroyed.` },
       { pins: [supply.gnd, supply.vcc], max: 0.5, what: "on its supply the wrong way round", advice: `swap ${supply.pins}: a real one would be destroyed.` },
+      ...(p.type === INA
+        ? Object.values(INA_PINS).flatMap((pin) => [
+            { pins: [pin, supply.gnd] as [number, number], max: INA_MAX_V, what: "on its VIN pins", advice: `an INA219 measures up to ${INA_MAX_V} V.` },
+            { pins: [supply.gnd, pin] as [number, number], max: 0.5, what: "below GND on its VIN pins", advice: "put it in the plus wire, and join its GND to the load's." },
+          ])
+        : []),
     ];
   if (p.type === STEPPER)
     return [

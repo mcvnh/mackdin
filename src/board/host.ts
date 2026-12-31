@@ -523,7 +523,7 @@ export class BoardHost {
     }
     if (w.bus) {
       const { nets } = this.wiring ?? { nets: new Map<number, string>() };
-      const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s));
+      const got = this.bus.transfer({ ...w.bus, scl: nets.get(w.bus.scl), sda: nets.get(w.bus.sda) }, this.circuit, this.run.netlist, this.wiring?.gnd ?? "0", this.bank.vdd, this.volt, (k, s) => this.note(k, s), this.run.end);
       this.port.postMessage(typeof got === "number" ? { t, v: got, ...edges } : { t, v: 0, ...edges, data: hex(got) });
     } else {
       const line = w.input ? this.typed.shift() : undefined;
