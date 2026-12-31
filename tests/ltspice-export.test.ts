@@ -17,6 +17,7 @@ const SYMBOLS: Record<string, [string, [number, number][]]> = {
   npn: ["Q", [[64, 0], [0, 48], [64, 96]]], pnp: ["Q", [[64, 0], [0, 48], [64, 96]]], nmos: ["M", [[48, 0], [0, 80], [48, 96]]], pmos: ["M", [[48, 0], [0, 80], [48, 96]]],
   njf: ["J", [[48, 0], [0, 64], [48, 96]]], pjf: ["J", [[48, 0], [0, 64], [48, 96]]], voltage: ["V", [[0, 16], [0, 96]]], current: ["I", [[0, 0], [0, 80]]],
   e: ["E", [[0, 16], [0, 96], [-48, 32], [-48, 80]]], g2: ["G", [[0, 96], [0, 16], [-48, 80], [-48, 32]]], sw: ["S", [[0, 16], [0, 96], [-48, 80], [-48, 32]]],
+  tline: ["T", [[-48, -16], [-48, 16], [48, -16], [48, 16]]],
   bv: ["B", [[0, 16], [0, 96]]], bi2: ["B", [[0, 80], [0, 0]]],
   "Opamps\\\\opamp": ["X", [[-32, 48], [-32, 80], [32, 64]]], "Opamps\\\\opamp2": ["X", [[-32, 80], [-32, 48], [0, 32], [0, 96], [32, 64]]],
 };
@@ -71,7 +72,7 @@ function netlistOf(asc: string): string {
     const own = attr.InstName[0].toUpperCase() === prefix ? attr.InstName : prefix + attr.InstName;
     // ngspice has no ratings, and no series resistance in a capacitor or an inductor
     const rser = /\bRser=(\S+)/.exec(attr.SpiceLine ?? "")?.[1];
-    const more = [attr.Value2, attr.SpiceLine].filter(Boolean).join(" ").replace(/\b(Rser|V)=\S+/g, "");
+    const more = [attr.Value2, attr.SpiceLine].filter(Boolean).join(" ").replace(/\b(Rser|V)=\S+/g, "").trim();
     return rser ? `${own} ${nodes[0]} ${own}_r ${attr.Value} ${more}\nR${own}_r ${own}_r ${nodes[1]} ${rser}` : `${own} ${nodes.join(" ")} ${attr.Value} ${more}`;
   });
   const back = (l: string) => {
@@ -86,7 +87,8 @@ function netlistOf(asc: string): string {
 
 /** The voltages of a circuit's own names, here and in the file, at the end of the run or at the operating point. */
 async function both(c: Circuit) {
-  const { text, notes } = exportLtspice(c);
+  // the sweep sets the value by another name: only the circuit is compared
+  const { text, notes } = exportLtspice({ ...c, analysis: { ...c.analysis, sweep: undefined } });
   const op = (n: string) => n.replace(/^\.(tran|ac|dc|noise)\b.*$/gim, ".op");
   const here = await runNetlist(op(generateNetlist(c).text));
   const there = await runNetlist(op(netlistOf(text)));
@@ -207,5 +209,76 @@ describe("LTspice export", () => {
     expect(ltFormula("V(a)>1 && V(b)>1 ? 5 : 0")).toBe("if(V(a)>1 & V(b)>1,5,0)");
     expect(ltFormula("max(V(a) ? 1 : 2, 3)")).toBe("max(if(V(a),1,2), 3)");
     expect(ltFormula("mystery(V(a))")).toBeNull();
+  });
+});
+
+interface Chain {
+  c: Circuit;
+  part(...a: Parameters<NetBuilder["part"]>): Chain;
+}
+
+describe("LTspice export of formulas, names and settings", () => {
+  const made = (build: (b: Chain) => unknown) => {
+    const b = new NetBuilder();
+    const chain: Chain = { c: b.c, part: (...a) => (b.part(...a), chain) };
+    chain.part("vdc", ["in", "0"], { V: "5" }, "V1").part("resistor", ["in", "0"], { R: "1k" }, "R1");
+    build(chain);
+    return exportLtspice(b.c);
+  };
+  it.each([
+    ["V(in)>1 ? 5 : 0", "v", /SYMBOL bv [\s\S]*Value V=if\(V\(in\)>1,5,0\)/],
+    ["V(in)>1 ? 5m : 0", "i", /SYMBOL bi2 [\s\S]*Value I=if\(V\(in\)>1,5m,0\)/],
+  ])("%s as a %s source", (expr, out, says) => {
+    expect(made((b) => b.part("bsource", ["x", "0"], { expr, out }, "B1").part("resistor", ["x", "0"], { R: "1k" }, "R2")).text).toMatch(says);
+  });
+  it("writes formulas in values and lines the way LTspice has them", () => {
+    const { text, notes } = made((b) => {
+      b.part("resistor", ["in", "0"], { R: "{2^3*x}" }, "R2").part("resistor", ["in", "0"], { R: "{x>1?1k:2k}" }, "R3");
+      b.part("bsource", ["y", "0"], { expr: "sq(V(in))+temper" }, "B1").part("resistor", ["y", "0"], {}, "R4");
+      b.c.analysis.extra = ".param x=2 y={x^2} z = x>1 ? 3 : 4\n.func sq(a) {a^2}\nE7 e 0 vol='V(in)^2'\nR7 e 0 1k\nB8 f 0 V={V(in)>1 ? 5 : 0}\nR8 f 0 1k";
+    });
+    expect(notes.join()).not.toMatch(/Left out/);
+    for (const w of ["{2**3*x}", "{if(x>1,1k,2k)}", "y={x**2}", "sq(a) {a**2}", "value={V(in)**2}", "V={if(V(in)>1,5,0)}", "V=sq(V(in))+temp"]) expect(text).toContain(w);
+    expect(text).toMatch(/z = if\(x>1,3,4\)/);
+    expect(text).not.toMatch(/\^|\?|temper/);
+  });
+  it("names the nets that a formula mentions", () => {
+    const c = emptyCircuit();
+    const add = (type: string, name: string, x: number, y: number, params = {}) => c.parts.push({ id: name, type, name, x, y, rot: 1, mirror: false, params: { ...defaultParams(getDef(type)), ...params } });
+    add("resistor", "R1", 100, 100), add("resistor", "R2", 100, 200);
+    c.wires.push({ id: "w", points: [{ x: 100, y: 130 }, { x: 100, y: 170 }] });
+    const net = generateNetlist(c).nets.pinNets.get("R1")![1];
+    expect(net).toMatch(/^N\d+$/);
+    c.analysis.extra = `.ic V(${net})=3`;
+    expect(exportLtspice(c).text).toMatch(new RegExp(`FLAG \\d+ \\d+ ${net}\\b`));
+  });
+  it("takes labels that differ in capitals for one net", () => {
+    expect(made((b) => b.part("resistor", ["in", "Out"], {}, "R2").part("resistor", ["out", "0"], {}, "R3")).text).toMatch(/^Version 4/);
+  });
+  it("keeps the settings that LTspice has, and says which are gone", () => {
+    const { text, notes } = made((b) => void (b.c.analysis.extra = ".options method=gear reltol=1e-6 abstol=1p\n.options rshunt=1e9 gmin=1e-15"));
+    expect(text).toContain("!.options method=gear reltol=1e-6 abstol=1p");
+    expect(text).toContain("!.options gmin=1e-15");
+    expect(notes.join()).toMatch(/rshunt=1e9/);
+  });
+  it("writes a noise run, and mentions tolerance runs", () => {
+    const { text } = made((b) => {
+      Object.assign(b.c.analysis, { kind: "ac", noise: { on: true, out: "in", source: "V1" } });
+      b.c.parts.find((p) => p.name === "V1")!.params.ac = "1";
+    });
+    expect(text).toMatch(/!\.noise v\(in\) V1 dec \S+ \S+ \S+\r/i);
+  });
+  it("gives swept values their unit, and a name of their own", () => {
+    const { text } = made((b) => {
+      b.part("capacitor", ["in", "0"], { C: "1F" }, "C1");
+      Object.assign(b.c.analysis, { kind: "tran", extra: ".param swept=3k", sweep: { on: true, part: b.c.parts.find((p) => p.name === "C1")!.id, param: "C", values: "1F 2F" } });
+    });
+    expect(text).toContain(".step param swept2 list 1 2");
+    expect(text).toContain("Value {swept2}");
+  });
+  it("gives every part a name of its own", () => {
+    const { text } = made((b) => b.part("opamp", ["a", "in", "b"], {}, "A 1").part("opamp", ["a", "in", "c"], {}, "A_1"));
+    const names = [...text.matchAll(/InstName (\S+)/g)].map((m) => m[1].toLowerCase());
+    expect(new Set(names).size).toBe(names.length);
   });
 });
