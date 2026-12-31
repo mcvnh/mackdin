@@ -1,5 +1,5 @@
 /**
- * Modules an ESP32 talks to over I2C: two displays, sensors for temperature, motion and current, and a clock. Here is what they
+ * Modules an ESP32 talks to over I2C: two displays, sensors for the weather, motion and current, and a clock. Here is what they
  * are to the circuit: a load on the supply and a pull-up on each wire of the bus. What they answer is in src/board/i2c.ts.
  */
 import type { EmitCtx, PartDef } from "./types";
@@ -12,7 +12,8 @@ export const LCD = "lcd1602";
 export const MPU = "mpu6050";
 export const INA = "ina219";
 export const RTC = "ds3231";
-export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD, MPU, INA, RTC]);
+export const BME = "bme280";
+export const I2C_TYPES: ReadonlySet<string> = new Set([OLED, LM75, LCD, MPU, INA, RTC, BME]);
 /** The pins of each, by what they are for. */
 export const I2C_PINS: Record<string, { gnd: number; vcc: number; scl: number; sda: number }> = {
   [OLED]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
@@ -20,11 +21,12 @@ export const I2C_PINS: Record<string, { gnd: number; vcc: number; scl: number; s
   [MPU]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
   [INA]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
   [RTC]: { gnd: 0, vcc: 1, scl: 2, sda: 3 },
+  [BME]: { vcc: 0, gnd: 1, scl: 2, sda: 3 },
   // in the order on its backpack
   [LCD]: { gnd: 0, vcc: 1, sda: 2, scl: 3 },
 };
 /** Its address on the bus. */
-export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27, [MPU]: 0x68, [INA]: 0x40, [RTC]: 0x68 }[p.type] || 0x48;
+export const i2cAddress = (p: PartInstance) => parseInt(p.params.addr ?? "", 16) || { [OLED]: 0x3c, [LCD]: 0x27, [MPU]: 0x68, [INA]: 0x40, [RTC]: 0x68, [BME]: 0x76 }[p.type] || 0x48;
 /** An LCD made for 5 V, as most are: at 3.3 V its text is too faint to read. */
 export const lcdNeeds5V = (p: PartInstance) => p.params.supply === "5";
 
@@ -201,4 +203,31 @@ export const ds3231: PartDef = {
   summary: () => "",
   // about 2 mA, most of it for the light on the module
   spice: module(1800, 4700),
+};
+
+const BME_NAMES = ["VIN", "GND", "SCL", "SDA"];
+
+export const bme280: PartDef = {
+  type: BME,
+  title: "Weather sensor (BME280, I2C)",
+  category: "Sensors",
+  prefix: "U",
+  keywords: ["bme280", "bmp280", "bosch", "weather", "temperature", "humidity", "pressure", "barometer", "altitude", "altimeter", "i2c", "esp32"],
+  description:
+    "Temperature, humidity and air pressure from one small module, read by an ESP32 board over I2C. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VIN to 3V3. Drag its sliders while the program runs. It sleeps after power-up: write to registers 0xF2 and then 0xF4 to start it, and give it about 10 ms for a measurement. What it gives are raw numbers. A driver works out the real ones with the calibration that each chip carries in its registers 0x88 to 0xA1 and 0xE1 to 0xE7. The example has a small driver, and the usual ones for MicroPython work too. Its filter isn't simulated, and it has no noise. A BMP280 is the same without humidity.",
+  pins: BME_NAMES.map((name, k) => ({ name, x: X[k], y: 40 })),
+  box: { x: -40, y: -20, w: 80, h: 60 },
+  symbol: {
+    paths: ["M-40 -20H40V25H-40Z", ...X.map((x) => `M${x} 25V40`)],
+    texts: [...X.map((x, k) => ({ x, y: 21, t: BME_NAMES[k], size: 6 })), { x: 0, y: -2, t: "BME280", size: 9 }],
+  },
+  params: [
+    { key: "temp", label: "Temperature", default: "22", unit: "°C", kind: "range", min: -40, max: 85 },
+    { key: "hum", label: "Humidity", default: "45", unit: "%", kind: "range", min: 0, max: 100 },
+    { key: "press", label: "Air pressure", default: "1013", unit: "hPa", kind: "range", min: 300, max: 1100 },
+    address(["0x76", "0x77"]),
+  ],
+  summary: () => "",
+  // at most 0.7 mA while it measures
+  spice: module(6800, 10e3),
 };

@@ -5,7 +5,7 @@
  */
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit, PartInstance } from "../model/types";
-import { I2C_PINS, I2C_TYPES, i2cAddress, INA, INA_PINS, LCD, lcdNeeds5V, MPU, OLED, RTC } from "../parts/i2c";
+import { BME, I2C_PINS, I2C_TYPES, i2cAddress, INA, INA_PINS, LCD, lcdNeeds5V, MPU, OLED, RTC } from "../parts/i2c";
 
 import { Lcd1602 } from "./hd44780";
 
@@ -393,6 +393,122 @@ export class Ds3231 implements Device {
   }
 }
 
+/** Calibration of the simulated BME280: typical numbers, in the chip's own units. */
+const CAL = { T: [27504, 26435, -1000], P: [36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000], H: [75, 370, 0, 313, 50, 30] };
+
+/** Bosch's formulas from raw numbers to real ones (data sheet BST-BME280-DS001, 8.1), with the fine temperature t. */
+export const bmeFine = (adc: number) => {
+  const [t1, t2, t3] = CAL.T;
+  return Math.trunc((adc / 16384 - t1 / 1024) * t2 + (adc / 131072 - t1 / 8192) ** 2 * t3);
+};
+export function bmePressure(adc: number, t: number): number {
+  const [p1, p2, p3, p4, p5, p6, p7, p8, p9] = CAL.P;
+  let a = t / 2 - 64000;
+  const b = ((a * a * p6) / 32768 + a * p5 * 2) / 4 + p4 * 65536;
+  a = (1 + ((p3 * a * a) / 524288 + p2 * a) / 524288 / 32768) * p1;
+  const p = ((1048576 - adc - b / 4096) * 6250) / a;
+  return p + ((p9 * p * p) / 2147483648 + (p * p8) / 32768 + p7) / 16;
+}
+export function bmeHumidity(adc: number, t: number): number {
+  const [h1, h2, h3, h4, h5, h6] = CAL.H;
+  const x = t - 76800;
+  const h = (adc - (h4 * 64 + (h5 / 16384) * x)) * ((h2 / 65536) * (1 + (h6 / 67108864) * x * (1 + (h3 / 67108864) * x)));
+  return h * (1 - (h1 * h) / 524288);
+}
+/** The raw number below 2^bits that a formula turns into the value: up says that it rises with it. */
+function rawFor(value: number, bits: number, f: (adc: number) => number, up = true): number {
+  let [lo, hi] = [0, 2 ** bits - 1];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (f(mid) < value === up) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && Math.abs(f(lo - 1) - value) < Math.abs(f(lo) - value) ? lo - 1 : lo;
+}
+
+export class Bme280 implements Device {
+  private at = 0;
+  private regs = new Uint8Array(256);
+  /** when the measurement that is under way will be ready (s) */
+  private ready: number | null = null;
+  /** humidity's setting takes hold only with the next write to 0xF4 */
+  private humidity = 0;
+
+  constructor() {
+    this.reset();
+  }
+
+  private reset() {
+    const r = this.regs.fill(0);
+    const word = (at: number, v: number) => r.set([v & 0xff, (v >> 8) & 0xff], at);
+    [...CAL.T, ...CAL.P].forEach((v, k) => word(0x88 + 2 * k, v));
+    const [h1, h2, h3, h4, h5, h6] = CAL.H;
+    r[0xa1] = h1;
+    word(0xe1, h2);
+    r.set([h3, h4 >> 4, (h4 & 15) | ((h5 & 15) << 4), h5 >> 4, h6 & 0xff], 0xe3);
+    r[0xd0] = 0x60;
+    r[0xf7] = r[0xfa] = r[0xfd] = 0x80;
+    this.ready = null;
+    this.humidity = 0;
+  }
+
+  private get mode() {
+    return this.regs[0xf4] & 3;
+  }
+
+  /** Finish a measurement whose time is over; in normal mode it then keeps on measuring. */
+  private update(p: PartInstance, now: number) {
+    if (this.ready !== null && now >= this.ready - 1e-9) {
+      this.ready = null;
+      this.measure(p);
+      if (this.mode !== 3) this.regs[0xf4] &= ~3;
+    } else if (this.ready === null && this.mode === 3) this.measure(p);
+    this.regs[0xf3] = this.ready === null ? 0 : 8;
+  }
+
+  private measure(p: PartInstance) {
+    const of = (key: string, min: number, max: number) => Math.max(min, Math.min(max, Number(p.params[key]) || 0));
+    const c = this.regs[0xf4];
+    const t = rawFor(of("temp", -40, 85) * 5120, 20, bmeFine);
+    const fine = bmeFine(t);
+    const long = (at: number, v: number) => this.regs.set([v >> 12, (v >> 4) & 0xff, (v & 15) << 4], at);
+    // what is switched off gives a fixed number
+    long(0xfa, c >> 5 ? t : 0x80000);
+    long(0xf7, (c >> 2) & 7 ? rawFor(of("press", 300, 1100) * 100, 20, (a) => bmePressure(a, fine), false) : 0x80000);
+    const h = this.humidity ? rawFor(of("hum", 0, 100), 16, (a) => bmeHumidity(a, fine)) : 0x8000;
+    this.regs.set([h >> 8, h & 0xff], 0xfd);
+  }
+
+  write(b: Uint8Array, p: PartInstance, { now }: Around) {
+    this.update(p, now);
+    if (!b.length) return;
+    this.at = b[0];
+    // a register and its value, in turns
+    for (let k = 0; k + 1 < b.length; k += 2) {
+      const [r, v] = [b[k], b[k + 1]];
+      if (r === 0xe0 && v === 0xb6) this.reset();
+      else if (r === 0xf2 || r === 0xf5) this.regs[r] = v;
+      else if (r === 0xf4) {
+        this.regs[r] = v;
+        this.humidity = this.regs[0xf2] & 7;
+        // its typical time: 1 ms, and 2 ms for each sample of each quantity
+        const samples = (n: number) => (n ? 1 << (Math.min(n, 5) - 1) : 0);
+        const [ts, ps, hs] = [v >> 5, (v >> 2) & 7, this.humidity].map(samples);
+        this.ready = this.mode ? now + (1 + 2 * ts + (ps && 2 * ps + 0.5) + (hs && 2 * hs + 0.5)) * 1e-3 : null;
+      }
+    }
+  }
+
+  read(n: number, p: PartInstance, { now }: Around) {
+    this.update(p, now);
+    return Uint8Array.from({ length: n }, () => {
+      const v = this.regs[this.at];
+      this.at = (this.at + 1) & 0xff;
+      return v;
+    });
+  }
+}
+
 /** What each module is to the bus. */
 const MAKE: Record<string, () => Device> = {
   [OLED]: () => new Ssd1306(),
@@ -400,6 +516,7 @@ const MAKE: Record<string, () => Device> = {
   [MPU]: () => new Mpu6050(),
   [INA]: () => new Ina219(),
   [RTC]: () => new Ds3231(),
+  [BME]: () => new Bme280(),
 };
 
 /** At this supply (V) nobody can read what is on an LCD. */

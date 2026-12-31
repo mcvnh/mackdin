@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 44 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 45 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -654,6 +654,24 @@ Things to try:
 - Close S1: the current and the power double.
 - Swap the wires at VIN+ and VIN−: the current turns negative.
 - Lower V1 to 6 V. The simulated lamp is a plain resistor, so the power falls to a quarter; a real filament is colder then and takes more.
+
+### ESP32: altimeter
+
+**Id** `esp32-altimeter`
+
+The height comes from the pressure by the formula of the standard atmosphere: 44330 m × (1 − (p / p0)^0.1903). At 955 hPa that is 497 m.
+
+p0 is the pressure at sea level, and the weather changes it by ±30 hPa: that is 250 m. An altimeter is therefore set at a known height before a walk.
+
+The sensor gives raw numbers. Each chip was measured at the factory and carries its own calibration, which the driver in bme280.py reads once and then uses.
+
+The driver starts one measurement and waits 10 ms for it. The chip sleeps in between, so that it doesn't warm itself.
+
+Things to try:
+
+- Set the pressure to 337 hPa: the top of Mount Everest.
+- Take out the 10 ms: the program then shows the measurement before.
+- Show how far it has climbed since the program started.
 
 ### ESP32: clock with a battery
 

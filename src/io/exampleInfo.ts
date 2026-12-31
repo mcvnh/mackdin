@@ -382,6 +382,20 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Lower V1 to 6 V. The simulated lamp is a plain resistor, so the power falls to a quarter; a real filament is colder then and takes more.",
     ],
   },
+  "esp32-altimeter": {
+    group: "Programmable board",
+    details: [
+      "The height comes from the pressure by the formula of the standard atmosphere: 44330 m × (1 − (p / p0)^0.1903). At 955 hPa that is 497 m.",
+      "p0 is the pressure at sea level, and the weather changes it by ±30 hPa: that is 250 m. An altimeter is therefore set at a known height before a walk.",
+      "The sensor gives raw numbers. Each chip was measured at the factory and carries its own calibration, which the driver in bme280.py reads once and then uses.",
+      "The driver starts one measurement and waits 10 ms for it. The chip sleeps in between, so that it doesn't warm itself.",
+    ],
+    tryIt: [
+      "Set the pressure to 337 hPa: the top of Mount Everest.",
+      "Take out the 10 ms: the program then shows the measurement before.",
+      "Show how far it has climbed since the program started.",
+    ],
+  },
   "esp32-clock": {
     group: "Programmable board",
     details: [

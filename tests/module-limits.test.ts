@@ -15,7 +15,7 @@ const at = (p: PartInstance, supply: number) => stressOverload(p, stressesOf(p).
 
 describe("limits of modules and chips", () => {
   it("warns about too much supply, and a reversed one", () => {
-    for (const type of ["ds18b20", "dht", "sonar", "lcd1602", "oled", "lm75", "ina219", "ds3231"]) {
+    for (const type of ["ds18b20", "dht", "sonar", "lcd1602", "oled", "lm75", "ina219", "ds3231", "bme280"]) {
       expect(at(part(type), 3.3), type).toBe("");
       expect(at(part(type), 5.1), type).toBe("");
       expect(at(part(type), 12), type).toMatch(/12 V on its supply, over/);

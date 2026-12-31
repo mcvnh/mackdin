@@ -141,6 +141,14 @@ print(x / 16384, y / 16384, z / 16384)  # in g: 0, 0, 1 when it lies flat
 - The registers 0x1B and 0x1C set its ranges: up to 2000 °/s and 16 g.
 - A real one has noise and an offset. The simulated one has neither.
 
+## Weather and height
+
+The **Weather sensor (BME280)** measures temperature, humidity and air pressure. Connect it like the display. Example: **ESP32: altimeter**, which has a small driver you can copy.
+
+- It answers at 0x76, or 0x77, as set in its properties.
+- It gives raw numbers. A driver turns them into real ones, with the calibration stored in the chip. The usual MicroPython drivers for the BME280 work: add one to your program as a [file](#use-a-library).
+- It needs about 10 ms for a measurement. Read sooner, and you get the one before.
+
 ## Current and power
 
 The **Current sensor (INA219)** measures the current through a wire and the voltage at its end. Put it in the plus wire of a load: the supply on **VIN+**, the load on **VIN−**. Connect the other pins like the display's. Example: **ESP32: power meter**.

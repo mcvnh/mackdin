@@ -2,14 +2,14 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 121 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 122 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
 - [Switches](#switches): 13
 - [Sources](#sources): 12
-- [Sensors](#sensors): 11
+- [Sensors](#sensors): 12
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
@@ -620,6 +620,19 @@ A digital temperature sensor on a small module, read by an ESP32 board over I2C.
 | --- | --- | --- | --- | --- |
 | Temperature | `temp` | `25` | °C | Slider, -40 to 125 |
 | I2C address | `addr` | `0x48` |  | One of `0x48`, `0x49`, `0x4A`, `0x4B`, `0x4C`, `0x4D`, `0x4E`, `0x4F` |
+
+### Weather sensor (BME280, I2C)
+
+Temperature, humidity and air pressure from one small module, read by an ESP32 board over I2C. Connect SCL and SDA to two of the board's pins, such as 22 and 21, and VIN to 3V3. Drag its sliders while the program runs. It sleeps after power-up: write to registers 0xF2 and then 0xF4 to start it, and give it about 10 ms for a measurement. What it gives are raw numbers. A driver works out the real ones with the calibration that each chip carries in its registers 0x88 to 0xA1 and 0xE1 to 0xE7. The example has a small driver, and the usual ones for MicroPython work too. Its filter isn't simulated, and it has no noise. A BMP280 is the same without humidity.
+
+**Type** `bme280` · **Pins** `VIN`, `GND`, `SCL`, `SDA`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Temperature | `temp` | `22` | °C | Slider, -40 to 85 |
+| Humidity | `hum` | `45` | % | Slider, 0 to 100 |
+| Air pressure | `press` | `1013` | hPa | Slider, 300 to 1100 |
+| I2C address | `addr` | `0x76` |  | One of `0x76`, `0x77` |
 
 ### Motion sensor (MPU-6050, I2C)
 

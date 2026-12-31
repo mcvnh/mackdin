@@ -53,14 +53,14 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-121 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+122 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
 | Passive | Resistor, capacitor, electrolytic capacitor, inductor, potentiometer (live slider), transformer, quartz crystal, lamp, fuse (blows when overloaded), varistor (surge protection), buzzer, loudspeaker, DC motor (electrical and mechanical model), 2-speed self-parking wiper motor, mains appliance by rated power and power factor (inductive loads lag) |
 | Switches | SPST, SPDT, push buttons (NO and NC, press and hold, or a timed press in a transient run), relays (SPDT changeover and SPST), voltage-controlled switch, 2-pole 4-way rotary switch with named positions, keypad, rotary encoder, joystick, circuit breaker (thermal and magnetic trip, curves B/C/D), RCD (trips on 30 mA leaking to earth) |
 | Sources | DC, sine, mains (220 V RMS by default: its RMS value in live simulation, the sine wave in a transient run), pulse, piecewise-linear, exponential, split supply (±V), current sources (DC, sine, pulse, piecewise-linear), batteries (AA, AAA, 9 V, Li-ion, coin cell, 12 V lead-acid, or custom, all with internal resistance) |
-| Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor, I2C temperature sensor (LM75A), motion sensor (MPU-6050), current sensor (INA219), motion detector (PIR), distance sensor (HC-SR04), DHT22 and DS18B20 thermometers |
+| Sensors | LDR with a light slider, NTC thermistor with a temperature slider, photodiode, phototransistor, I2C temperature sensor (LM75A), weather sensor (BME280), motion sensor (MPU-6050), current sensor (INA219), motion detector (PIR), distance sensor (HC-SR04), DHT22 and DS18B20 thermometers |
 | Semiconductors | Diodes (1N4148, 1N4001…), Zener, Schottky, bridge rectifier, LEDs, RGB LED, 7-segment display, NPN/PNP BJTs and N/P MOSFETs with vendor models (including the IRLZ44N, IRF540N, AO3400A, IRF9540N and AO3401A power MOSFETs), N/P JFETs, thyristor (SCR), TRIAC, DIAC |
 | Amplifiers | Ideal and rail-limited op-amps, LM358, LM741, TL072, MCP6002 (gain-bandwidth, slew rate, swing, offset), comparator |
 | ICs | 555 timer, 78xx, LM317 and AMS1117 regulators, TL431 adjustable reference, motor driver (L298N or TB6612), optocoupler, ESP32 board you program in MicroPython, I2C OLED display, 16×2 LCD and battery clock (DS3231) |
@@ -259,7 +259,7 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 44 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 45 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
@@ -375,7 +375,7 @@ npx wrangler deploy
 
 ## Limitations
 
-- 121 built-in parts, plus the ones you make or import. There is no community part library yet.
+- 122 built-in parts, plus the ones you make or import. There is no community part library yet.
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Without an account, saved circuits live in one browser, so use Export all and Import to move them. A circuit open in two tabs or devices doesn't update live: if it was changed elsewhere, Save asks which version to keep.
 

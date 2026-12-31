@@ -163,6 +163,76 @@ while True:
     time.sleep_ms(200)
 `;
 
+const ALTIMETER = `from machine import Pin, I2C
+from ssd1306 import SSD1306_I2C
+from bme280 import BME280
+import time
+
+i2c = I2C(0, scl=Pin(22), sda=Pin(21), freq=400000)
+oled = SSD1306_I2C(128, 64, i2c)
+sensor = BME280(i2c)
+sea = 1013.25  # air pressure at sea level today, in hPa
+
+while True:
+    temp, hum, press = sensor.read()
+    height = 44330 * (1 - (press / sea) ** 0.1903)
+    oled.fill(0)
+    oled.text("%6.1f C" % temp, 0, 0)
+    oled.text("%6.1f %%" % hum, 0, 14)
+    oled.text("%6.1f hPa" % press, 0, 28)
+    oled.text("%6.0f m high" % height, 0, 48)
+    oled.show()
+    time.sleep_ms(200)
+
+# file: bme280.py
+import struct, time
+
+class BME280:
+    """Reads a BME280 with Bosch's formulas for whole numbers."""
+    def __init__(self, i2c, addr=0x76):
+        self.i2c, self.addr = i2c, addr
+        a = i2c.readfrom_mem(addr, 0x88, 26)
+        b = i2c.readfrom_mem(addr, 0xE1, 7)
+        self.T = struct.unpack("<Hhh", a[:6])
+        self.P = struct.unpack("<Hhhhhhhhh", a[6:24])
+        h2, h3 = struct.unpack("<hB", b[:3])
+        h4 = struct.unpack("b", b[3:4])[0] * 16 | b[4] & 15
+        h5 = struct.unpack("b", b[5:6])[0] * 16 | b[4] >> 4
+        self.H = (a[25], h2, h3, h4, h5, struct.unpack("b", b[6:7])[0])
+
+    def read(self):
+        """Temperature (C), humidity (%) and pressure (hPa)."""
+        self.i2c.writeto_mem(self.addr, 0xF2, b"\\x01")  # humidity, one sample
+        self.i2c.writeto_mem(self.addr, 0xF4, b"\\x25")  # and the others: measure once
+        time.sleep_ms(10)
+        d = self.i2c.readfrom_mem(self.addr, 0xF7, 8)
+        adc_p = d[0] << 12 | d[1] << 4 | d[2] >> 4
+        adc_t = d[3] << 12 | d[4] << 4 | d[5] >> 4
+        adc_h = d[6] << 8 | d[7]
+        t1, t2, t3 = self.T
+        x = (adc_t >> 4) - t1
+        t = (((adc_t >> 3) - (t1 << 1)) * t2 >> 11) + ((x * x >> 12) * t3 >> 14)
+        return t / 5120, self.humidity(adc_h, t), self.pressure(adc_p, t)
+
+    def pressure(self, adc, t):
+        p1, p2, p3, p4, p5, p6, p7, p8, p9 = self.P
+        a = t - 128000
+        b = a * a * p6 + (a * p5 << 17) + (p4 << 35)
+        a = (a * a * p3 >> 8) + (a * p2 << 12)
+        a = ((1 << 47) + a) * p1 >> 33
+        p = (((1048576 - adc) << 31) - b) * 3125 // a
+        p = ((p + (p9 * (p >> 13) * (p >> 13) >> 25) + (p8 * p >> 19)) >> 8) + (p7 << 4)
+        return p / 25600
+
+    def humidity(self, adc, t):
+        h1, h2, h3, h4, h5, h6 = self.H
+        x = t - 76800
+        y = ((x * h6 >> 10) * ((x * h3 >> 11) + 32768) >> 10) + 2097152
+        x = ((adc << 14) - (h4 << 20) - h5 * x + 16384 >> 15) * (y * h2 + 8192 >> 14)
+        x -= ((x >> 15) * (x >> 15) >> 7) * h1 >> 4
+        return max(0, min(419430400, x)) / 4194304
+`;
+
 const POWER_METER = `from machine import Pin, I2C
 from ssd1306 import SSD1306_I2C
 import struct, time
@@ -1699,6 +1769,27 @@ export const EXAMPLES: Example[] = [
       const l2 = b.add("lamp", 800, 90, { rot: 1, name: "LA2" });
       b.wire([ina, 4], [sw, 0]).wire({ x: 680, y: 30 }, [l1, 0]).wire([sw, 1], [l2, 0]);
       for (const l of [l1, l2]) b.wire([l, 1], [b.add("ground", b.pin([l, 1]).x, 150), 0]);
+      b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-altimeter",
+    title: "ESP32: altimeter",
+    blurb: "Air gets thinner with height, by about 12 Pa for each metre near the sea. A BME280 measures the pressure, and the program works out how high it is. Drag U3's air pressure down and climb a mountain.",
+    build() {
+      const b = new CircuitBuilder("ESP32: altimeter");
+      const u = b.add("esp32", 240, 220, { params: { code: ALTIMETER } });
+      const oled = b.add("oled", 420, 30);
+      const bme = b.add("bme280", 580, 40, { params: { temp: "14", hum: "60", press: "955" } });
+      b.wire([u, gpio(22)], [oled, 2]).wire([u, gpio(21)], [oled, 3]);
+      b.wire({ x: 430, y: 150 }, [bme, 2]).wire({ x: 450, y: 180 }, [bme, 3]);
+      for (const [g, v] of [[[oled, 0], [oled, 1]], [[bme, 1], [bme, 0]]] as [string, number][][]) {
+        const at = b.pin(g);
+        b.wire(g, [b.add("ground", at.x, at.y + 20), 0]);
+        b.add("label", b.pin(v).x, b.pin(v).y, { rot: 1, params: { net: "3V3" } });
+      }
       b.add("label", 170, 130, { rot: 2, params: { net: "3V3" } });
       b.wire([u, GND_LEFT], [b.add("ground", 130, 380), 0]);
       return b.analysis({ kind: "op" }).c;

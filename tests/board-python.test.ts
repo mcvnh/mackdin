@@ -1481,6 +1481,31 @@ print(reg(2) & 1)`);
     expect(out).toEqual(["-20000", "-4000 2550", "1"]);
   });
 
+  it("measures the weather, by Bosch's formulas, after the time it needs", async () => {
+    const code = EXAMPLES.find((e) => e.id === "esp32-altimeter")!.build().parts.find((p) => p.type === "esp32")!.params.code;
+    const driver = code.slice(code.indexOf("# file: bme280.py"));
+    for (const [temp, hum, press] of [["22", "45", "1013"], ["-20", "80", "300"], ["60", "5", "1100"], ["0", "100", "700"]]) {
+      const c = board((b) => void b.part("bme280", ["v", "0", "scl", "sda"], { temp, hum, press }));
+      const { out, error } = await run(c, `${HEAD}from bme280 import BME280
+s = BME280(i2c)
+print(hex(get(0x76, 0xD0, 1)[0]), get(0x76, 0xF7, 8))
+t, h, p = s.read()
+print("%.2f %.1f %.1f" % (t, h, p))
+i2c.writeto_mem(0x76, 0xF2, b"\\x00"); i2c.writeto_mem(0x76, 0xF4, b"\\x25")
+a = get(0x76, 0xFD, 2), get(0x76, 0xF3, 1)[0]
+time.sleep_ms(10); print(a[0] != get(0x76, 0xFD, 2), a[1], get(0x76, 0xFD, 2), get(0x76, 0xF4, 1)[0])
+${driver}`);
+      expect(error).toBeNull();
+      expect(out[0]).toBe("0x60 b'\\x80\\x00\\x00\\x80\\x00\\x00\\x80\\x00'");
+      const got = out[1].split(" ").map(Number);
+      expect(got[0]).toBeCloseTo(Number(temp), 1);
+      expect(Math.abs(got[1] - Number(hum))).toBeLessThan(0.15);
+      expect(got[2]).toBeCloseTo(Number(press), 0);
+      // humidity switched off: its number is fixed; the chip is asleep again
+      expect(out[2]).toBe("True 8 b'\\x80\\x00' 36");
+    }
+  });
+
   it("tells the time, counts on, and rolls over", async () => {
     const c = board((b) => void b.part("ds3231", ["0", "v", "scl", "sda"], { start: "set", time: "2028-02-28 23:59:58" }));
     const { out, error } = await run(c, `${HEAD}def now(): return " ".join("%02x" % b for b in get(0x68, 0, 7))
