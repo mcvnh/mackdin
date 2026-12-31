@@ -3706,7 +3706,7 @@ textarea.note-input {
   display: none;
 }
 
-/* the first screen: what it is, beside a circuit that's running */
+/* the first screen: what it is, beside the video that shows it */
 .lp-hero {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -3754,11 +3754,25 @@ textarea.note-input {
   background: var(--flow-dot);
 }
 
+/* the feature video */
+.lp-tour {
+  min-width: 0;
+}
+.lp-tour video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #04211d;
+  border-radius: 10px;
+}
+.lp-tour .btn {
+  margin-top: 12px;
+}
+
 /* the live demo */
 .lp-demo-wrap {
-  min-width: 0;
   outline: none;
-  scroll-margin-top: calc(var(--lp-nav-h) + 20px);
 }
 .lp-demo-frame {
   position: relative;
@@ -4245,7 +4259,7 @@ textarea.note-input {
     display: block;
     padding-block: 40px 52px;
   }
-  .lp-demo-wrap {
+  .lp-tour {
     margin-top: 36px;
   }
   .lp-split {

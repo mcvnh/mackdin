@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactEventHandler, type RefObject } from "react";
 import { Canvas } from "../editor/Canvas";
 import { CircuitPreview } from "../editor/CircuitPreview";
 import { BottomPanel } from "../results/Results";
@@ -98,6 +98,11 @@ const VIDEOS: Video[] = [
   },
 ];
 
+/**
+ * The narrated tour at the top of the page: the 60-second feature video, made smaller for the web with
+ * ffmpeg -i <video> -vf scale=1280:-2 -c:v libx264 -preset veryslow -crf 27 -c:a aac -b:a 112k -movflags +faststart
+ */
+const TOUR_VIDEO = { src: "/videos/mackdin.mp4", poster: "/videos/mackdin.jpg" };
 /** The board layouts (scripts/demo-boards.mjs). index.html describes this recording to search engines. */
 /** Made by scripts/demo-esp32.mjs. */
 const ESP32_VIDEO = { src: "/videos/esp32.mp4", poster: "/videos/esp32.jpg" };
@@ -228,13 +233,19 @@ export function Landing() {
               </a>
             </div>
           </header>
-          <section id="demo" className="lp-demo-wrap" ref={demoRef} tabIndex={-1} aria-label="Live demo">
-            <Demo id={demo} onPick={setDemo} />
-            <p className="lp-demo-foot">
-              <span className="lp-flow-key" aria-hidden /> The moving dots are current, flowing from + to −.
-            </p>
-          </section>
+          <Tour />
         </div>
+
+        <section id="demo" className="lp-section lp-band lp-demo-wrap" ref={demoRef} tabIndex={-1} aria-label="Live demo">
+          <div className="lp-head">
+            <h2>Try it right here</h2>
+            <p>A live circuit, simulated in this page. Pick one here, or any example from the gallery below.</p>
+          </div>
+          <Demo id={demo} onPick={setDemo} />
+          <p className="lp-demo-foot">
+            <span className="lp-flow-key" aria-hidden /> The moving dots are current, flowing from + to −.
+          </p>
+        </section>
 
         <section id="program" className="lp-section">
           <div className="lp-head">
@@ -507,23 +518,54 @@ function Finale() {
   );
 }
 
-/** A recording, playing (muted, looping) while it is on screen, unless the visitor prefers reduced motion. */
-function Recording({ src, poster, label }: { src: string; poster: string; label: string }) {
+/** The feature video: it plays silently by itself, and from the start with its narration when asked. */
+function Tour() {
   const ref = useRef<HTMLVideoElement>(null);
+  const [sound, setSound] = useState(false);
+  const listen = () => {
+    const v = ref.current;
+    if (!v) return;
+    v.muted = false;
+    v.loop = false;
+    v.currentTime = 0;
+    void v.play().catch(() => {});
+  };
+  return (
+    <div className="lp-tour">
+      <Recording ref={ref} {...TOUR_VIDEO} onVolumeChange={(e) => setSound(!e.currentTarget.muted)} label="MackDin in 60 seconds: a narrated tour of the editor, from a first circuit to an ESP32 program and a finished board" />
+      <button className="btn" onClick={listen}>
+        {sound ? "Play from the start" : "Watch with sound (1 min)"}
+      </button>
+    </div>
+  );
+}
+
+/** A recording, playing (muted, looping) while it is on screen, unless the visitor prefers reduced motion. */
+function Recording({ src, poster, label, ref: given, onVolumeChange }: { src: string; poster: string; label: string; ref?: RefObject<HTMLVideoElement | null>; onVolumeChange?: ReactEventHandler<HTMLVideoElement> }) {
+  const own = useRef<HTMLVideoElement>(null);
+  const ref = given ?? own;
   useEffect(() => {
     const v = ref.current;
     if (!v || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // one that the visitor paused, or heard to its end, doesn't start again by itself
+    let started = false;
+    let resume = true;
     const io = new IntersectionObserver(
       ([e]) => {
-        if (e.isIntersecting) void v.play().catch(() => {});
-        else v.pause();
+        if (!e.isIntersecting) {
+          if (started) resume = !v.paused;
+          v.pause();
+        } else if (resume) {
+          started = true;
+          void v.play().catch(() => {});
+        }
       },
       { threshold: 0.5 },
     );
     io.observe(v);
     return () => io.disconnect();
   }, []);
-  return <video ref={ref} src={src} poster={poster} width={1920} height={1080} muted loop playsInline controls preload="none" aria-label={label} />;
+  return <video ref={ref} src={src} poster={poster} width={1920} height={1080} muted loop playsInline controls preload="none" aria-label={label} onVolumeChange={onVolumeChange} />;
 }
 
 function Videos() {

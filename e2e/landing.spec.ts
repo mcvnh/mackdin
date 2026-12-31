@@ -73,8 +73,7 @@ test("the home page shows the board layouts, and leads to their guides and a cir
   const src = await build.locator("video").getAttribute("src");
   expect((await request.head(src!)).headers()["content-type"]).toContain("video/mp4");
   const data = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText())["@graph"];
-  const video = data.find((d: { "@type": string }) => d["@type"] === "VideoObject");
-  expect(new URL(video.contentUrl).pathname).toBe(src);
+  const video = data.find((d: { contentUrl?: string }) => d.contentUrl?.endsWith(src!));
   expect((await request.head(new URL(video.thumbnailUrl).pathname)).headers()["content-type"]).toContain("image/jpeg");
 
   await expect(build.getByRole("link", { name: "Try it with the 555 blinker" })).toHaveAttribute("href", "/app?example=555-blinker");
@@ -110,6 +109,8 @@ test("the fuse demo blows its fuse, and it can be replaced", async ({ page }) =>
   const demo = page.locator(".lp-demo-frame");
   const part = (type: string) => demo.locator(`g.part[data-part="${type}"]`);
   const lamps = demo.locator(".led-glow");
+  // the mouse goes by position: bring the demo on screen first, without the page's smooth scrolling
+  await demo.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
   const dblclick = async (type: string) => {
     const b = (await part(type).boundingBox())!;
     await page.mouse.dblclick(b.x + b.width / 2, b.y + b.height / 2);
@@ -128,9 +129,23 @@ test("the fuse demo blows its fuse, and it can be replaced", async ({ page }) =>
   await expect(lamps).toHaveCount(2);
 });
 
-test("the demo is on the first screen, and its tabs work from the keyboard", async ({ page }) => {
+test("the feature video is on the first screen, silent until asked", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.locator(".lp-demo-frame")).toBeInViewport({ ratio: 0.95 });
+  const video = page.locator(".lp-hero video");
+  await expect(video).toBeInViewport({ ratio: 0.95 });
+  await expect(video).toHaveJSProperty("muted", true);
+  const src = (await video.getAttribute("src"))!;
+  expect((await request.head(src)).headers()["content-type"]).toContain("video/mp4");
+  const data = JSON.parse(await page.locator('script[type="application/ld+json"]').innerText())["@graph"];
+  const described = data.find((d: { contentUrl?: string }) => d.contentUrl?.endsWith(src));
+  expect((await request.head(new URL(described.thumbnailUrl).pathname)).headers()["content-type"]).toContain("image/jpeg");
+  await page.getByRole("button", { name: "Watch with sound (1 min)" }).click();
+  await expect(video).toHaveJSProperty("muted", false);
+  await expect(page.getByRole("button", { name: "Play from the start" })).toBeVisible();
+});
+
+test("the demo's tabs work from the keyboard", async ({ page }) => {
+  await page.goto("/");
   await page.getByRole("tab", { name: "LED and switch" }).focus();
   await page.keyboard.press("ArrowRight");
   const fuse = page.getByRole("tab", { name: "Blow a fuse" });
