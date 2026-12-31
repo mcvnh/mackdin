@@ -2455,7 +2455,7 @@ const controlled = (type: string, title: string, prefix: string, desc: string, v
   pins: CS_PINS,
   box: CS_BOX,
   symbol: {
-    paths: [DIAMOND, voltageCtl ? CTL_SIGNS : "M-24 -6V6 M-27 2L-24 6L-21 2", voltageOut ? "M-3 -6H3 M0 -9V-3 M-3 6H3" : "M0 7V-7 M-3 -3L0 -7L3 -3"],
+    paths: [DIAMOND, voltageCtl ? CTL_SIGNS : "M-24 -6V6 M-27 2L-24 6L-21 2", voltageOut ? "M-3 -6H3 M0 -9V-3 M-3 6H3" : "M0 -7V7 M-3 3L0 7L3 3"],
   },
   params: [p("gain", gainLabel, "1", unit)],
   summary: (v) => `×${v.gain}`,
@@ -2468,9 +2468,9 @@ const controlled = (type: string, title: string, prefix: string, desc: string, v
 });
 
 const vcvs = controlled("vcvs", "Voltage-controlled voltage source", "E", "Output voltage = gain × (V(ctl+) − V(ctl−)).", true, true, "Voltage gain");
-const vccs = controlled("vccs", "Voltage-controlled current source", "G", "Output current = gm × (V(ctl+) − V(ctl−)), flowing out of out+ through the external circuit.", false, true, "Transconductance", "S");
+const vccs = controlled("vccs", "Voltage-controlled current source", "G", "Output current = gm × (V(ctl+) − V(ctl−)). It flows as the arrow shows, from out+ through the source to out−, as in SPICE's G element and a transistor's small-signal model: with a load from out+ to a supply or ground, a higher control voltage pulls out+ down. Swap the control pins for the other direction.", false, true, "Transconductance", "S");
 const ccvs = controlled("ccvs", "Current-controlled voltage source", "H", "Output voltage = r × current flowing from ctl+ to ctl− (the control pins act as an ammeter).", true, false, "Transresistance", "Ω");
-const cccs = controlled("cccs", "Current-controlled current source", "F", "Output current = gain × current flowing from ctl+ to ctl− (the control pins act as an ammeter).", false, false, "Current gain");
+const cccs = controlled("cccs", "Current-controlled current source", "F", "Output current = gain × current flowing from ctl+ to ctl− (the control pins act as an ammeter). It flows as the arrow shows, from out+ through the source to out−, as in SPICE's F element and a transistor's collector current. Swap the control pins for the other direction.", false, false, "Current gain");
 
 /* ----------------------------- logic ----------------------------- */
 

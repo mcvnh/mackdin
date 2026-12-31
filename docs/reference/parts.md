@@ -897,7 +897,7 @@ Output voltage = gain × (V(ctl+) − V(ctl−)).
 
 ### Voltage-controlled current source
 
-Output current = gm × (V(ctl+) − V(ctl−)), flowing out of out+ through the external circuit.
+Output current = gm × (V(ctl+) − V(ctl−)). It flows as the arrow shows, from out+ through the source to out−, as in SPICE's G element and a transistor's small-signal model: with a load from out+ to a supply or ground, a higher control voltage pulls out+ down. Swap the control pins for the other direction.
 
 **Type** `vccs` · **Pins** `out+`, `out−`, `ctl+`, `ctl−`
 
@@ -917,7 +917,7 @@ Output voltage = r × current flowing from ctl+ to ctl− (the control pins act 
 
 ### Current-controlled current source
 
-Output current = gain × current flowing from ctl+ to ctl− (the control pins act as an ammeter).
+Output current = gain × current flowing from ctl+ to ctl− (the control pins act as an ammeter). It flows as the arrow shows, from out+ through the source to out−, as in SPICE's F element and a transistor's collector current. Swap the control pins for the other direction.
 
 **Type** `cccs` · **Pins** `out+`, `out−`, `ctl+`, `ctl−`
 
