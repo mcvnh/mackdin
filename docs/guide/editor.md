@@ -36,6 +36,8 @@ Some parts can be used while the circuit is live:
 | Push button | Hold the mouse button down on it |
 | Keypad | Hold the mouse button down on one of its keys |
 | Rotary encoder | Select it and drag its slider. Hold the mouse button down on it to press the knob |
+| Joystick | Select it and drag its two sliders. Hold the mouse button down on it to press the stick |
+| Motion detector (PIR) | Hold the mouse button down on it to move in front of it |
 | Blown fuse | Double-click to replace it |
 | Potentiometer, light sensor (LDR), thermistor | Select it and drag its slider |
 

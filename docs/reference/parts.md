@@ -2,18 +2,18 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 115 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 119 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
 - [Passive](#passive): 17
-- [Switches](#switches): 12
+- [Switches](#switches): 13
 - [Sources](#sources): 12
-- [Sensors](#sensors): 9
+- [Sensors](#sensors): 10
 - [Semiconductors](#semiconductors): 17
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
-- [ICs](#ics): 8
+- [ICs](#ics): 10
 - [Logic](#logic): 21
 - [Probes & wiring](#probes--wiring): 10
 
@@ -338,6 +338,18 @@ A knob that turns without an end, in clicks. At each click CLK and DT go low and
 | Position | `pos` | `0` | clicks | Slider, -50 to 50. clockwise is up. 20 clicks are a turn |
 | Knob | `pressed` | `no` |  | One of `no` (Released), `yes` (Pressed (held)) |
 
+### Joystick (KY-023)
+
+A thumb stick: two 10 kΩ potentiometers, one for each direction, and a button under it. VRX and VRY give half the supply in the middle, less to the left and up, more to the right and down. Connect the pin marked +5V to 3V3 with an ESP32, whose inputs take 3.3 V at most. Pressing the stick connects SW to GND, and the module has no pull-up there: use Pin.PULL_UP. Move it with its sliders, and hold it on the canvas to press it. A real one is a few per cent off in the middle, so leave a dead zone in your program.
+
+**Type** `joystick` · **Pins** `GND`, `+5V`, `VRX`, `VRY`, `SW`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Left to right | `x` | `0` | % | Slider, -100 to 100 |
+| Up to down | `y` | `0` | % | Slider, -100 to 100 |
+| Stick | `pressed` | `no` |  | One of `no` (Released), `yes` (Pressed (held)) |
+
 ### Relay (SPDT)
 
 Electromechanical relay with one changeover contact. The coil has resistance and inductance; when its current (either polarity) reaches what the pull-in voltage drives through it, COM switches from NC to NO. Switch the coil off with a transistor and its inductance throws a spike of hundreds of volts, so put a flyback diode across it. In live simulation the contact on the symbol moves. In a transient run it releases at 90 % of that current. Contact bounce is not modelled.
@@ -633,6 +645,17 @@ Measures the distance to an object, 2 cm to 4 m, by ultrasound. Give TRIG a puls
 | Distance | `d` | `50` | cm | Slider, 2 to 400 |
 | Object | `object` | `yes` |  | One of `yes` (In front of it), `no` (Nothing in range) |
 | Model | `model` | `HC-SR04` |  | One of `HC-SR04` (HC-SR04 (5 V)), `HC-SR04P` (HC-SR04P (3 to 5.5 V)) |
+
+### Motion detector (PIR)
+
+An HC-SR501: OUT goes to 3.3 V when someone moves in front of it, and back to 0 V a while after the last movement. Hold the mouse on it to move, or set Movement in the properties panel. It needs 4.5 to 20 V on VCC, so connect that to 5V, not to 3V3. OUT suits an ESP32's input directly, but can't drive a load: it comes through 1 kΩ. The real one has a knob for the time, from about 3 s to 5 minutes, and another for the distance. It also needs up to a minute after power-up before it can be trusted; this one works at once. It has the jumper set so that each movement starts the time again.
+
+**Type** `pir` · **Pins** `VCC`, `OUT`, `GND`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Movement | `motion` | `no` |  | One of `no` (Nothing moves), `yes` (Someone moves (held)) |
+| Stays on for | `hold` | `3` | s | after the last movement |
 
 ### Temperature and humidity sensor (DHT22)
 
@@ -1009,6 +1032,26 @@ Adjustable linear regulator: it keeps OUT 1.25 V above ADJ, so with R1 from OUT 
 | --- | --- | --- | --- | --- |
 | Reference voltage | `vref` | `1.25` | V | OUT − ADJ: 1.20 to 1.30 V over the LM317's full range. Sweep it (1.25 ±4%) to see the output's spread. |
 | Current limit | `ilim` | `1.5` | A |  |
+
+### Adjustable reference (TL431)
+
+A Zener whose voltage you set with two resistors, and far more exact than one. It draws current through its cathode K until REF is 2.495 V above its anode A. With R1 from K to REF and R2 from REF to A, the cathode is held at 2.495 V × (1 + R1/R2). With REF on K it is a 2.5 V reference. Feed the cathode through a resistor, from a higher voltage, that leaves it at least 1 mA and at most 100 mA. As a comparator, it switches when REF passes 2.5 V, and pulls K down to about 2 V, not to 0. A real one can oscillate with certain capacitors from K to A (see its data sheet), and this one doesn't.
+
+**Type** `tl431` · **Pins** `K`, `A`, `REF`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Reference voltage | `vref` | `2.495` | V | 2.44 to 2.55 V for a standard one, ±1 % for an A type and ±0.5 % for a B type |
+
+### Motor driver (H-bridge)
+
+Drives a DC motor either way from two pins of a microcontroller. Put the motor between OUT1 and OUT2, and the motor's supply on VS. IN1 high and IN2 low turns it one way, IN1 low and IN2 high the other. PWM on EN sets the speed. This is one of the two channels of an L298N or TB6612FNG module. The L298N loses about 2 V at 1 A and gets hot; with EN low it lets the motor run out, and with both inputs the same it brakes. The TB6612 loses about 0.5 V at 1 A; with its EN (the pin marked PWM) low it brakes, and with both inputs low it lets the motor run out. EN left open is on for the L298N, as with the jumper on its module, and off for the TB6612. Flyback diodes are included. The chip's own logic supply isn't drawn: the L298N's 5 V, and the TB6612's VCC and STBY.
+
+**Type** `hbridge` · **Pins** `IN1`, `IN2`, `EN`, `VS`, `GND`, `OUT1`, `OUT2`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Chip | `model` | `L298N` |  | One of `L298N` (L298N (up to 46 V, 2 A)), `TB6612` (TB6612FNG (up to 13.5 V, 1.2 A)) |
 
 ### Optocoupler
 

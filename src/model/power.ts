@@ -13,6 +13,9 @@ import { DHT, DHT_PINS } from "../parts/dht";
 import { DS18B20, DS_PINS } from "../parts/ds18b20";
 import { I2C_PINS } from "../parts/i2c";
 import { SONAR, SONAR_PINS } from "../parts/sonar";
+import { driverOf, HB_PINS, HBRIDGE } from "../parts/hbridge";
+import { PIR, PIR_PINS } from "../parts/pir";
+import { TL431, TL431_MAX_A, TL431_MAX_V, TL431_PINS } from "../parts/tl431";
 import { NEOPIXEL, PIXEL_MAX_V, PIXEL_PINS } from "../parts/neopixel";
 import { SERVO, SERVO_MAX_V } from "../parts/servo";
 import { STEPPER, STEPPER_MAX_V, STEPPER_PINS } from "../parts/stepper";
@@ -81,6 +84,9 @@ const PACKAGES: Record<string, (p: PartInstance) => { pkg: string; max: number; 
   opamp_ic: () => inPackage("DIP-8"),
   ne555: () => inPackage("DIP-8"),
   comparator: () => inPackage("DIP-8"),
+  tl431: () => inPackage("TO-92"),
+  // the L298N's own case with no heatsink, though its module has one; the TB6612 on a board with some copper
+  hbridge: (p) => (driverOf(p.params).short === "L298N" ? inPackage("Multiwatt-15", 35) : inPackage("SSOP-24", 92)),
 };
 
 /** The package a heat-limited part comes in, and the power it sheds without a heatsink. */
@@ -281,6 +287,14 @@ function registerOverload(p: PartInstance, pinI: number[]): Overload | null {
   return null;
 }
 
+/** A motor driver whose motor takes more than one channel may give. */
+function driverOverload(p: PartInstance, pinI: number[]): Overload | null {
+  const { short, amps } = driverOf(p.params);
+  const i = Math.max(Math.abs(pinI[HB_PINS.out1] || 0), Math.abs(pinI[HB_PINS.out2] || 0));
+  if (!(i > amps)) return null;
+  return { actual: eng(i, "A", 3), limit: `${eng(amps, "A")} for one motor`, message: `${p.name} gives its motor ${eng(i, "A", 3)}, over the ${eng(amps, "A")} one channel of the ${short} can give for long. Use a bigger driver, or a motor that takes less; a stalled motor takes the most.` };
+}
+
 /** Modules and sensors: the most supply they take (V), and how to say which pins to swap. */
 const SUPPLY_MAX: Record<string, { gnd: number; vcc: number; max: number; pins: string }> = {
   ...Object.fromEntries(Object.entries(I2C_PINS).map(([type, k]) => [type, { gnd: k.gnd, vcc: k.vcc, max: 5.5, pins: "VCC and GND" }])),
@@ -292,6 +306,11 @@ const SUPPLY_MAX: Record<string, { gnd: number; vcc: number; max: number; pins: 
 /** A board's pin that carries too much, from the current into each of its pins. */
 export function boardOverload(p: PartInstance, pinI: number[] | undefined): Overload | null {
   if (p.type === HC595 && pinI) return registerOverload(p, pinI);
+  if (p.type === HBRIDGE && pinI) return driverOverload(p, pinI);
+  if (p.type === TL431 && pinI) {
+    const i = Math.abs(pinI[TL431_PINS.k] || 0);
+    if (i > TL431_MAX_A) return { actual: eng(i, "A", 3), limit: `${eng(TL431_MAX_A, "A")} cathode current`, message: `${p.name} draws ${eng(i, "A", 3)} through its cathode, over the ${eng(TL431_MAX_A, "A")} a TL431 can take: use a bigger resistor in front of it.` };
+  }
   if (p.type !== ESP32 || !pinI) return null;
   // current out of 5V and 3V3 together comes from the USB socket
   const given = -[PIN_5V, PIN_3V3].reduce((s, k) => s + Math.min(0, pinI[k] || 0), 0);
@@ -340,6 +359,20 @@ export function stressesOf(p: PartInstance): Stress[] {
     return [{ pins: [2, 3], max: vrrm, what: "reverse voltage on its diodes", advice: `its ${model.replace(/^D/, "")} diodes are rated for ${vrrm} V: use a higher-voltage bridge.` }];
   if (p.type === "opamp_ic") return opampStresses(p);
   if (p.type === ESP32) return boardStresses(p);
+  if (p.type === HBRIDGE) {
+    const { short, max } = driverOf(p.params);
+    return [
+      { pins: [HB_PINS.vs, HB_PINS.gnd], max, what: "on its supply", advice: `the ${short} takes ${max} V at most.` },
+      { pins: [HB_PINS.gnd, HB_PINS.vs], max: 0.5, what: "on its supply the wrong way round", advice: "swap VS and GND: its diodes short the supply, and a real one would burn out." },
+    ];
+  }
+  if (p.type === PIR)
+    return [
+      { pins: [PIR_PINS.vcc, PIR_PINS.gnd], max: 20, what: "on its supply", advice: "an HC-SR501 takes 4.5 to 20 V." },
+      { pins: [PIR_PINS.gnd, PIR_PINS.vcc], max: 0.5, what: "on its supply the wrong way round", advice: "swap VCC and GND." },
+    ];
+  if (p.type === TL431)
+    return [{ pins: [TL431_PINS.k, TL431_PINS.a], max: TL431_MAX_V, what: "from cathode to anode", advice: `a TL431 takes ${TL431_MAX_V} V at most.` }];
   if (p.type === HC595)
     return [
       { pins: [HC595_VCC, HC595_GND], max: HC595_MAX_V, what: "on its supply", advice: `a 74HC595 works from 2 to ${HC595_MAX_V} V.` },

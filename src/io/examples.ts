@@ -215,6 +215,73 @@ while True:
     time.sleep_ms(50)
 `;
 
+const DRIVE = `from machine import Pin, ADC, PWM
+import time
+
+stick = ADC(Pin(34), atten=ADC.ATTN_11DB)
+button = Pin(32, Pin.IN, Pin.PULL_UP)
+in1 = Pin(19, Pin.OUT)
+in2 = Pin(18, Pin.OUT)
+speed = PWM(Pin(5), freq=100, duty=0)
+
+def drive(percent):
+    in1.value(percent > 0)
+    in2.value(percent < 0)
+    speed.duty_u16(abs(percent) * 65535 // 100)
+
+def brake():
+    # both ends of the motor on the same rail: it stops itself
+    in1.on()
+    in2.on()
+    speed.duty_u16(65535)
+
+was = None
+
+while True:
+    # the stick gives less when it is pushed up
+    percent = round((32768 - stick.read_u16()) / 327.68)
+    percent = max(-100, min(100, percent))
+    if abs(percent) < 10:
+        percent = 0  # a real stick is never quite in the middle
+    if button.value() == 0:
+        brake()
+        now = "brake"
+    else:
+        drive(percent)
+        now = percent
+    if now != was:
+        was = now
+        print("motor:", now)
+    time.sleep_ms(50)
+`;
+
+const ALARM = `from machine import Pin
+import time
+
+sensor = Pin(23, Pin.IN)
+buzzer = Pin(18, Pin.OUT)
+led = Pin(2, Pin.OUT)
+
+count = 0
+was = 0
+
+while True:
+    moved = sensor.value()
+    if moved and not was:
+        count += 1
+        print("Movement, number", count)
+    if was and not moved:
+        print("All quiet")
+    was = moved
+    if moved:
+        led.toggle()
+        buzzer.value(led.value())
+    else:
+        led.off()
+        buzzer.off()
+    time.sleep_ms(200)
+`;
+
 const SERVO = `from machine import Pin, ADC, PWM
 import time
 
@@ -1160,6 +1227,29 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "tl431-supply",
+    title: "5 V supply with a TL431",
+    blurb: "A TL431 and a transistor make a steady 5 V out of a supply that sags and swells between 8 and 10 V. The TL431 compares a part of the output with its own 2.5 V, and takes just enough of the transistor's base current to keep the two equal.",
+    build() {
+      const b = new CircuitBuilder("5 V supply with a TL431");
+      const v = b.add("vsin", 100, 190, { name: "V1", params: { offset: "9", amp: "1", freq: "100" } });
+      const q = b.add("npn", 280, 110, { rot: 3, name: "Q1" });
+      const r1 = b.add("resistor", 200, 140, { rot: 1, name: "R1", params: { R: "1k" } });
+      const u = b.add("tl431", 280, 220, { mirror: true, name: "U1" });
+      const r2 = b.add("resistor", 380, 150, { rot: 1, name: "R2", params: { R: "10k" } });
+      const r3 = b.add("resistor", 380, 250, { rot: 1, name: "R3", params: { R: "10k" } });
+      const co = b.add("capacitor", 460, 180, { rot: 1, name: "C1", params: { C: "10u" } });
+      const rl = b.add("resistor", 540, 180, { rot: 1, name: "RL", params: { R: "150" } });
+      b.wire([v, 0], [q, 0]).wire([r1, 0], { x: 200, y: 100 }).wire([r1, 1], [u, 0]).wire([q, 1], [u, 0]);
+      b.wire([q, 2], { x: 540, y: 100 }).wire({ x: 540, y: 100 }, [rl, 0]).wire([r2, 0], { x: 380, y: 100 }).wire([co, 0], { x: 460, y: 100 });
+      b.wire([r2, 1], [r3, 0]).wire([u, 2], [r3, 0]);
+      b.wire([v, 1], [b.add("ground", 100, 300), 0]).wire([u, 1], [b.add("ground", 280, 300), 0]).wire([r3, 1], [b.add("ground", 380, 300), 0]).wire([co, 1], [b.add("ground", 460, 300), 0]).wire([rl, 1], [b.add("ground", 540, 300), 0]);
+      b.add("vprobe", 140, 100, { name: "in" });
+      b.add("vprobe", 540, 100, { name: "out" });
+      return b.analysis({ kind: "tran", tran: { step: "20u", stop: "30m", start: "0" } }).c;
+    },
+  },
+  {
     id: "esp32-blink",
     title: "ESP32: blink an LED",
     blurb: "The first program for any board: MicroPython switches GPIO 2 on and off, and an LED on it blinks once a second. Press Run code in the Code tab, then change the times and run it again.",
@@ -1229,6 +1319,51 @@ export const EXAMPLES: Example[] = [
       b.wire([rs, 1], [cs, 0]).wire([rs, 0], [d, 1]).wire([cs, 1], [d, 0]);
       b.wire([v, 0], [rs, 0]).wire([v, 1], [b.add("ground", 880, 280), 0]);
       b.wire([u, GND_LEFT], [b.add("ground", 240, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-motor",
+    title: "ESP32: motor both ways",
+    blurb: "A joystick drives a motor forwards and backwards. An L298N driver, U2, switches the current either way through the motor: two pins choose the direction, and PWM on EN sets the speed. Press Run code, then drag the joystick's Up to down slider. Hold the mouse on the joystick to brake.",
+    build() {
+      const b = new CircuitBuilder("ESP32: motor both ways");
+      const u = b.add("esp32", 380, 270, { params: { code: DRIVE } });
+      const j = b.add("joystick", 170, 230, { mirror: true, name: "J1", params: { y: "-60" } });
+      const h = b.add("hbridge", 600, 260, { name: "U2" });
+      const m = b.add("motor", 740, 260, { params: { ra: "6", la: "3m" } });
+      const v = b.add("vdc", 860, 260, { name: "V1", params: { V: "9" } });
+      b.wire([j, 3], [u, gpio(34)]).wire([j, 4], [u, gpio(32)]);
+      const p = b.pin([j, 1]);
+      b.wire([j, 0], { x: 250, y: 190 }).wire({ x: 250, y: 190 }, { x: 250, y: 130 }).wire({ x: 250, y: 130 }, { x: 280, y: 130 }).wire({ x: 280, y: 130 }, [b.add("ground", 280, 140), 0]);
+      b.add("label", p.x, p.y, { params: { net: "3V3" } });
+      b.add("label", 310, 180, { rot: 2, params: { net: "3V3" } });
+      b.wire([u, gpio(19)], [h, 0]).wire([u, gpio(18)], [h, 1]).wire([u, gpio(5)], [h, 2]);
+      b.wire([h, 5], [m, 0]).wire([h, 6], [m, 1]);
+      b.wire([h, 3], { x: 600, y: 160 }).wire({ x: 600, y: 160 }, [v, 0]);
+      b.wire([h, 4], [b.add("ground", 600, 340), 0]).wire([v, 1], [b.add("ground", 860, 340), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 280, 420), 0]);
+      return b.analysis({ kind: "op" }).c;
+    },
+  },
+  {
+    id: "esp32-motion",
+    title: "ESP32: motion alarm",
+    blurb: "A motion detector gives a high signal when someone moves in front of it, and the program sounds a buzzer and flashes an LED until things have been quiet for three seconds. Press Run code, then hold the mouse on U2 to move.",
+    build() {
+      const b = new CircuitBuilder("ESP32: motion alarm");
+      const u = b.add("esp32", 300, 230, { params: { code: ALARM } });
+      const s = b.add("pir", 500, 60, { name: "U2" });
+      const r = b.add("resistor", 420, 280, { params: { R: "330" } });
+      const led = b.add("led", 460, 340, { rot: 1 });
+      const bz = b.add("buzzer", 540, 260, { name: "BZ1" });
+      b.wire([s, 1], { x: 500, y: 150 }).wire({ x: 500, y: 150 }, [u, gpio(23)]);
+      b.add("label", 480, 100, { rot: 2, params: { net: "5V" } });
+      b.add("label", 230, 320, { rot: 2, params: { net: "5V" } });
+      b.wire([s, 2], [b.add("ground", 520, 120), 0]);
+      b.wire([u, gpio(18)], [bz, 0]).wire([bz, 1], [b.add("ground", 540, 310), 0]);
+      b.wire([u, gpio(2)], [r, 0]).wire([r, 1], [led, 0]).wire([led, 1], [b.add("ground", 460, 400), 0]);
+      b.wire([u, GND_LEFT], [b.add("ground", 190, 380), 0]);
       return b.analysis({ kind: "op" }).c;
     },
   },

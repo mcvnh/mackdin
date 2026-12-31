@@ -12,6 +12,10 @@ import { sonar } from "./sonar";
 import { servo, SERVO, servoSym } from "./servo";
 import { encoder, ENCODER, encoderSym } from "./encoder";
 import { keypad, KEYPAD, keypadSym } from "./keypad";
+import { hbridge } from "./hbridge";
+import { joystick, JOYSTICK, joystickSym } from "./joystick";
+import { pir } from "./pir";
+import { tl431 } from "./tl431";
 import { stepper, STEPPER, stepperSym } from "./stepper";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
@@ -3422,6 +3426,7 @@ export const PARTS: PartDef[] = [
   button(true),
   keypad,
   encoder,
+  joystick,
   relay,
   relaySpst,
   vswitch,
@@ -3474,12 +3479,15 @@ export const PARTS: PartDef[] = [
   lm75,
   mpu6050,
   sonar,
+  pir,
   dht,
   ds18b20,
   reg78,
   ldo,
   vsplit,
   lm317,
+  tl431,
+  hbridge,
   optocoupler,
   not,
   and,
@@ -3563,6 +3571,7 @@ export function symbolFor(type: string, params: Record<string, string>): Symbol 
   if (type === SERVO) return servoSym(parseFloat(params.angle ?? params.start ?? "90"));
   if (type === KEYPAD) return keypadSym(params.key);
   if (type === ENCODER) return encoderSym(params);
+  if (type === JOYSTICK) return joystickSym(params);
   if (type === STEPPER) return stepperSym(parseFloat(params.angle ?? "0"));
   if (type === "logicin") return logicInSym(params.state === "1");
   return getDef(type).symbol;

@@ -306,6 +306,18 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Change the transistor models to move the threshold.",
     ],
   },
+  "tl431-supply": {
+    group: "ICs",
+    details: [
+      "R2 and R3 halve the output, and the TL431 compares that with its own 2.495 V. When the output rises, it takes more of the current from R1, less is left for Q1's base, and the output comes down again. So the output is 2.495 V × (1 + R2/R3), about 5 V.",
+      "Q1 only passes the current on, so a small chip can control a bigger load. The price is heat: Q1 has the difference between input and output across it, at the full load current.",
+    ],
+    tryIt: [
+      "Set R2 to 3.3k: the output becomes 3.3 V.",
+      "Set R1 to 10k. Too little current is left for Q1's base, and the output drops.",
+      "Lower V1's offset to 7 V and see where the output starts to follow the input.",
+    ],
+  },
   "esp32-blink": {
     group: "Programmable board",
     details: [
@@ -478,6 +490,32 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Drag the distance from 150 down to 5 cm.",
       "Set the sensor's object to Nothing in range: ECHO then stays high for 38 ms, longer than the program waits.",
       "Remove R2 and read the warning on the board: the pin gets 5 V.",
+    ],
+  },
+  "esp32-motor": {
+    group: "Programmable board",
+    details: [
+      "Four switches in the shape of an H, with the motor as the bar in the middle. Close one pair across and the current runs through the motor one way; close the other pair and it runs the other way. IN1 and IN2 choose the pair, and EN switches it on and off.",
+      "The program puts a 100 Hz PWM signal on EN. The longer it is on in each period, the faster the motor turns.",
+      "The L298N's transistors keep about 2 V for themselves, so this motor gets 7 of the 9 V, and the chip turns the rest into heat. A TB6612 has MOSFETs and loses far less.",
+    ],
+    tryIt: [
+      "Push the stick from one end to the other and watch the motor slow down, stop and turn the other way.",
+      "Let the stick go back to the middle, then try the button: the motor runs out by itself in the first case and stops at once in the second.",
+      "Change the driver's chip to the TB6612 and compare the voltage across the motor.",
+    ],
+  },
+  "esp32-motion": {
+    group: "Programmable board",
+    details: [
+      "The detector looks for changes in the warmth it sees, through a lens that divides the room into stripes. Someone who walks from one stripe to the next changes it, and OUT goes high. Someone who sits still doesn't.",
+      "It takes its power from 5V, but makes 3.3 V for itself, so its output suits the board's pin as it is.",
+      "The sensor does the waiting: OUT stays high for the set time after the last movement, so the program only has to read it.",
+    ],
+    tryIt: [
+      "Hold the mouse on U2, let go, and count the seconds until it is quiet.",
+      "Set how long it stays on to 10 s.",
+      "Move its VCC from 5V to 3V3: it needs 4.5 V, and stops working.",
     ],
   },
   "esp32-servo": {

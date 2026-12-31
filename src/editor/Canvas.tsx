@@ -10,7 +10,7 @@ import { useBuzzerSound } from "./sound";
 import { spiceName } from "../model/netlist";
 import { buzzerOn, defaultParams, getDef, isRelay, lampResistance, logicLevel, motorNode, PARK_CENTRE, relayEnergized, seg7Lit, wipesPerMinute } from "../parts/library";
 import { GRID, snap, toLocal, toWorld, eq, type Circuit, type PartInstance, type Pt } from "../model/types";
-import { labelAnchors, routeWire, partBox } from "./router";
+import { labelAnchors, routeWire, partBox, sideLabels } from "./router";
 import { isNetLabel, labelObstacles, netLabelBox, placeOnWire, wireSegments, type PlacedText, type Rect } from "./labels";
 import { hitLooseEnd, hitPart, hitPin, hitWire, rectHits } from "./hit";
 import { SymbolShapes } from "./PartSymbol";
@@ -1119,6 +1119,7 @@ export const PartView = memo(function PartView({
   const nameY = readingAbove ? b.y1 - 4 - meterHeight(reading!) - 5 : b.y1 - 5;
   // beside a lead that leaves the top or bottom (an op-amp's supplies), not on top of it
   const anchors = labelAnchors(part);
+  const side = sideLabels(part);
   const center = toWorld({ x: def.box.x + def.box.w / 2, y: def.box.y + def.box.h / 2 }, part);
 
   let labelEl = null;
@@ -1182,11 +1183,11 @@ export const PartView = memo(function PartView({
           </>
         ) : (
           <>
-            <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 - 2} className="part-name">
+            <text x={b.x2 + 5} y={side.nameY} className="part-name">
               {part.name}
             </text>
             {summary && (
-              <text x={b.x2 + 5} y={(b.y1 + b.y2) / 2 + 8} className="part-value">
+              <text x={b.x2 + 5} y={side.valueY} className="part-value">
                 {summary}
               </text>
             )}

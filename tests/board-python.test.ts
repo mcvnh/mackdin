@@ -8,6 +8,7 @@ import { errorLine } from "../src/board/program";
 import { QuickSession } from "../src/board/quickSession";
 import { EXAMPLES } from "../src/io/examples";
 import type { Circuit } from "../src/model/types";
+import { generateNetlist } from "../src/model/netlist";
 import { type NetBuilder, withBoard } from "./build";
 
 const runtime = new Function(`${readFileSync("src/board/pyRuntime.js", "utf8")}\nreturn pythonRuntime`)() as (o: object) => Promise<void>;
@@ -268,6 +269,38 @@ describe("interrupts and timers", () => {
     expect(r.out).toEqual(["ready", "pressed"]);
   });
 });
+
+it("the joystick example drives its motor both ways, and brakes", async () => {
+  for (const [params, says, way] of [[{ y: "-100" }, "motor: 100", 1], [{ y: "100" }, "motor: -100", -1], [{ y: "0" }, "motor: 0", 0], [{ y: "-100", pressed: "yes" }, "motor: brake", 0]] as const) {
+    const ex = EXAMPLES.find((e) => e.id === "esp32-motor")!.build();
+    Object.assign(ex.parts.find((p) => p.type === "joystick")!.params, params);
+    const code = ex.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "for k in range(3):");
+    const r = await run(ex, code, undefined, 1e-3);
+    expect(r.error).toBeNull();
+    expect(r.out).toEqual([says]);
+    const nets = generateNetlist(ex).nets.pinNets.get(ex.parts.find((p) => p.type === "motor")!.id)!;
+    const [a, b] = nets.map((n) => r.v(n.toLowerCase()).at(-1)!);
+    if (way) expect((a - b) * way).toBeGreaterThan(6);
+    else expect(Math.abs(a - b)).toBeLessThan(0.3);
+  }
+}, 30_000);
+
+it("the motion alarm sounds, and goes quiet a while after the movement ends", async () => {
+  const ex = EXAMPLES.find((e) => e.id === "esp32-motion")!.build();
+  const sensor = (c: typeof ex) => c.parts.find((p) => p.type === "pir")!.params;
+  Object.assign(sensor(ex), { motion: "yes", hold: "0.3" });
+  const still = structuredClone(ex);
+  sensor(still).motion = "no";
+  const code = ex.parts.find((p) => p.type === "esp32")!.params.code.replace("while True:", "for k in range(6):");
+  let sent = false;
+  const r = await run(ex, code, (e, h) => {
+    if (e.type !== "out" || sent) return;
+    sent = true;
+    h.edit(still, 1e-3, 1, 2);
+  }, 1e-3);
+  expect(r.error).toBeNull();
+  expect(r.out).toEqual(["Movement, number 1", "All quiet"]);
+}, 30_000);
 
 it("a program measures a distance, with the example's own code", async () => {
   const ex = EXAMPLES.find((e) => e.id === "esp32-parking")!.build();

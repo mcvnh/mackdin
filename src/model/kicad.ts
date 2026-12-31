@@ -529,6 +529,11 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     case "lm317":
       // TO-220 ADJ, OUT, IN: pins IN, OUT, ADJ
       return { fp: TO220, sym: "Regulator_Linear:LM317_TO-220", pads: ["3", "2", "1"], value: "LM317" };
+    case "tl431":
+      // TO-92, TI's and most makers' order: 1 REF, 2 anode, 3 cathode; pins K, A, REF
+      return { fp: TO92, sym: "Reference_Voltage:TL431LP", pads: ["3", "2", "1"], value: "TL431", warn: W_PINOUT };
+    case "hbridge":
+      return header(pinCount, `${p.model === "TB6612" ? "TB6612FNG" : "L298N"} module, one channel (IN1, IN2, EN, VS, GND, OUT1, OUT2)`, "The module's pins are on several connectors: check their order. It also needs its logic supply");
     case "ne555":
       return { fp: DIP8, sym: "Timer:NE555P", value: "NE555" };
     case HC595:
@@ -592,6 +597,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
         : header(3, "DHT22 module (VCC, DATA, GND)", W_MODULE);
     case "ds18b20":
       return { fp: TO92, sym: "Sensor_Temperature:DS18B20", pads: ["1", "2", "3"], value: "DS18B20" };
+    case "pir":
+      return header(3, "HC-SR501 module (VCC, OUT, GND)", "The HC-SR501 is wider than the pin header shown: about 32 by 24 mm. Leave room for it");
     case "sonar":
       return header(4, "HC-SR04 module", "The HC-SR04 is wider than the pin header shown: about 45 by 20 mm. Leave room for it");
     case ESP32:
@@ -623,6 +630,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(pinCount, "Motor");
     case "keypad":
       return header(pinCount, "Keypad 4x4", "Keypads differ in the order of their pins: check which are the rows");
+    case "joystick":
+      return header(pinCount, "KY-023 (GND, +5V, VRX, VRY, SW)");
     case "encoder":
       return header(pinCount, "KY-040 (CLK, DT, SW, +, GND)");
     case "stepper":

@@ -156,3 +156,10 @@ describe("samples in the docs", () => {
     for (const deck of decks) expect(await runNetlist(deck)).toMatchObject({ ok: true, errors: [] });
   });
 });
+
+it("the README and the overview count the parts and examples there are", () => {
+  const readme = readFileSync("README.md", "utf8");
+  expect([...readme.matchAll(/(\d+) (?:built-in )?parts(?: in ten groups|, plus)/g)].map((m) => Number(m[1]))).toEqual([PARTS.length, PARTS.length]);
+  expect(/There are (\d+) ready-made circuits/.exec(readme)?.[1]).toBe(String(EXAMPLES.length));
+  expect(/with (\d+) built-in parts/.exec(readFileSync("docs/guide/overview.md", "utf8"))?.[1]).toBe(String(PARTS.length));
+});

@@ -30,6 +30,21 @@ describe("limits of modules and chips", () => {
     expect(boardOverload(part("hc595"), pins(51e-3, 1))?.message).toMatch(/One output of U5 carries 51 mA, over the 35 mA/);
   });
 
+  it("warns about a motor driver's and a TL431's current and supply", () => {
+    const out = (i: number) => [0, 0, 0, i, 0, -i, i];
+    expect(boardOverload(part("hbridge"), out(1.9))).toBeNull();
+    expect(boardOverload(part("hbridge"), out(2.5))?.message).toMatch(/gives its motor 2.5 A, over the 2 A one channel of the L298N can give/);
+    expect(boardOverload(part("hbridge", { model: "TB6612" }), out(1.5))?.message).toMatch(/over the 1.2 A/);
+    expect(at(part("hbridge"), 24)).toBe("");
+    expect(at(part("hbridge", { model: "TB6612" }), 24)).toMatch(/13.5 V/);
+    expect(at(part("hbridge"), -5)).toMatch(/wrong way round/);
+    expect(boardOverload(part("tl431"), [0.05, -0.05, 0])).toBeNull();
+    expect(boardOverload(part("tl431"), [0.12, -0.12, 0])?.message).toMatch(/120 mA through its cathode/);
+    expect(at(part("tl431"), 40)).toMatch(/cathode to anode/);
+    expect(at(part("pir"), 3.3)).toBe("");
+    expect(at(part("pir"), 24)).toMatch(/on its supply/);
+  });
+
   it("says why an HC-SR04 on 3.3 V is silent", () => {
     const says = (net: string, model: string) => {
       const { c } = withBoard({ GND: "0", "3V3": "v", "5V": "w", "5": "t", "18": "e" }, {}, (b) => void b.part("sonar", [net, "t", "e", "0"], { model }, "U5"));

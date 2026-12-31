@@ -406,6 +406,55 @@ servo.duty_ns(1500000)  # 1.5 ms: 90 degrees
 - Set `freq=50`. With PWM's usual 5000 Hz the pulses are too short for a servo, and it doesn't move.
 - Power it from **5V**, not from **3V3**: it takes 0.2 A while it moves. Two servos need a 5 V supply of their own, with its ground connected to the board's.
 
+## A motor in both directions
+
+The **Motor driver (H-bridge)** is one channel of an L298N or TB6612 module: choose which under **Chip**. Put the motor between **OUT1** and **OUT2** and its supply on **VS**. Connect the supply's ground to the board's. Example: **ESP32: motor both ways**.
+
+```python
+from machine import Pin, PWM
+
+in1 = Pin(19, Pin.OUT)
+in2 = Pin(18, Pin.OUT)
+speed = PWM(Pin(5), freq=100, duty=0)
+
+def drive(percent):  # -100 to 100
+    in1.value(percent > 0)
+    in2.value(percent < 0)
+    speed.duty_u16(abs(percent) * 65535 // 100)
+
+drive(-60)
+```
+
+| | L298N | TB6612 |
+| --- | --- | --- |
+| Takes from the motor's voltage, at 1 A | about 2.5 V | about 0.5 V |
+| **IN1** and **IN2** both high | brakes | brakes |
+| **IN1** and **IN2** both low | brakes | runs out |
+| **EN** low | runs out | brakes, or runs out with both inputs low |
+| Current for one motor | 2 A | 1.2 A |
+
+A motor takes the most current when it stands still, so compare that with the driver's limit. The Log warns when the driver gives too much.
+
+## A joystick
+
+The **Joystick (KY-023)** has two potentiometers and a button. Connect the pin marked **+5V** to **3V3**, because the ESP32's inputs take 3.3 V at most. Connect **VRX** and **VRY** to pins 32 to 39, and **SW** to a pin with `Pin.PULL_UP`.
+
+```python
+from machine import Pin, ADC
+
+x = ADC(Pin(34), atten=ADC.ATTN_11DB)
+button = Pin(32, Pin.IN, Pin.PULL_UP)
+print(x.read_u16() - 32768, button.value())  # 0 in the middle, and 0 when pressed
+```
+
+A real stick is a few per cent off in the middle. Treat small values as zero, or the motor creeps.
+
+## A motion detector
+
+The **Motion detector (PIR)** gives 3.3 V on **OUT** while something moves, and for a few seconds after. Read it like a button. It needs 4.5 V or more on **VCC**, so connect that to **5V**. Example: **ESP32: motion alarm**.
+
+Set how long OUT stays high under **Stays on for**. A real one has a knob for it, and needs up to a minute after power-up before you can trust it.
+
 ## Time
 
 The program and the circuit share one clock, so `sleep(1)` is a second of the simulation. The speed at the top left starts at real time. Choose a slower one to watch something quick.

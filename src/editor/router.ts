@@ -80,6 +80,22 @@ export function labelBoxes(part: Circuit["parts"][number]): { x1: number; y1: nu
   return [{ x1: b.x2 + 1, y1: cy - 12, x2: b.x2 + 45, y2: cy + 11 }];
 }
 
+/** A tall part has a lead leaving its right side at the middle, as a transistor turned to face right has. */
+function leadOnRight(part: Circuit["parts"][number]): boolean {
+  const b = partBox(part);
+  return getDef(part.type).pins.some((pin) => {
+    const w = toWorld(pin, part);
+    return Math.abs(w.x - b.x2) < 0.5 && Math.abs(w.y - (b.y1 + b.y2) / 2) < 8;
+  });
+}
+
+/** The lines a tall part's name and value stand on, right of it: one above the lead there, one below. */
+export function sideLabels(part: Circuit["parts"][number]): { nameY: number; valueY: number } {
+  const b = partBox(part);
+  const cy = (b.y1 + b.y2) / 2;
+  return leadOnRight(part) ? { nameY: cy - 6, valueY: cy + 12 } : { nameY: cy - 2, valueY: cy + 8 };
+}
+
 /**
  * Where a wide part's name (above) and value (below) are anchored. Centred, unless a lead leaves
  * that edge near the middle (an op-amp's V+ and V−, a regulator's GND): then the text sits beside

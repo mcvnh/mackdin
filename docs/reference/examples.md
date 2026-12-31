@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 39 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 42 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -270,6 +270,20 @@ Things to try:
 - Lower the battery voltage until the regulators drop out.
 - Change the LM317's 390 Ω resistor to set another output voltage.
 
+### 5 V supply with a TL431
+
+**Id** `tl431-supply`
+
+R2 and R3 halve the output, and the TL431 compares that with its own 2.495 V. When the output rises, it takes more of the current from R1, less is left for Q1's base, and the output comes down again. So the output is 2.495 V × (1 + R2/R3), about 5 V.
+
+Q1 only passes the current on, so a small chip can control a bigger load. The price is heat: Q1 has the difference between input and output across it, at the full load current.
+
+Things to try:
+
+- Set R2 to 3.3k: the output becomes 3.3 V.
+- Set R1 to 10k. Too little current is left for Q1's base, and the output drops.
+- Lower V1's offset to 7 V and see where the output starts to follow the input.
+
 ## Op-amps
 
 ### Slew rate: LM741 vs TL072
@@ -426,6 +440,38 @@ Things to try:
 - Drag RV1's slider and watch the motor's speed. Below about a tenth it stands still: the pulses are too short to get the blades moving.
 - Set the frequency to 1000. The motor's current gets smoother, but the simulation then runs slower than real time.
 - Remove Rs and look at the MOSFET's drain voltage: it rings each time the motor's current reaches zero.
+
+### ESP32: motor both ways
+
+**Id** `esp32-motor`
+
+Four switches in the shape of an H, with the motor as the bar in the middle. Close one pair across and the current runs through the motor one way; close the other pair and it runs the other way. IN1 and IN2 choose the pair, and EN switches it on and off.
+
+The program puts a 100 Hz PWM signal on EN. The longer it is on in each period, the faster the motor turns.
+
+The L298N's transistors keep about 2 V for themselves, so this motor gets 7 of the 9 V, and the chip turns the rest into heat. A TB6612 has MOSFETs and loses far less.
+
+Things to try:
+
+- Push the stick from one end to the other and watch the motor slow down, stop and turn the other way.
+- Let the stick go back to the middle, then try the button: the motor runs out by itself in the first case and stops at once in the second.
+- Change the driver's chip to the TB6612 and compare the voltage across the motor.
+
+### ESP32: motion alarm
+
+**Id** `esp32-motion`
+
+The detector looks for changes in the warmth it sees, through a lens that divides the room into stripes. Someone who walks from one stripe to the next changes it, and OUT goes high. Someone who sits still doesn't.
+
+It takes its power from 5V, but makes 3.3 V for itself, so its output suits the board's pin as it is.
+
+The sensor does the waiting: OUT stays high for the set time after the last movement, so the program only has to read it.
+
+Things to try:
+
+- Hold the mouse on U2, let go, and count the seconds until it is quiet.
+- Set how long it stays on to 10 s.
+- Move its VCC from 5V to 3V3: it needs 4.5 V, and stops working.
 
 ### ESP32: servo and knob
 

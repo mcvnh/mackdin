@@ -50,7 +50,7 @@ export function partActions(c: Circuit): PartAction[] {
       const next = def.toggle(part.params);
       out.push({ part, kind: "toggle", what: next ? toggleText(part, next) : part.type === "fuse" ? "Replace when blown" : "Toggle", ...(next ? {} : { idle: true }) });
     }
-    if (def.press) out.push({ part, kind: "press", what: "Hold to press" });
+    if (def.press) out.push({ part, kind: "press", what: part.type === "pir" ? "Hold to move" : "Hold to press" });
     if (def.keys) out.push({ part, kind: "keys", what: "Hold a key", keys: def.keys });
     for (const param of def.params) if (param.kind === "range") out.push({ part, kind: "slide", what: param.label, param });
   }

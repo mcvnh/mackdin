@@ -16,7 +16,7 @@ export const softMin = (a: string, b: string, eps: number) => `(0.5*((${a})+(${b
  * whatever it gives beyond the limit goes into the limiting diode, whose own drop is added to the
  * limit, so the drive has to be bounded and that diode stiff. The offset cancels the two diodes' drops.
  */
-export const regPass = (b: string, vin: string, vout: string, ref: string, vset: string, drop: string, ilim: string, gm: number, steps = false): string[] => [
+export const regPass = (b: string, vin: string, vout: string, ref: string, vset: string, drop: string, ilim: string, gm: number, steps = false, zero = "8m"): string[] => [
   // one formula inside another costs ngspice several times more to differentiate than two in a row
   ...(steps
     ? [
@@ -28,7 +28,7 @@ export const regPass = (b: string, vin: string, vout: string, ref: string, vset:
     : [`${b}_e 0 ${b}_x I=${softMin(`${gm}*${softMin(`${vset}-(V(${vout})-V(${ref}))`, `V(${vin})-V(${vout})-${drop}`, 0.01)}`, `${REG_DRIVE}`, 2)}`]),
   `R${b}_x ${b}_x 0 1`,
   `C${b}_x ${b}_x ${b}_z 62.5u`,
-  `R${b}_z ${b}_z 0 8m`,
+  `R${b}_z ${b}_z 0 ${zero}`,
   `D${b}_h ${b}_x ${b}_h OC_REGLIM`,
   `V${b}_h ${b}_h ${b}_o ${ilim}`,
   `V${b}_o ${b}_o 0 -12m`,
