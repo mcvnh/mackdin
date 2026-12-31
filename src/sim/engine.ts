@@ -4,6 +4,7 @@
  */
 import { commandLine, refusal } from "./safeDeck";
 import type { ResultType } from "eecircuit-engine";
+import { droppedMessage, knownModels } from "./knownModels";
 import { eng, parseSpice } from "../model/units";
 
 export type ResultKind = "op" | "dc" | "ac" | "tran" | "noise" | "other";
@@ -106,7 +107,8 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   if (bad) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: [refusal(bad)], warnings: [], ms: 0 };
   const s = await getSim();
   const tag = `MackDin run ${++runId}`;
-  const body = netlist.replace(/^\s*/, "");
+  const { text, dropped } = knownModels(netlist);
+  const body = text.replace(/^\s*/, "");
   // the first line of a SPICE deck is always the title; keep the user's as a comment
   const firstNl = body.indexOf("\n");
   const userTitle = firstNl === -1 ? body : body.slice(0, firstNl);
@@ -118,7 +120,7 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   const ms = performance.now() - t0;
   const msgs = s.getError().map((m) => m.trim()).filter(Boolean);
   const errors = msgs.filter((m) => /error|could not|not parsed|interrupted|unknown|fatal|too many|aborted|timestep too small/i.test(m));
-  const warnings = msgs.filter((m) => !errors.includes(m));
+  const warnings = [...dropped.map(droppedMessage), ...msgs.filter((m) => !errors.includes(m))];
   const title = /Title:\s*(.*)/.exec(r.header)?.[1]?.trim();
   const plotName = /Plotname:\s*(.*)/.exec(r.header)?.[1]?.trim() ?? "";
   const ok = title?.toLowerCase() === tag.toLowerCase() && r.numVariables > 0;

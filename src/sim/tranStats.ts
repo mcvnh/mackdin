@@ -3,8 +3,8 @@
  * and the highest and lowest voltage across it. Ratings are checked against these, not against the
  * t = 0 operating point: a supply's steady state, or a switch's on-state, *is* the design.
  */
-import { HBRIDGE } from "../parts/hbridge";
-import { TL431 } from "../parts/tl431";
+import { driverOf, HBRIDGE } from "../parts/hbridge";
+import { TL431, TL431_MAX_A } from "../parts/tl431";
 import { HC595 } from "../parts/shiftRegister";
 import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
@@ -203,14 +203,14 @@ const meanOf = (x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: numb
 /** Charging a MOSFET's gate takes a pin over its limit for a moment, which does no harm: only what lasts counts (s). */
 const SPIKE = 20e-6;
 
-/** RMS current, or the average of a stretch over a pin's limit when one lasts longer than a spike. */
-export function heldCurrent(x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: number): number {
+/** RMS current, or the average of a stretch over the limit when one lasts longer than a spike. */
+export function heldCurrent(x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: number, max = PIN_MAX_A): number {
   let sq = 0;
   let worst = 0;
   let from = -1;
   for (let k = i0; k <= i1; k++) {
     if (k > i0) sq += ((i[k] ** 2 + i[k - 1] ** 2) / 2) * (x[k] - x[k - 1]);
-    const over = Math.abs(i[k]) > PIN_MAX_A;
+    const over = Math.abs(i[k]) > max;
     if (over && from < 0) from = k;
     if (from >= 0 && (!over || k === i1)) {
       const to = over ? k : k - 1;
@@ -321,7 +321,10 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     }
     const dur = x[i1] - x[i0] || 1;
     if (p.type === ESP32 && pinVecs?.every(Boolean)) s.boardPins = pinVecs.map((i, k) => (BOARD_PINS[k].gpio === undefined ? meanOf(x, i!, i0, i1) : heldCurrent(x, i!, i0, i1)));
-    if ((p.type === HC595 || p.type === HBRIDGE || p.type === TL431) && pinVecs?.every(Boolean)) s.boardPins = pinVecs.map((i) => heldCurrent(x, i!, i0, i1));
+    if ((p.type === HC595 || p.type === HBRIDGE || p.type === TL431) && pinVecs?.every(Boolean)) {
+      const max = p.type === TL431 ? TL431_MAX_A : p.type === HBRIDGE ? driverOf(p.params).amps : PIN_MAX_A;
+      s.boardPins = pinVecs.map((i) => heldCurrent(x, i!, i0, i1, max));
+    }
     if (isRegulator(p) && pinVecs?.every(Boolean)) {
       // pins IN, OUT, GND/ADJ; a pin current is positive flowing into the part
       const [vi, vo, vg] = pins.map((n) => at(node(n)));

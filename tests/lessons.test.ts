@@ -29,7 +29,7 @@ const SOLVE: Record<string, ((c: Circuit) => void | Promise<void>)[]> = {
   "led-resistor": [set("S1", { state: "closed" }), set("R1", { R: "1.5k" })],
   "divider-load": [set("S1", { state: "closed" }), (c) => { set("R1", { R: "1k" })(c); set("R2", { R: "1k" })(c); }],
   "transistor-switch": [set("RB", { R: "560" })],
-  "regulator-heat": [set("V1", { V: "7.5" })],
+  "regulator-heat": [set("V1", { V: "7.6" })],
   "opamp-gain": [set("Rf", { R: "25k" }), (c) => { set("Rin", { R: "10k" })(c); set("Rf", { R: "100k" })(c); }],
   "rc-corner": [(c) => void (c.analysis.kind = "ac"), set("C1", { C: "100n" })],
   "supply-ripple": [set("C1", { C: "470u" })],

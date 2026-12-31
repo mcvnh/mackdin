@@ -13,7 +13,7 @@ The file is read in your browser and isn't uploaded.
 | In LTspice | In MackDin |
 | --- | --- |
 | The drawing | The same layout and wires. Every connection is checked against the file |
-| Resistors, capacitors, inductors, sources, diodes, transistors, switches, controlled and behavioral sources, op-amps | The matching part, with its values. A source keeps its waveform and AC magnitude |
+| Resistors, capacitors, inductors, sources, diodes, transistors, switches, controlled and behavioral sources, op-amps, optocouplers, the NE555 and simple logic gates | The matching part, with its values. A source keeps its waveform and AC magnitude |
 | Net names, grounds and comments | Net labels, grounds and notes. `GND` is node 0, as in LTspice |
 | `.tran`, `.ac`, `.dc`, `.op`, `.noise`, `.temp` | The analysis and its settings |
 | `.step` | A [sweep](sweeps.md), when one part uses the value |
@@ -25,13 +25,15 @@ LTspice reads `1M` as a thousandth and `1F` as a femtofarad. The import takes th
 
 - **Transistors and diodes.** A `.model` line in the drawing is used. Common types, such as the 2N3904 and 1N4148, become MackDin's own. For any other, a general model stands in and the notes say so. To use the real one, add its `.model` line under **Extra SPICE directives**, then [choose it](components.md#use-a-model-line) under **Model**.
 - **Op-amps.** LM358, LM741, TL07x and MCP600x become MackDin's models. Others become a general op-amp. For a better match, [import the maker's model](components.md#import-a-spice-model).
-- **Symbols that MackDin doesn't have**, such as LTspice's digital gates and its power-supply chips. A red note marks where each one was. Place a similar part there and wire it up.
+- **Symbols that MackDin doesn't have**, such as its flip-flops, instrumentation amplifiers and power-supply chips. A red note marks where each one was. Place a similar part there and wire it up.
 - **Small resistances inside parts**, such as a capacitor's `Rser`. The notes name the ones left out. Add a resistor where it matters.
 - **Parts in parallel or in series**, set with `m=` or `n=`. A MOSFET with a width gets a wider channel. For other parts the notes say that only one is there.
 - **Formulas in the settings of a run**, such as `.tran {T}`. They become the number they stand for at the start, so a sweep doesn't change them.
+- **Ideal diodes**, whose `.model` line has `Ron`, `Vfwd` or `Vrev`. A near-ideal diode with the same three values stands in.
+- **Settings in a `.model` line that the simulator doesn't know**, such as `mfg=` or `Vceo=`. They are skipped, and a note under the results names them.
 - **`.lib`, `.include` and `.meas`** are left out.
 
-If the wires can't be followed exactly, net labels take their place. The circuit is still connected as it was.
+If a wire can't be followed exactly, net labels take its place. The circuit is still connected as it was.
 
 ## Related
 

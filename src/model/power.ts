@@ -372,7 +372,10 @@ export function stressesOf(p: PartInstance): Stress[] {
       { pins: [PIR_PINS.gnd, PIR_PINS.vcc], max: 0.5, what: "on its supply the wrong way round", advice: "swap VCC and GND." },
     ];
   if (p.type === TL431)
-    return [{ pins: [TL431_PINS.k, TL431_PINS.a], max: TL431_MAX_V, what: "from cathode to anode", advice: `a TL431 takes ${TL431_MAX_V} V at most.` }];
+    return [
+      { pins: [TL431_PINS.k, TL431_PINS.a], max: TL431_MAX_V, what: "from cathode to anode", advice: `a TL431 takes ${TL431_MAX_V} V at most.` },
+      { pins: [TL431_PINS.a, TL431_PINS.k], max: 0.5, what: "the wrong way round", advice: "swap K and A: this way it is only a diode, and regulates nothing." },
+    ];
   if (p.type === HC595)
     return [
       { pins: [HC595_VCC, HC595_GND], max: HC595_MAX_V, what: "on its supply", advice: `a 74HC595 works from 2 to ${HC595_MAX_V} V.` },
@@ -389,10 +392,13 @@ export function stressesOf(p: PartInstance): Stress[] {
       { pins: [supply.vcc, supply.gnd], max: supply.max, what: "on its supply", advice: `it takes ${supply.max} V at most, and a real one would be destroyed.` },
       { pins: [supply.gnd, supply.vcc], max: 0.5, what: "on its supply the wrong way round", advice: `swap ${supply.pins}: a real one would be destroyed.` },
       ...(p.type === INA
-        ? Object.values(INA_PINS).flatMap((pin) => [
+        ? [
+            ...[[INA_PINS.plus, INA_PINS.minus], [INA_PINS.minus, INA_PINS.plus]].map((pins) => ({ pins: pins as [number, number], max: 0.5, what: "across its shunt", advice: "it reads up to 0.32 V there, and the shunt gets too hot: use a smaller one, or less current." })),
+            ...Object.values(INA_PINS).flatMap((pin) => [
             { pins: [pin, supply.gnd] as [number, number], max: INA_MAX_V, what: "on its VIN pins", advice: `an INA219 measures up to ${INA_MAX_V} V.` },
             { pins: [supply.gnd, pin] as [number, number], max: 0.5, what: "below GND on its VIN pins", advice: "put it in the plus wire, and join its GND to the load's." },
-          ])
+          ]),
+          ]
         : []),
     ];
   if (p.type === STEPPER)

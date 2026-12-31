@@ -9,15 +9,16 @@
  * Whatever has no counterpart is left out and named in the circuit's notes.
  */
 import { isGroundName, sanitizeNet } from "../model/nets";
-import { defaultAnalysis, eq, emptyCircuit, key, NOTES_MAX, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
+import { defaultAnalysis, eq, emptyCircuit, key, NOTES_MAX, simplify, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
 import { SegmentIndex } from "../model/segments";
 import { parseSpice } from "../model/units";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
 import { ownModels, ownModelsFor } from "../parts/ownModels";
 import { TEMP_ID } from "../sim/sweep";
-import { LABELS_NOTE, netNames, on, wireUp, type Drawing, type Link } from "./drawing";
+import { joinPins, LABELS_NOTE, netNames, on, partNamer, type Drawing, type Link } from "./drawing";
 import { calculate, paramsOf } from "./formula";
+import { AMP_LAYOUTS, NOT_AMPS } from "./ltspiceAmps";
 
 /** Longest file read, in characters: LTspice's own are far smaller. */
 export const MAX_ASC = 2_000_000;
@@ -113,11 +114,12 @@ function readAsc(text: string): Asc {
       if (!eq(a, b)) out.wires.push([a, b]);
     } else if ((m = /^FLAG\s+(-?\d+)\s+(-?\d+)\s+(.+)$/.exec(line))) out.flags.push({ at: { x: +m[1], y: +m[2] }, name: m[3].trim() });
     else if (/^SYMBOL\s/.test(line)) {
-      // the name may have spaces: what comes last is the place and the turn
+      // the name may have spaces: what comes last is the place and the turn. LTspice turns a symbol and then
+      // mirrors it, and MackDin mirrors first: that is a turn the other way round
       const w = line.trim().split(/\s+/);
       const [x, y] = [Number(w.at(-3)), Number(w.at(-2))];
       m = /^([RM])(0|90|180|270)$/.exec(w.at(-1)!);
-      if (m && w.length > 4 && Number.isInteger(x) && Number.isInteger(y)) out.symbols.push({ name: w.slice(1, -3).join(" "), at: { x, y }, mirror: m[1] === "M", rot: (+m[2] / 90) as Rot, attr: {} });
+      if (m && w.length > 4 && Number.isInteger(x) && Number.isInteger(y)) out.symbols.push({ name: w.slice(1, -3).join(" "), at: { x, y }, mirror: m[1] === "M", rot: ((m[1] === "M" ? 360 - +m[2] : +m[2]) / 90 % 4) as Rot, attr: {} });
     }
     else if ((m = /^SYMATTR\s+(\S+)\s?(.*)$/.exec(line))) {
       const s = out.symbols.at(-1);
@@ -251,14 +253,16 @@ export function source(q: Maker, volts: boolean): Made {
       if (num(3) || num(5)) q.say("its delay and phase are left out");
       return { type: "isin", params: { offset: n(0), amp: n(1), freq: n(2, "1k"), ac } };
     case "PULSE": {
-      // LTspice takes 0 to mean "a sensible edge", and nothing for the width to mean "for ever"
+      // LTspice takes 0 to mean "a sensible edge", and no width at all to mean "for ever"
       // a formula that can't be worked out here stays: ngspice may know more
-      const once = num(5) <= 0;
-      const width = once ? 1000 : num(5);
+      const once = a[5] === undefined;
+      // a width of 0 makes a triangle; ngspice would take it to mean for ever
+      const none = num(5) <= 0;
+      const width = once ? 1000 : none ? 0 : num(5);
       const edge = (i: number) => (num(i) === 0 ? String(once || !(width > 0) ? 1e-9 : Math.min(num(6) || width, width) / 1000) : n(i));
       if (num(7)) q.say("it repeats without end, not for a set number of cycles");
       const [v1, v2] = volts ? ["v1", "v2"] : ["i1", "i2"];
-      return { type: volts ? "vpulse" : "ipulse", params: { [v1]: n(0), [v2]: n(1), delay: n(2), rise: edge(3), fall: edge(4), width: once ? "1k" : n(5), period: num(6) > 0 || /^\{/.test(n(6)) ? n(6) : "2k", ac } };
+      return { type: volts ? "vpulse" : "ipulse", params: { [v1]: n(0), [v2]: n(1), delay: n(2), rise: edge(3), fall: edge(4), width: once ? "1k" : none ? String(Number(((num(6) || 1) / 1e6).toPrecision(6))) : n(5), period: num(6) > 0 || /^\{/.test(n(6)) ? n(6) : "2k", ac } };
     }
     case "PWL": {
       if (/file|repeat|wavefile/i.test(f![2]) || /\brepeat\b/i.test(t)) {
@@ -305,9 +309,15 @@ const DEVICES: Record<string, [RegExp, string][]> = {
 /** The kind of model each part takes, for LTspice's own defaults (a "D", an "NPN"). */
 const KIND: Record<string, string> = { diode: "D", npn: "NPN", pnp: "PNP", nmos: "NMOS", pmos: "PMOS", njfet: "NJF", pjfet: "PJF" };
 /** What stands in for a device MackDin has no model of. */
+const SCHOTTKY = /^(mbr|bat\d|cmdsh|b\d{3}|ss\d|sk\d|sb\d|sbr|1n58[12]\d|pmeg|rb\d|ups\d|dfls|stps|pds\d|zhcs|zlls|cms\d|hsms)/i;
+/** Makers' names of power MOSFETs: a logic-level one is nearer to them than SPICE's small default. */
+const POWER_MOS = /^(si[a-z]*\d|sq|su[mdp]\d|fd|irf|irl|bs[cz]\d|ip[abdpw]\d|iau|rjk|hat|ao|nt[a-z]+\d|st[bdpflw]\d|csd|buk|psmn|ph\w*\d|dm[npt]|epc|gs\d|fq|fc)/i;
 const STAND_IN: Record<string, string> = { diode: "D1N4148", npn: "QNPN", pnp: "QPNP", nmos: "MNMOS", pmos: "MPMOS", njfet: "JNJF", pjfet: "JPJF" };
 
-export function device(type: string) {
+const standInFor = (type: string, name: string, schottky: boolean) =>
+  type === "diode" && (schottky || SCHOTTKY.test(name)) ? "D1N5819" : type === "nmos" && POWER_MOS.test(name) ? "IRLZ44N" : type === "pmos" && POWER_MOS.test(name) ? "AO3401A" : STAND_IN[type];
+
+export function device(type: string, schottky = false) {
   return (q: Maker): Made => {
     const s = settings(q.text);
     const size: Record<string, string> = type === "nmos" || type === "pmos" ? { W: ltNumber(s.w) ?? "", L: ltNumber(s.l) ?? "" } : {};
@@ -329,8 +339,9 @@ export function device(type: string) {
       q.model(`.model ${KIND[type]} ${KIND[type]}`);
       return { type, params: { model: KIND[type], ...size } };
     }
-    q.say(`MackDin has no ${name} model: ${getDef(type).params[0].options!.find((o) => o.value === STAND_IN[type])!.label} stands in. To use the real one, add its .model line under Extra SPICE directives and choose it here`);
-    return { type, params: { model: STAND_IN[type], ...size } };
+    const stand = standInFor(type, name, schottky);
+    q.say(`MackDin has no ${name} model: ${getDef(type).params[0].options!.find((o) => o.value === stand)!.label} stands in. To use the real one, add its .model line under Extra SPICE directives and choose it here`);
+    return { type, params: { model: stand, ...size } };
   };
 }
 
@@ -352,7 +363,7 @@ export function zener(q: Maker): Made {
 export function led(q: Maker): Made {
   const name = words(q.value)[0] ?? "";
   if (ownModelsFor("diode", q.extra).some((m) => m.name.toLowerCase() === name.toLowerCase())) return device("diode")(q);
-  const color = /nspw|white/i.test(name) ? "white" : /nspb|blue/i.test(name) ? "blue" : /nspg|green/i.test(name) ? "green" : /yellow/i.test(name) ? "yellow" : "red";
+  const color = /nspw|white|^aot|^lxhl-?[bpn]w|^lxk\w*-?[pw]w/i.test(name) ? "white" : /nspb|blue/i.test(name) ? "blue" : /nspg|green/i.test(name) ? "green" : /yellow/i.test(name) ? "yellow" : "red";
   if (name && name.toUpperCase() !== "D") q.say(`MackDin has no ${name} model: a ${color} LED stands in`);
   return { type: "led", params: { color } };
 }
@@ -387,10 +398,7 @@ function opamp5(q: AscMaker): Made {
 
 /** In+, In−, V+, V−, out: the older symbols hang below their origin, the newer ones are centred on it. */
 export const OPAMP5: Shape = {
-  pins: [
-    [[-32, 80], [-32, 48], [0, 32], [0, 96], [32, 64]],
-    [[-32, 16], [-32, -16], [0, -32], [0, 32], [32, 0]],
-  ],
+  pins: [AMP_LAYOUTS[0][0], AMP_LAYOUTS[1][0]],
   map: [1, 0, 3, 4, 2],
   make: opamp5,
   centre: (p) => ({ x: p[2].x, y: p[4].y }),
@@ -406,6 +414,8 @@ function controlled(type: string) {
 const CONTROLLED: Pick<Shape, "map" | "centre"> = { map: [0, 1, 2, 3], centre: (p) => mid(p) };
 /** The control pins are the other way up from ours: their wires cross. */
 const CROSSED: Shape["via"] = { 2: [[-50, 100], [-50, 60]], 3: [[-40, 40], [-40, 80]] };
+/** LTspice's G has its first pin at the bottom: its current comes out at the top. Ours goes in at out+. */
+const CURRENT: Pick<Shape, "map" | "centre" | "turn"> = { map: [1, 0, 2, 3], centre: (p) => mid(p), turn: { rot: 2, mirror: true } };
 
 function behavioural(q: Maker): Made {
   const m = /^\s*([VI])\s*=\s*(.*)$/i.exec(q.value);
@@ -453,16 +463,17 @@ const MOS_PINS: [number, number][] = [[48, 0], [0, 80], [48, 96]];
 /** By the symbol's file name, in lower case and without its folder. */
 export const SHAPES: Record<string, Shape> = {
   res: two([RES], resistor),
-  res2: two([RES, [[16, 0], [16, 80]]], resistor),
-  europeanresistor: two([RES, [[16, 0], [16, 80]], [[0, 16], [0, 96]]], resistor),
+  res2: two([CAP], resistor),
+  europeanresistor: two([RES], resistor),
   cap: two([CAP], (q) => capacitor(q)),
   europeancap: two([CAP], (q) => capacitor(q)),
   polcap: two([CAP], (q) => capacitor(q, true)),
   europeanpolcap: two([CAP], (q) => capacitor(q, true)),
   ind: two([RES], inductor),
   ind2: two([RES], inductor),
+  fixedind: two([RES], inductor),
   diode: diodeLike(device("diode")),
-  schottky: diodeLike(device("diode")),
+  schottky: diodeLike(device("diode", true)),
   varactor: diodeLike(device("diode")),
   zener: diodeLike(zener),
   led: diodeLike(led),
@@ -473,6 +484,8 @@ export const SHAPES: Record<string, Shape> = {
   cell: { pins: [[[0, 0], [0, 64]]], map: [0, 1], make: (q) => source(q, true) },
   // current goes in at LTspice's first pin and comes out at the second; ours comes out at the top
   current: { pins: [[[0, 0], [0, 80]]], map: [1, 0], turn: { rot: 2, mirror: false }, make: (q) => source(q, false) },
+  load: { pins: [CAP], map: [1, 0], turn: { rot: 2, mirror: false }, make: (q) => source(q, false) },
+  load2: { pins: [[[0, 0], [0, 80]]], map: [1, 0], turn: { rot: 2, mirror: false }, make: (q) => source(q, false) },
   bv: { pins: [SRC], map: [0, 1], make: behavioural },
   bi: { pins: [[[0, 0], [0, 80]]], map: [1, 0], turn: { rot: 2, mirror: false }, make: behavioural },
   bi2: { pins: [[[0, 0], [0, 80]]], map: [0, 1], make: behavioural },
@@ -481,12 +494,15 @@ export const SHAPES: Record<string, Shape> = {
   npn3: transistor("npn", [NPN_PINS], [0, 1, 2]),
   pnp: transistor("pnp", [NPN_PINS], [0, 1, 2]),
   pnp2: transistor("pnp", [NPN_PINS], [0, 1, 2]),
+  npn4: transistor("npn", [[...NPN_PINS, [64, 48]]], [0, 1, 2]),
+  pnp4: transistor("pnp", [[...NPN_PINS, [64, 48]]], [0, 1, 2]),
+  lpnp: transistor("pnp", [[...NPN_PINS, [64, 48]]], [0, 1, 2]),
   nmos: transistor("nmos", [MOS_PINS], [0, 1, 2]),
   pmos: transistor("pmos", [MOS_PINS], [0, 1, 2]),
   nmos4: transistor("nmos", [[...MOS_PINS, [48, 48]]], [0, 1, 2]),
   pmos4: transistor("pmos", [[...MOS_PINS, [48, 48]]], [0, 1, 2]),
   njf: transistor("njfet", [[[48, 0], [0, 64], [48, 96]]], [0, 1, 2]),
-  pjf: transistor("pjfet", [[[48, 0], [0, 64], [48, 96]], [[48, 0], [0, 32], [48, 96]]], [0, 1, 2]),
+  pjf: transistor("pjfet", [[[48, 0], [0, 64], [48, 96]]], [0, 1, 2]),
   opamp: {
     pins: [[[-32, 48], [-32, 80], [32, 64]]],
     map: [0, 1, 2],
@@ -500,19 +516,91 @@ export const SHAPES: Record<string, Shape> = {
   },
   e: { pins: [[...SRC, [-48, 32], [-48, 80]]], ...CONTROLLED, make: controlled("vcvs") },
   e2: { pins: [[...SRC, [-48, 80], [-48, 32]]], ...CONTROLLED, via: CROSSED, make: controlled("vcvs") },
-  g: { pins: [[...SRC, [-48, 32], [-48, 80]]], ...CONTROLLED, make: controlled("vccs") },
-  g2: { pins: [[...SRC, [-48, 80], [-48, 32]]], ...CONTROLLED, via: CROSSED, make: controlled("vccs") },
+  g: { pins: [[...SRC, [-48, 32], [-48, 80]]], ...CURRENT, via: { 2: [[-40, 40], [-40, 80]], 3: [[-50, 100], [-50, 60]] }, make: controlled("vccs") },
+  g2: { pins: [[...SRC, [-48, 80], [-48, 32]]], ...CURRENT, make: controlled("vccs") },
   // turned over, so that the control pins are on the left with + at the bottom, as LTspice has them
   sw: { pins: [[...SRC, [-48, 80], [-48, 32]]], map: [1, 0, 2, 3], turn: { rot: 1, mirror: true }, make: voltageSwitch, centre: (p) => mid(p) },
   scr: { pins: [[[16, 0], [-32, 64], [16, 64]]], map: [0, 2, 1], turn: TOP_DOWN, make: standIn("scr", "thyristor"), centre: (p) => mid([p[0], p[2]]) },
+  ne555: {
+    pins: [[[-112, -96], [-112, -32], [-112, 32], [-112, 96], [112, 96], [112, 32], [112, -32], [112, -96]]],
+    map: [0, 1, 2, 3, 4, 5, 6, 7],
+    make: standIn("ne555", "555"),
+    centre: () => ({ x: 0, y: 0 }),
+    // its pins are on other sides than ours: round the outside, crossing but never touching
+    via: {
+      0: [[-110, -120], [-110, 80], [0, 80]],
+      1: [[-90, -40], [-90, 20]],
+      2: [[-100, 40], [-100, 100], [90, 100], [90, -20]],
+      3: [[-130, 120], [-130, -90], [10, -90]],
+      4: [[120, 120], [120, 20]],
+      5: [[110, 40], [110, -80], [-80, -80], [-80, 0]],
+      6: [[100, -40], [100, -70], [-70, -70], [-70, -20]],
+      7: [[-10, -120]],
+    },
+  },
   triac: { pins: [[[32, 0], [-16, 64], [32, 64]]], map: [0, 2, 1], make: standIn("triac", "TRIAC"), centre: (p) => mid([p[0], p[2]]) },
 };
 
-/** Everything in LTspice's Opamps folder has the same five pins, but for "opamp" itself. */
-const shapeOf = (name: string): Shape | undefined => {
+const optocoupler = (pins: [number, number][], y: number): Shape => ({ pins: [pins], map: [0, 1, 2, 3], make: standIn("optocoupler", "optocoupler"), centre: () => ({ x: 0, y }) });
+/** With and without a pin for the base. */
+const OPTO4 = optocoupler([[-96, -48], [-96, 48], [96, -48], [96, 48]], 0);
+const OPTO5 = optocoupler([[-96, -64], [-96, 32], [96, -64], [96, 0]], -30);
+
+const AMPS = new Map(AMP_LAYOUTS.flatMap(([pins, names]) => names.split(" ").map((n) => [n, pins] as const)));
+const NO_AMPS = new Set(NOT_AMPS.split(" "));
+
+/** LTspice's logic gates: five inputs, of which the open ones don't count, an output and its inverse. */
+const GATES: Record<string, { inputs: [number, number][]; q: [number, number] | null; nq: [number, number] | null; ours: Record<string, string> }> = (() => {
+  const five = (x: number) => [32, 48, 64, 80, 96].map((y): [number, number] => [x, y]);
+  const one: [number, number][] = [[0, 64]];
+  return {
+    and: { inputs: five(-32), q: [32, 48], nq: [32, 80], ours: { "2q": "and", "2nq": "nand", "3q": "and3" } },
+    or: { inputs: five(-32), q: [32, 48], nq: [32, 80], ours: { "2q": "or", "2nq": "nor", "3q": "or3" } },
+    xor: { inputs: five(-48), q: [16, 48], nq: [32, 80], ours: { "2q": "xor", "2nq": "xnor" } },
+    inv: { inputs: one, q: null, nq: [64, 64], ours: { "1nq": "not" } },
+    schmtinv: { inputs: one, q: null, nq: [64, 64], ours: { "1nq": "schmitt" } },
+    buf1: { inputs: one, q: [64, 64], nq: null, ours: { "1q": "buffer" } },
+    buf: { inputs: one, q: [64, 48], nq: [64, 80], ours: { "1q": "buffer", "1nq": "not" } },
+    schmitt: { inputs: one, q: [64, 48], nq: [64, 80], ours: { "1nq": "schmitt" } },
+  };
+})();
+
+/** The gate of ours for one of LTspice's, by which of its pins are connected. */
+function gateShape(file: string, met: (p: [number, number]) => boolean): Shape | undefined {
+  const g = Object.hasOwn(GATES, file) ? GATES[file] : undefined;
+  if (!g) return undefined;
+  const inputs = g.inputs.filter(met);
+  const [q, nq] = [g.q && met(g.q) ? g.q : null, g.nq && met(g.nq) ? g.nq : null];
+  const key = `${inputs.length}${q ? "q" : ""}${nq ? "nq" : ""}`;
+  const type = Object.hasOwn(g.ours, key) ? g.ours[key] : undefined;
+  if (!type) return undefined;
+  return {
+    pins: [[...inputs, (q ?? nq)!]],
+    map: [...inputs.map((_, i) => i), inputs.length],
+    make: (a) => {
+      const s = settings(a.text);
+      if (parseSpice(ltNumber(s.vlow) ?? "0")) a.say("its low output isn't 0 V in LTspice: here it is");
+      return { type, params: { vdd: ltNumber(s.vhigh) ?? "1" } };
+    },
+    centre: (p) => ({ x: snap((p[0].x + p[inputs.length].x) / 2), y: snap(p.slice(0, inputs.length).reduce((t, a) => t + a.y, 0) / inputs.length) }),
+  };
+}
+
+/** What we have for a symbol. `met` says whether a place in it has a wire or a label. */
+const shapeOf = (name: string, met: (p: [number, number]) => boolean): Shape | undefined => {
   const parts = name.toLowerCase().split(/[\\/]+/);
   const file = parts.at(-1)!;
-  return (Object.hasOwn(SHAPES, file) ? SHAPES[file] : undefined) ?? (parts.includes("opamps") || file === "opamp2" ? OPAMP5 : undefined);
+  if (Object.hasOwn(SHAPES, file)) return SHAPES[file];
+  if (/^pc817/.test(file)) return OPTO4;
+  if (/^(4n2[5-8]|cny17|moc20)/.test(file)) return OPTO5;
+  if (parts.includes("digital")) return gateShape(file, met);
+  if (NO_AMPS.has(file)) return undefined;
+  if (OPAMP_ICS.some(([re]) => re.test(file))) return OPAMP5;
+  const amp = AMPS.get(file);
+  if (amp) return { ...OPAMP5, pins: [amp] };
+  if (!parts.includes("opamps") && file !== "opamp2") return undefined;
+  // a newer one, or the user's own: only when its inputs and output are where most have them
+  return file === "opamp2" || OPAMP5.pins.some((p) => [0, 1, 4].every((i) => met(p[i]))) ? OPAMP5 : undefined;
 };
 
 // ---------- directives ----------
@@ -521,6 +609,20 @@ const shapeOf = (name: string): Shape | undefined => {
 const PLOT_OPTIONS = /^(plotwinsize|numdgt|measdgt|meascplxfmt|fastaccess|nomarch|plot\w*|list|nopage|acct|baudrate|delim|flagloads|temp)$/i;
 /** Options that ngspice has too. */
 const OPTIONS = /^(reltol|abstol|vntol|chgtol|trtol|gmin|itl\d|method|maxord|pivtol|pivrel|cshunt|gshunt)$/i;
+
+/** LTspice has diodes made of straight lines (Ron, Vfwd, Vrev…), which ngspice doesn't know: the nearest real one. */
+function idealDiode(line: string, names: Map<string, string>, report: string[]): string {
+  const name = words(line)[1];
+  const s = settings(line.replace(/[()]/g, " "));
+  const v = (k: string, d: number) => {
+    const x = s[k] === undefined ? d : calculate(ltNumber(s[k]) ?? "", names);
+    return Number.isNaN(x) ? d : x;
+  };
+  // 1 A flows at Vfwd, before what Ron adds
+  const n = Math.max(0.05, v("vfwd", 0) / (0.02585 * Math.log(1e12)));
+  report.push(`${name}, an ideal diode in LTspice (${Object.entries(s).filter(([k]) => /^(ron|roff|vfwd|vrev|rrev)$/.test(k)).map(([k, x]) => `${k}=${x}`).join(" ")}), is a near-ideal one here, without its Roff and limits.`);
+  return `.model ${name} D(Is=1e-12 N=${Number(n.toPrecision(4))} Rs=${v("ron", 1)}${s.vrev ? ` Bv=${v("vrev", 1000)} Ibv=1u` : ""})`;
+}
 
 export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: string[]) {
   const a = c.analysis;
@@ -586,6 +688,7 @@ export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: str
     } else if (w === ".temp" && rest.length === 1 && ltNumber(rest[0])) a.temp = n(rest[0], "27");
     else if (w === ".step") steps.push(l);
     else if (w === ".param" || w === ".params") extra.push(`.param ${rest.join(" ")}`);
+    else if (w === ".model" && /\b(ron|roff|vfwd|vrev|rrev)\s*=/i.test(l) && /^\.model\s+\S+\s+D\b/i.test(l)) extra.push(idealDiode(l, names, report));
     else if (w === ".func" || w === ".model" || w === ".nodeset" || w === ".global") extra.push(l);
     else if (w === ".ic" && !/\bI\s*\(/i.test(l)) extra.push(l);
     else if (w === ".options" || w === ".option" || w === ".opt") {
@@ -642,6 +745,12 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   if (!isLtspice(text)) throw new Error("Not an LTspice schematic.");
   const asc = readAsc(text);
   if (!asc.symbols.length) throw new Error("The schematic has no parts.");
+  // a jumper joins its two ends
+  asc.symbols = asc.symbols.filter((s) => {
+    if (!/(^|[\\/])jumper$/i.test(s.name)) return true;
+    asc.wires.push([toWorld({ x: -32, y: 64 }, { ...s.at, rot: s.rot, mirror: s.mirror }), toWorld({ x: 32, y: 64 }, { ...s.at, rot: s.rot, mirror: s.mirror })]);
+    return false;
+  });
   const params = paramsOf(asc.directives);
   const c: Circuit = { ...emptyCircuit(), title, analysis: defaultAnalysis() };
   const report: string[] = [];
@@ -663,22 +772,18 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   const models = new Set<string>();
   /** each connected pin: where it is in the file, and which pin of which part it became */
   const links: Link[] = [];
+  /** the wire each of them gets, unless it would touch another */
+  const usual: Pt[][] = [];
   const lines: Pt[][] = asc.wires.map(([a, b]) => {
     const [p, q] = [pt(a), pt(b)];
     return p.x === q.x || p.y === q.y ? [p, q] : [p, { x: q.x, y: p.y }, q];
   });
-  const taken = new Set<string>();
-  const nameFor = (wanted: string | undefined, type: string) => {
-    let name = (wanted ?? "").trim() || `${designator(type)}1`;
-    const base = name.replace(/\d+$/, "");
-    for (let i = 1; taken.has(name.toLowerCase()); i++) name = `${base}${i}`;
-    taken.add(name.toLowerCase());
-    return name;
-  };
+  const nameFor = partNamer(report);
   const missing = new Map<string, string[]>();
 
   for (const sym of asc.symbols) {
-    const shape = shapeOf(sym.name);
+    const place = (p: Pt): Pt => toWorld(p, { x: sym.at.x, y: sym.at.y, rot: sym.rot, mirror: sym.mirror });
+    const shape = shapeOf(sym.name, ([x, y]) => meets(place({ x, y })));
     const label = sym.attr.instname ?? "";
     if (!shape) {
       missing.set(sym.name, [...(missing.get(sym.name) ?? []), label]);
@@ -686,8 +791,6 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
       c.parts.push({ id: uid("p"), type: "note", name: "", x: at.x, y: at.y, rot: 0, mirror: false, params: { ...defaultParams(getDef("note")), text: `${label} was here: LTspice's ${sym.name.replace(/\\+/g, "/")}${sym.attr.value ? ` (${sym.attr.value})` : ""} has no counterpart in MackDin`, bg: "#fecaca" } });
       continue;
     }
-    // LTspice mirrors first and then turns, as MackDin does
-    const place = (p: Pt): Pt => toWorld(p, { x: sym.at.x, y: sym.at.y, rot: sym.rot, mirror: sym.mirror });
     const options = shape.pins.map((pins) => ({ pins, world: pins.map(([x, y]) => place({ x, y })) }));
     const best = options.reduce((a, b) => (b.world.filter(meets).length > a.world.filter(meets).length ? b : a));
     const local = best.pins.map(([x, y]) => ({ x: px(x), y: px(y) }));
@@ -704,7 +807,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
     };
     const made = shape.make(q);
     const def = getDef(made.type);
-    const name = nameFor(label, made.type);
+    const name = nameFor(label.trim() || `${designator(made.type)}1`, made.type);
     for (const m of said) report.push(`${name}: ${m}.`);
 
     const turn = shape.turn ?? { rot: 0 as Rot, mirror: false };
@@ -730,7 +833,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
       const p = { x: snap(local[i].x), y: snap(local[i].y) };
       const t = toWorld(def.pins[pin], mine);
       const corners = shape.via?.[i]?.map(([x, y]) => ({ x, y })) ?? [{ x: t.x, y: p.y }];
-      if (!eq(p, t)) lines.push([p, ...corners, t].map((w) => toWorld(w, outer)));
+      usual.push(simplify([p, ...corners, t].map((w) => toWorld(w, outer))));
     });
   }
   for (const [name, who] of missing) report.push(`${who.join(", ")}: LTspice's ${name.replace(/\\+/g, "/")} has no counterpart in MackDin. A note marks ${who.length > 1 ? "the places" : "the place"}.`);
@@ -739,9 +842,14 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   // only the models of parts that use them: a switch's became its settings
   const used = new Set(c.parts.map((p) => p.params.model?.toLowerCase()).filter(Boolean));
   const keep = extra.filter((l) => !/^\.model\b/i.test(l) || ownModels(l).some((m) => used.has(m.name.toLowerCase())));
-  c.analysis.extra = [...keep, ...models].join("\n");
+  // two names LTspice knows by itself, and ngspice doesn't: it would stop answering
+  const formulas = [...c.parts.flatMap((p) => (p.type === "note" ? [] : Object.values(p.params))), ...keep, ...models].join("\n");
+  const known: string[] = [];
+  if (/(?<![\w.])pi(?!\w|\s*[(=])/i.test(formulas) && !/(?<![\w.])pi\s*=/i.test(formulas)) known.push(".param pi=3.14159265358979");
+  if (/(?<![\w.])u\s*\(/i.test(formulas) && !/^\.func\s+u\s*\(/im.test(formulas)) known.push(".func u(x) {x>0?1:0}");
+  c.analysis.extra = [...known, ...keep, ...models].join("\n");
 
-  if (!wireUp(c, asc, links, lines, pt)) report.unshift(LABELS_NOTE);
+  if (!joinPins(c, asc, links, lines, pt, 0, undefined, usual).drawn) report.unshift(LABELS_NOTE);
 
   for (const t of asc.comments) {
     const at = pt(t.at);

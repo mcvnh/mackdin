@@ -2,8 +2,9 @@
  * Wiring up a schematic opened from another program: the connections in its file, wires that follow its
  * drawing, and a check that the two agree.
  */
+import { spiceName } from "../model/netlist";
 import { extractNets, sanitizeNet } from "../model/nets";
-import { SegmentIndex } from "../model/segments";
+import { PointIndex, SegmentIndex } from "../model/segments";
 import { eq, key, onSegment, simplify, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { getDef } from "../parts/library";
 
@@ -71,6 +72,21 @@ export function connections(asc: Drawing, points: Pt[]): number[] {
     else names.set(name, n);
   }
   return out.map(find);
+}
+
+/** Gives parts names that stay different in the netlist too, where +VS and -VS are both V_VS. */
+export function partNamer(report: string[]) {
+  const taken = new Set<string>();
+  return (wanted: string, type: string): string => {
+    const { prefix } = getDef(type);
+    const inNetlist = (name: string) => spiceName({ name, id: "" }, prefix).toLowerCase();
+    let name = wanted;
+    const base = name.replace(/\d+$/, "");
+    for (let i = 1; taken.has(inNetlist(name)); i++) name = `${base}${i}`;
+    taken.add(inNetlist(name));
+    if (name !== wanted) report.push(`Another part is called ${wanted}, or the same but for a sign: this one is ${name} here.`);
+    return name;
+  };
 }
 
 /** Do two lists put the same places together? */
@@ -224,4 +240,94 @@ export function pinLabel(part: PartInstance, pin: number, net: string): PartInst
   const r = Math.max(0, DIR.findIndex((d) => (Math.abs(at.x - part.x) >= Math.abs(at.y - part.y) ? d.x === out.x && d.y === 0 : d.y === out.y && d.x === 0)));
   if (net === "0") return { id: uid("p"), type: "ground", name: "", x: at.x, y: at.y, rot: ((r + 3) % 4) as Rot, mirror: false, params: {} };
   return { id: uid("p"), type: "label", name: "", x: at.x, y: at.y, rot: r as Rot, mirror: false, params: { net } };
+}
+
+/** Turns a place in the file into one on the board. */
+export type ToBoard = (p: Pt) => Pt;
+
+/**
+ * Wires from the file's pins to ours that touch nothing they aren't connected to, or null for a pin that
+ * needs a label. `nets` says what each place in the file is connected to.
+ */
+function stubs(links: Link[], c: Circuit, d: Drawing, pt: ToBoard, reach: number, usual?: (Pt[] | undefined)[]): (Pt[] | null)[] {
+  const ends = d.wires.flat();
+  const ids = connections(d, [...links.map((l) => l.from), ...ends, ...d.flags.map((f) => f.at)]);
+  const linkNet = ids.slice(0, links.length);
+  // every place that matters on the board, with its net
+  const spots: { at: Pt; net: number }[] = [
+    ...links.map((l, i) => ({ at: pt(l.from), net: linkNet[i] })),
+    ...ends.map((p, i) => ({ at: pt(p), net: ids[links.length + i] })),
+    ...d.flags.map((f, i) => ({ at: pt(f.at), net: ids[links.length + ends.length + i] })),
+  ];
+  const wires = d.wires.map(([a, b], i) => ({ a: pt(a), b: pt(b), net: ids[links.length + 2 * i] }));
+  const own = new Map(links.map((l, i) => [`${l.part.id} ${l.pin}`, linkNet[i]]));
+  for (const p of c.parts) getDef(p.type).pins.forEach((q, k) => spots.push({ at: toWorld(q, p), net: own.get(`${p.id} ${k}`) ?? -1 }));
+  const spotIndex = new PointIndex();
+  spots.forEach((s, i) => spotIndex.add(s.at, i));
+  const lineIndex = new SegmentIndex();
+  // the drawing's wires, and then ours: their corners too
+  const segs: { a: Pt; b: Pt; net: number }[] = [];
+  const corners: { at: Pt; net: number }[] = [];
+  const cornerIndex = new PointIndex();
+  const addLine = (line: Pt[], net: number) => line.slice(1).forEach((b, i) => lineIndex.add(line[i], b, segs.push({ a: line[i], b, net }) - 1));
+  for (const w of wires) addLine([w.a, w.b], w.net);
+  /** does the line touch a place of another net, or does one of its corners lie on another's wire? */
+  const touches = (line: Pt[], net: number) => {
+    let hit = false;
+    for (const p of line) lineIndex.near(p, (i) => (hit ||= segs[i].net !== net && onSegment(p, segs[i].a, segs[i].b)));
+    const meets = (index: PointIndex, of: { at: Pt; net: number }[]) => line.slice(1).some((b, i) => index.near(line[i], b).some((k) => of[k].net !== net && onSegment(of[k].at, line[i], b)));
+    return hit || meets(spotIndex, spots) || meets(cornerIndex, corners);
+  };
+  return links.map((l, i) => {
+    const from = pt(l.from);
+    const to = toWorld(getDef(l.part.type).pins[l.pin], l.part);
+    const net = linkNet[i];
+    if (eq(from, to)) return [from];
+    if (!usual?.[i] && Math.abs(from.x - to.x) + Math.abs(from.y - to.y) > reach) return null;
+    const straight = from.x === to.x || from.y === to.y ? [[from, to]] : [[from, { x: to.x, y: from.y }, to], [from, { x: from.x, y: to.y }, to]];
+    const lines = usual?.[i] ? [usual[i], ...straight] : straight;
+    const good = lines.find((line) => !touches(line, net));
+    if (good) {
+      addLine(good, net);
+      for (const at of good) cornerIndex.add(at, corners.push({ at, net }) - 1);
+    }
+    return good ?? null;
+  });
+}
+
+/**
+ * Join the parts' pins to the drawing, with short wires (`usual` has the preferred ones) or with labels where
+ * there is no clean way, and the pins in `far` always with labels; then wire it all up. `missed` counts the
+ * pins that needed a label, and `drawn` is false when labels had to replace all wires.
+ */
+export function joinPins(c: Circuit, d: Drawing, links: Link[], lines: Pt[][], pt: ToBoard, reach: number, far = new Set<Link>(), usual?: (Pt[] | undefined)[]): { drawn: boolean; missed: number } {
+  const routes = stubs(links, c, d, pt, reach, usual);
+  const nets = connections(d, [...links.map((l) => l.from), ...d.flags.map((f) => f.at)]);
+  const nameOf = new Map<number, string>();
+  d.flags.forEach((f, i) => nameOf.has(nets[links.length + i]) || nameOf.set(nets[links.length + i], f.name));
+  const used = new Set(d.flags.map((f) => sanitizeNet(f.name).toLowerCase()));
+  const times = new Map<number, number>();
+  for (const x of nets) times.set(x, (times.get(x) ?? 0) + 1);
+  let count = 0;
+  let missed = 0;
+  const labels: PartInstance[] = [];
+  links.forEach((l, i) => {
+    const line = far.has(l) ? null : routes[i];
+    if (line) {
+      if (line.length > 1) lines.push(line);
+      return;
+    }
+    if (times.get(nets[i])! < 2) return;
+    if (!far.has(l)) missed++;
+    let net = nameOf.get(nets[i]);
+    if (net === undefined) {
+      do net = `n${String(++count).padStart(3, "0")}`;
+      while (used.has(net));
+      nameOf.set(nets[i], net);
+      d.flags.push({ at: l.from, name: net });
+    }
+    labels.push(pinLabel(l.part, l.pin, net === "0" ? "0" : sanitizeNet(net)));
+  });
+  c.parts.push(...labels);
+  return { drawn: wireUp(c, d, links, lines, pt), missed };
 }

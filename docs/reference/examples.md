@@ -281,8 +281,8 @@ Q1 only passes the current on, so a small chip can control a bigger load. The pr
 Things to try:
 
 - Set R2 to 3.3k: the output becomes 3.3 V.
-- Set R1 to 10k. Too little current is left for Q1's base, and the output drops.
-- Lower V1's offset to 7 V and see where the output starts to follow the input.
+- Set R1 to 22k. Too little current is left for Q1's base, and the output drops.
+- Lower V1's offset to 6 V: whenever the input falls below about 6 V, the output follows it down.
 
 ## Op-amps
 
@@ -669,7 +669,7 @@ The driver starts one measurement and waits 10 ms for it. The chip sleeps in bet
 
 Things to try:
 
-- Set the pressure to 337 hPa: the top of Mount Everest.
+- Set the pressure to 314 hPa: that makes about 8,860 m, the height of Mount Everest.
 - Take out the 10 ms: the program then shows the measurement before.
 - Show how far it has climbed since the program started.
 

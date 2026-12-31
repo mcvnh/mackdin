@@ -237,6 +237,8 @@ export class Ina219 implements Device {
   read(n: number, _p: PartInstance, around: Around) {
     if (this.mode > 4) this.measure(around);
     const v = this.regs[this.at] ?? 0;
+    // the power register: whoever reads it has the measurement
+    if (this.at === 3) this.regs[2] &= ~2;
     return Uint8Array.from({ length: n }, (_, k) => (k % 2 ? v & 0xff : (v >> 8) & 0xff));
   }
 
@@ -563,6 +565,7 @@ export class I2cBus {
         if (d.faint) note(`lcd-faint-${p.id}`, `${p.name} answers, but it is made for 5 V: at this supply its text is too faint to read.`);
       }
       const around = { now, volt: (pin: number) => volt(pins[pin]) - volt(pins[k.gnd]) };
+      if (p.type === RTC && p.params.start === "set" && clockTime(p.params.time ?? "") === null) note(`clock-${p.id}`, `${p.name} can't read its date and time "${(p.params.time ?? "").slice(0, 30)}", so it runs on the computer's. Write it as 2027-01-31 18:30:00.`);
       if (t.write.length) d.write(t.write, p, around);
       if (t.read) got = d.read(t.read, p, around);
       if (d.screen && t.write.length) this.changed.add(p.id);

@@ -5,7 +5,7 @@ import { decodeAsc, importLtspice, isLtspice, ltNumber, OPAMP5, SHAPES } from ".
 import { parseCircuit, serialize } from "../src/io/persist";
 import { extractNets } from "../src/model/nets";
 import { generateNetlist } from "../src/model/netlist";
-import { toWorld, type Circuit, type Rot } from "../src/model/types";
+import { type Circuit, type Rot } from "../src/model/types";
 import { getDef } from "../src/parts/library";
 import { runNetlist } from "../src/sim/engine";
 
@@ -81,9 +81,13 @@ describe("LTspice files", () => {
       for (const pins of shape.pins)
         for (const rot of [0, 1, 2, 3] as Rot[])
           for (const mirror of [false, true]) {
-            const at = { x: 320, y: 480, rot, mirror };
+            // LTspice turns a symbol, and mirrors it after that: its own drawings end their wires there
+            const place = ([x, y]: readonly [number, number]) => {
+              for (let k = 0; k < rot; k++) [x, y] = [-y, x];
+              return { x: 320 + (mirror ? -x : x), y: 480 + y };
+            };
             // each pin gets a net of its own, by a flag at the end of a wire that leads away from the symbol
-            const flags = pins.map(([x, y], i) => ({ ...toWorld({ x, y }, at), net: `p${i}` }));
+            const flags = pins.map((p, i) => ({ ...place(p), net: `p${i}` }));
             const { circuit } = importLtspice(asc(...flags.map((f) => `FLAG ${f.x} ${f.y} ${f.net}`), `SYMBOL ${name} 320 480 ${mirror ? "M" : "R"}${rot * 90}`, "SYMATTR InstName X1"));
             const where = `${name} ${mirror ? "M" : "R"}${rot * 90}`;
             const p = part(circuit, "X1");
@@ -170,7 +174,7 @@ describe("LTspice files", () => {
     expect(dev("diode", "1N4148")).toMatchObject({ type: "diode", params: { model: "D1N4148" }, report: "" });
     expect(dev("npn", "2N2222")).toMatchObject({ params: { model: "Q2N2222" }, report: "" });
     expect(dev("npn", "NPN")).toMatchObject({ params: { model: "NPN" }, extra: ".model NPN NPN", report: "" });
-    expect(dev("nmos", "BSC123")).toMatchObject({ params: { model: "MNMOS" }, report: expect.stringMatching(/BSC123/) });
+    expect(dev("nmos", "BSC123")).toMatchObject({ params: { model: "IRLZ44N" }, report: expect.stringMatching(/BSC123/) });
     expect(dev("diode", "MyD", "TEXT 0 0 Left 2 !.model MyD D(Is=1f)")).toMatchObject({ params: { model: "MyD" }, extra: ".model MyD D(Is=1f)", report: "" });
     expect(dev("zener", "BZX84C6V2L")).toMatchObject({ type: "zener", params: { bv: "6.2" }, report: "" });
     expect(dev("zener", "1N4733")).toMatchObject({ params: { bv: "5.1" } });
@@ -242,6 +246,65 @@ describe("a whole drawing", () => {
     const gain = Math.hypot(v.re[k], v.im![k]);
     expect(gain).toBeGreaterThan(160);
     expect(gain).toBeLessThan(195);
+  });
+});
+
+describe("symbols as LTspice's own library has them", () => {
+  const sym = (name: string, rest: string[] = [], turn = "R0") => [`SYMBOL ${name} 0 0 ${turn}`, "SYMATTR InstName X1", ...rest];
+  const pins = (list: [number, number, string][]) => list.map(([x, y, n]) => `FLAG ${x} ${y} ${n}`);
+  const nodes = (c: Circuit) => extractNets(c).pinNets.get(part(c, "X1").id)!;
+
+  it("g gives its current out of the end g2 takes it in", async () => {
+    const out = async (name: string) => {
+      const c = importLtspice(asc(
+        ...sym(name, ["SYMATTR Value 1m"]), ...pins([[0, 16, "a"], [0, 96, "0"], [-48, 32, "in"], [-48, 80, "0"]]),
+        "SYMBOL res 200 0 R0", "SYMATTR InstName R1", "SYMATTR Value 1k", "FLAG 216 16 a", "FLAG 216 96 0",
+        "SYMBOL voltage 400 0 R0", "SYMATTR InstName V1", "SYMATTR Value 1", "FLAG 400 16 in", "FLAG 400 96 0", "TEXT 0 300 Left 2 !.op",
+      )).circuit;
+      return (await run(c))("v(a)").re[0];
+    };
+    // SPICE: a G source's current flows from its first node, through it, to its second. g has + below
+    expect(Math.abs(await out("g"))).toBeCloseTo(1, 3);
+    expect(await out("g")).toBeCloseTo(-(await out("g2")), 3);
+  });
+
+  it("knows an instrumentation amplifier from an op-amp, and an op-amp by its own pins", () => {
+    const amp = importLtspice(asc(...sym("Opamps\\\\AD8221"), "FLAG 0 0 a"));
+    expect(amp.report.join()).toMatch(/AD8221 has no counterpart/);
+    expect(importLtspice(asc(...sym("Opamps\\\\LTC2050"), "FLAG -32 80 a")).circuit.parts.some((p) => /^opamp/.test(p.type))).toBe(true);
+  });
+
+  it("joins a jumper's ends, and gives chips and gates their nets", () => {
+    const j = importLtspice(asc("SYMBOL Misc\\\\jumper 0 0 R0", "SYMATTR InstName X9", "FLAG -32 64 a", "WIRE 32 64 200 64", "SYMBOL res 184 48 R0", "SYMATTR InstName X1", "FLAG 200 144 0")).circuit;
+    expect(nodes(j)).toEqual(["a", "0"]);
+  });
+
+  it("defines the names LTspice knows by itself", async () => {
+    const c = importLtspice(asc(
+      "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value {pi*u(x)}", "FLAG 0 16 a", "FLAG 0 96 0",
+      "SYMBOL res 200 0 R0", "SYMATTR InstName R1", "SYMATTR Value 1k", "FLAG 216 16 a", "FLAG 216 96 0", "TEXT 0 300 Left 2 !.param x=2\\n.op",
+    )).circuit;
+    expect((await run(c))("v(a)").re[0]).toBeCloseTo(Math.PI, 6);
+  });
+
+  it("makes a near-ideal diode of LTspice's ideal one", async () => {
+    const c = importLtspice(asc(
+      "SYMBOL voltage 0 0 R0", "SYMATTR InstName V1", "SYMATTR Value 10", "FLAG 0 16 a", "FLAG 0 96 0",
+      "SYMBOL res 200 0 R0", "SYMATTR InstName R1", "SYMATTR Value 1k", "FLAG 216 16 a", "FLAG 216 96 b",
+      "SYMBOL diode 400 0 R0", "SYMATTR InstName D1", "SYMATTR Value DI", "FLAG 416 0 b", "FLAG 416 64 0", "TEXT 0 300 Left 2 !.model DI D(Ron=1 Roff=1G Vfwd=.6)\\n.op",
+    ));
+    expect(c.report.join()).toMatch(/ideal diode in LTspice/);
+    const v = (await run(c.circuit))("v(b)").re[0];
+    expect(v).toBeGreaterThan(0.4);
+    expect(v).toBeLessThan(0.62);
+  });
+
+  it("keeps parts called +VS and -VS apart in the netlist, and makes a triangle of a pulse without a width", () => {
+    const v = (x: number, name: string, value: string) => [`SYMBOL voltage ${x} 0 R0`, `SYMATTR InstName ${name}`, `SYMATTR Value ${value}`, `FLAG ${x} 16 n${x}`, `FLAG ${x} 96 0`];
+    const c = importLtspice(asc(...v(0, "+VS", "5"), ...v(200, "-VS", "-5"), ...v(400, "V3", "PULSE(1 9 0 50m 50m 0 100m)"))).circuit;
+    const names = generateNetlist(c).text.split("\n").filter((l) => /^V/.test(l)).map((l) => l.split(" ")[0]);
+    expect(new Set(names).size).toBe(3);
+    expect(Number(part(c, "V3").params.width)).toBeLessThan(1e-6);
   });
 });
 

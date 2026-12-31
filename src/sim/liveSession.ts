@@ -6,6 +6,7 @@
  * instance, so the session gives it a list of its own ("stop when", "resume").
  */
 import type { ResultType } from "eecircuit-engine";
+import { knownModels } from "./knownModels";
 import { commandLine, refusal } from "./safeDeck";
 
 /** New samples of a run, in its own time (0 at the start of its netlist). */
@@ -105,7 +106,7 @@ export class LiveSession implements LiveEngine {
     if (bad) throw new Error(refusal(bad));
     const s = await this.get();
     const title = `mackdin live ${++this.runs}`;
-    s.setNetList(`${title}\n${deck}`);
+    s.setNetList(`${title}\n${knownModels(`\n${deck}`).text.slice(1)}`);
     // the sample at 0 is the starting point as it was solved, while everything was held in place
     this.last = 0;
     this.points = 0;

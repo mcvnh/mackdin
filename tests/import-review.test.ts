@@ -177,7 +177,7 @@ describe("files that are odd, hostile or huge", () => {
   };
   it("symbols called constructor and __proto__ are unknown ones", () => {
     const { report } = importLtspice(asc([V("a")]) + "\nSYMBOL constructor 0 0 R0\nSYMBOL __proto__ 0 200 R0\nSYMBOL Opamps\\\\My amp 0 300 M90");
-    expect(report.filter((r) => /no counterpart/.test(r))).toHaveLength(2);
+    expect(report.filter((r) => /no counterpart/.test(r))).toHaveLength(3);
     expect(report.join()).toContain("My amp");
   });
   it("long lines don't hang the reader", () => {

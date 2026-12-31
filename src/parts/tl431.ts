@@ -39,10 +39,13 @@ export const tl431: PartDef = {
     const b = c.name("B");
     const [k, a, ref] = n;
     c.model(REG_DIODE);
+    c.model(".model OC_TLR D(Is=10f N=1 Rs=1)");
     return [
       // a regulator's pass element from K to A, which conducts more the higher REF is, not the lower
       // (its gain is low, so its stabilising zero can sit lower too: it settles with any capacitor on it)
       ...regPass(b, k, a, ref, `-(${sv(i.params.vref?.trim() || "2.495", "V")})`, V_LOW, I_LIMIT, GM, false, "80m"),
+      // the wrong way round, a real one conducts like a diode
+      `D${b}_r ${a} ${k} OC_TLR`,
       `I${b}_r ${ref} ${a} 2u`,
       `R${b}_r ${ref} ${a} 10Meg`,
       `R${b}_k ${k} ${a} 10Meg`,

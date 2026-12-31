@@ -41,6 +41,8 @@ describe("limits of modules and chips", () => {
     expect(boardOverload(part("tl431"), [0.05, -0.05, 0])).toBeNull();
     expect(boardOverload(part("tl431"), [0.12, -0.12, 0])?.message).toMatch(/120 mA through its cathode/);
     expect(at(part("tl431"), 40)).toMatch(/cathode to anode/);
+    expect(at(part("tl431"), -0.7)).toMatch(/wrong way round/);
+    expect(at(part("tl431"), 2.5)).toBe("");
     expect(at(part("pir"), 3.3)).toBe("");
     expect(at(part("pir"), 24)).toMatch(/on its supply/);
   });

@@ -75,6 +75,16 @@ describe("TL431", () => {
     expect(await shunt("10k")).toBeCloseTo(5.01, 1);
   });
 
+  it("conducts like a diode the wrong way round", async () => {
+    const b = new NetBuilder();
+    b.part("vdc", ["in", "0"], { V: "12" });
+    b.part("resistor", ["in", "a"], { R: "1k" });
+    b.part("tl431", ["0", "a", "a"]);
+    const v = (await op(b))("a");
+    expect(v).toBeGreaterThan(0.5);
+    expect(v).toBeLessThan(0.9);
+  });
+
   it("draws nothing below that, and pulls down to about 2 V as a comparator", async () => {
     expect(await shunt("10k", "4")).toBeGreaterThan(3.8);
     const b = new NetBuilder();

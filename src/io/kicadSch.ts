@@ -8,7 +8,7 @@
  *
  * Whatever has no counterpart is left out and named in the circuit's notes.
  */
-import { sanitizeNet } from "../model/nets";
+
 import { defaultAnalysis, emptyCircuit, eq, NOTES_MAX, onSegment, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
 import { PointIndex, SegmentIndex } from "../model/segments";
 import { eng, parseSpice } from "../model/units";
@@ -17,7 +17,7 @@ import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
 import { ownModels, ownModelsFor } from "../parts/ownModels";
 import { HC595, HC595_PADS } from "../parts/shiftRegister";
-import { connections, LABELS_NOTE, netNames, pinLabel, wireUp, type Drawing, type Link } from "./drawing";
+import { connections, joinPins, LABELS_NOTE, netNames, partNamer, pinLabel, type Drawing, type Link, type ToBoard } from "./drawing";
 import { calculate, paramsOf } from "./formula";
 import { device, directives, led, OPAMP_ICS, source, zener, type Made, type Maker } from "./ltspice";
 
@@ -52,8 +52,6 @@ const num = (l: Node | undefined, i: number) => Number(str(l, i)) || 0;
 /** Whole numbers, a ten-thousandth of a millimetre each, so that places compare exactly. */
 const UNIT = 1e4;
 const mm = (l: Node | undefined): Pt => ({ x: Math.round(num(l, 1) * UNIT), y: Math.round(num(l, 2) * UNIT) });
-/** Turns a place in the file into one on the board. */
-type ToBoard = (p: Pt) => Pt;
 const board = (scale: number): ToBoard => (p) => ({ x: snap((p.x / UNIT / 1.27) * 10 * scale), y: snap((p.y / UNIT / 1.27) * 10 * scale) });
 
 export interface KiPin {
@@ -472,55 +470,6 @@ function fit(type: string, want: (Pt | undefined)[], clash: (pin: number, at: Pt
 /** Longest wire from KiCad's pin to ours (px); a pin further away gets a label. */
 const REACH = 100;
 
-/**
- * Wires from the file's pins to ours that touch nothing they aren't connected to, or null for a pin that
- * needs a label. `nets` says what each place in the file is connected to.
- */
-function stubs(links: Link[], c: Circuit, d: Drawing, pt: ToBoard, reach: number): (Pt[] | null)[] {
-  const ends = d.wires.flat();
-  const ids = connections(d, [...links.map((l) => l.from), ...ends, ...d.flags.map((f) => f.at)]);
-  const linkNet = ids.slice(0, links.length);
-  // every place that matters on the board, with its net
-  const spots: { at: Pt; net: number }[] = [
-    ...links.map((l, i) => ({ at: pt(l.from), net: linkNet[i] })),
-    ...ends.map((p, i) => ({ at: pt(p), net: ids[links.length + i] })),
-    ...d.flags.map((f, i) => ({ at: pt(f.at), net: ids[links.length + ends.length + i] })),
-  ];
-  const wires = d.wires.map(([a, b], i) => ({ a: pt(a), b: pt(b), net: ids[links.length + 2 * i] }));
-  const own = new Map(links.map((l, i) => [`${l.part.id} ${l.pin}`, linkNet[i]]));
-  for (const p of c.parts) getDef(p.type).pins.forEach((q, k) => spots.push({ at: toWorld(q, p), net: own.get(`${p.id} ${k}`) ?? -1 }));
-  const spotIndex = new PointIndex();
-  spots.forEach((s, i) => spotIndex.add(s.at, i));
-  const lineIndex = new SegmentIndex();
-  // the drawing's wires, and then ours: their corners too
-  const segs: { a: Pt; b: Pt; net: number }[] = [];
-  const corners: { at: Pt; net: number }[] = [];
-  const cornerIndex = new PointIndex();
-  const addLine = (line: Pt[], net: number) => line.slice(1).forEach((b, i) => lineIndex.add(line[i], b, segs.push({ a: line[i], b, net }) - 1));
-  for (const w of wires) addLine([w.a, w.b], w.net);
-  /** does the line touch a place of another net, or does one of its corners lie on another's wire? */
-  const touches = (line: Pt[], net: number) => {
-    let hit = false;
-    for (const p of line) lineIndex.near(p, (i) => (hit ||= segs[i].net !== net && onSegment(p, segs[i].a, segs[i].b)));
-    const meets = (index: PointIndex, of: { at: Pt; net: number }[]) => line.slice(1).some((b, i) => index.near(line[i], b).some((k) => of[k].net !== net && onSegment(of[k].at, line[i], b)));
-    return hit || meets(spotIndex, spots) || meets(cornerIndex, corners);
-  };
-  return links.map((l, i) => {
-    const from = pt(l.from);
-    const to = toWorld(getDef(l.part.type).pins[l.pin], l.part);
-    const net = linkNet[i];
-    if (eq(from, to)) return [from];
-    if (Math.abs(from.x - to.x) + Math.abs(from.y - to.y) > reach) return null;
-    const lines = from.x === to.x || from.y === to.y ? [[from, to]] : [[from, { x: to.x, y: from.y }, to], [from, { x: from.x, y: to.y }, to]];
-    const good = lines.find((line) => !touches(line, net));
-    if (good) {
-      addLine(good, net);
-      for (const at of good) cornerIndex.add(at, corners.push({ at, net }) - 1);
-    }
-    return good ?? null;
-  });
-}
-
 interface Placed {
   type: string;
   name: string;
@@ -575,38 +524,8 @@ function draw(file: Drawing, placed: Placed[], notes: { at: Pt; text: string; bg
     });
   }
 
-  // wires to our pins, or labels where there is no clean way
-  const routes = stubs(links, c, d, pt, REACH * scale);
-  const nets = connections(d, [...links.map((l) => l.from), ...d.flags.map((f) => f.at)]);
-  const nameOf = new Map<number, string>();
-  d.flags.forEach((f, i) => nameOf.has(nets[links.length + i]) || nameOf.set(nets[links.length + i], f.name));
-  const used = new Set(d.flags.map((f) => sanitizeNet(f.name).toLowerCase()));
-  let count = 0;
-  let missed = 0;
   const lines: Pt[][] = wires.map(({ a, b }) => (a.x === b.x || a.y === b.y ? [a, b] : [a, { x: b.x, y: a.y }, b]));
-  const labels: PartInstance[] = [];
-  const times = new Map<number, number>();
-  for (const x of nets) times.set(x, (times.get(x) ?? 0) + 1);
-  const alone = (net: number) => times.get(net)! < 2;
-  links.forEach((l, i) => {
-    const line = far.has(l) ? null : routes[i];
-    if (line) {
-      if (line.length > 1) lines.push(line);
-      return;
-    }
-    if (alone(nets[i])) return;
-    if (!far.has(l)) missed++;
-    let net = nameOf.get(nets[i]);
-    if (net === undefined) {
-      do net = `n${String(++count).padStart(3, "0")}`;
-      while (used.has(net));
-      nameOf.set(nets[i], net);
-      d.flags.push({ at: l.from, name: net });
-    }
-    labels.push(pinLabel(l.part, l.pin, net === "0" ? "0" : sanitizeNet(net)));
-  });
-  c.parts.push(...labels);
-  const drawn = wireUp(c, d, links, lines, pt);
+  const { drawn, missed } = joinPins(c, d, links, lines, pt, REACH * scale, far);
   return { c, drawn, labels: drawn ? missed : links.length };
 }
 
@@ -697,13 +616,11 @@ export function importKicadSch(text: string, title = "KiCad circuit"): KicadImpo
   const models = new Set<string>();
   /** our parts, and where the file has their pins */
   const placed: Placed[] = [];
-  const taken = new Set<string>();
+  const unique = partNamer([]);
+  // the units of one chip share its name in KiCad, and a part not numbered yet is R?
   const nameFor = (wanted: string, type: string) => {
-    let name = wanted.replace(/\?$/, "").trim() || designator(type);
-    const base = name.replace(/\d+$/, "");
-    if (!/\d$/.test(name) || taken.has(name.toLowerCase())) for (let i = 1; !/\d$/.test(name) || taken.has(name.toLowerCase()); i++) name = `${base}${i}`;
-    taken.add(name.toLowerCase());
-    return name;
+    const name = wanted.replace(/\?$/, "").trim() || designator(type);
+    return unique(/\d$/.test(name) ? name : `${name}1`, type);
   };
   const missing = new Map<string, string[]>();
   /** a supply pin of a chip whose symbols are drawn apart: an LM358 has its V+ and V− on a unit of their own */

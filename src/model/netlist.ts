@@ -54,7 +54,7 @@ export interface NetlistOptions {
 
 const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
 
-export function spiceName(inst: PartInstance, prefix: string): string {
+export function spiceName(inst: Pick<PartInstance, "name" | "id">, prefix: string): string {
   const n = clean(inst.name || inst.id);
   if (!prefix) return n;
   return n.toUpperCase().startsWith(prefix.toUpperCase()) ? n : `${prefix}${n}`;

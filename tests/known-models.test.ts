@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { runNetlist } from "../src/sim/engine";
+import { knownModels } from "../src/sim/knownModels";
+
+const diode = (model: string) => runNetlist(`* t\nV1 a 0 5\nR1 a b 1k\nD1 b 0 DX\n${model}\n.op\n.end`);
+const drop = (model: string) => knownModels(`* t\n${model}\n.end`);
+
+describe("model settings the simulator doesn't know", () => {
+  it("are left out and named, where they used to stop the simulator for good", async () => {
+    const plain = await diode(".model DX D(Is=1e-14 N=1.1)");
+    for (const m of [".model DX D(Is=1e-14 N=1.1 mfg=Acme type=Silicon Iave=200m Vpk=75)", ".model DX D(foo=3\n+ Is=1e-14 bar={2*3}\n* a remark\n+ N=1.1)", ".MODEL dx d is=1e-14 n=1.1 foo=3"]) {
+      const r = await diode(m);
+      expect(r.errors, m).toEqual([]);
+      expect(r.vectors.find((v) => v.name === "v(b)")!.re[0], m).toBeCloseTo(plain.vectors.find((v) => v.name === "v(b)")!.re[0], 6);
+      expect(r.warnings.join(), m).toMatch(/model dx has settings that the simulator doesn't know.*(foo|mfg)/i);
+    }
+    expect(plain.warnings.join()).not.toMatch(/settings/);
+  });
+
+  it("run for a transistor of any kind", async () => {
+    for (const [line, model] of [
+      ["J1 d 0 0 MX", ".model MX NJF(Beta=1m Vto=-2 Betatce=-.5 Alpha=2u Isr=1p Nr=2 Vk=100 mfg=Acme)"],
+      ["Q1 d g 0 MX", ".model MX NPN(Bf=200 Vceo=40 Icrating=200m mfg=Acme)"],
+      ["M1 d g 0 MX", ".model MX VDMOS(nchan Vto=2 Kp=5 Vds=30 Ron=10m Qg=5n mfg=Acme)"],
+      ["M1 d g 0 0 MX", ".model MX NMOS(Vto=1 Kp=1m mfg=Acme)"],
+    ]) {
+      const r = await runNetlist(`* t\nV1 a 0 5\nV2 g 0 0.7\nR1 a d 1k\n${line}\n${model}\n.op\n.end`);
+      expect(r.errors, model).toEqual([]);
+      expect(r.vectors.find((v) => v.name === "v(d)")!.re[0], model).toBeLessThan(5.001);
+      expect(r.warnings.join(), model).toMatch(/mfg/);
+    }
+  });
+
+  it("leaves every other line, and models it can't judge, alone", () => {
+    for (const m of [".model M1 NMOS(level=14 version=4.8 foo=1)", ".model A1 d_and(rise_delay=1n)", ".model D1 D(Is=1e-14 Cjo=4p Level=1)", ".model S SW(Ron=1 Roff=1Meg Vt=.5 Vh=0)", "* .model D1 D(foo=1)", ".model M VDMOS(pchan Vto=-2)"]) {
+      expect(drop(m).dropped, m).toEqual([]);
+      expect(drop(m).text).toBe(`* t\n${m}\n.end`);
+    }
+    expect(drop(".model D1 D(foo=1)\n\n+ Is=1n\nR1 a 0 1")).toMatchObject({ dropped: [{ model: "D1", settings: ["foo"] }], text: expect.stringMatching(/Is=1n\)?\s*\nR1 a 0 1/) });
+  });
+});
