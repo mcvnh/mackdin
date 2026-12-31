@@ -166,7 +166,8 @@ const home: Plugin = {
 // A plain object (no casts), so tools that read this file, such as Cloudflare's Wrangler, can parse it.
 export default defineConfig({
   plugins: [react(), cleanUrls, seo, home, help, blog, katexAssets],
-  server: api ? { proxy: { "/api": { target: api } } } : {},
+  // other checkouts live in .claude/worktrees: a change there must not reload this one
+  server: { watch: { ignored: ["**/.claude/worktrees/**"] }, ...(api ? { proxy: { "/api": { target: api } } } : {}) },
   optimizeDeps: { exclude: ["eecircuit-engine"] },
   worker: { format: "es" },
   build: { chunkSizeWarningLimit: 30000 },
