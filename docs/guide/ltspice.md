@@ -33,5 +33,6 @@ If the wires can't be followed exactly, net labels take their place. The circuit
 
 ## Related
 
+- [Opening a KiCad schematic](kicad-import.md)
 - [Saving circuits](saving.md)
 - [Components and SPICE models](components.md)

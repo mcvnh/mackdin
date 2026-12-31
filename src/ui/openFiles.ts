@@ -1,4 +1,4 @@
-/** Circuit files from disk: MackDin's own (.json) and LTspice schematics (.asc), chosen or dropped on the editor. */
+/** Circuit files from disk: MackDin's own (.json), and LTspice (.asc) and KiCad (.kicad_sch) schematics, chosen or dropped on the editor. */
 import { useEffect } from "react";
 import { fingerprint, importText, parseImport } from "../io/library";
 import { serialize } from "../io/persist";
@@ -7,18 +7,22 @@ import { useStore } from "../store/store";
 import { askConfirm } from "./ConfirmDialog";
 import { fitView } from "./shortcuts";
 
-export const CIRCUIT_FILES = ".json,.asc,application/json";
+export const CIRCUIT_FILES = ".json,.asc,.kicad_sch,application/json";
 
-/** A file's text in MackDin's own format, and how many things an import from LTspice changed. */
+/** The readers are loaded only when needed. A file's text in MackDin's own format, and how many things an import from LTspice or KiCad changed. */
 export async function readCircuitFile(f: File): Promise<{ text: string; changes: number }> {
+  if (/\.(kicad_sch|sch)$/i.test(f.name)) {
+    const { importKicadSch } = await import("../io/kicadSch");
+    const { circuit, report } = importKicadSch(await f.text(), f.name.replace(/\.\w+$/, "") || undefined);
+    return { text: serialize(circuit), changes: report.length };
+  }
   if (!/\.asc$/i.test(f.name)) return { text: await f.text(), changes: 0 };
-  // only those who open one need it
   const { decodeAsc, importLtspice } = await import("../io/ltspice");
   const { circuit, report } = importLtspice(decodeAsc(await f.arrayBuffer()), f.name.replace(/\.asc$/i, "") || undefined);
   return { text: serialize(circuit), changes: report.length };
 }
 
-/** Said after an LTspice schematic opened: the details are in its notes. */
+/** Said after an LTspice or KiCad schematic opened: the details are in its notes. */
 export const changesNote = (n: number) => (n ? ` ${n === 1 ? "One thing changed or needs a look" : `${n} things changed or need a look`}: see Notes.` : "");
 
 /** Show the notes, where the import says what it changed. */
@@ -60,7 +64,7 @@ export function useFileDrop() {
       const f = e.dataTransfer!.files[0];
       // a dialog is open: opening a circuit behind it would go unnoticed
       if (!f || (modal && modal.kind !== "library")) return;
-      if (!/\.(json|asc)$/i.test(f.name)) return showToast(`${f.name}: drop a circuit file here (.json, or .asc from LTspice).`);
+      if (!/\.(json|asc|kicad_sch|sch)$/i.test(f.name)) return showToast(`${f.name}: drop a circuit file here (.json, .asc from LTspice, or .kicad_sch from KiCad).`);
       try {
         await openDropped(f);
       } catch (err) {

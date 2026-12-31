@@ -25,6 +25,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 | [Your own components](components.md) | Turn a circuit into a part, or import a manufacturer's model |
 | [Saving circuits](saving.md) | This browser, your account, Google Drive and files |
 | [LTspice schematics](ltspice.md) | Opening `.asc` drawings, and what to check afterwards |
+| [KiCad schematics](kicad-import.md) | Opening `.kicad_sch` drawings, and what to check afterwards |
 | [Sharing and embedding](sharing.md) | Links, previews, and circuits in a web page |
 | [AI assistant](ai-assistant.md) | Setup, what to ask, costs and privacy |
 | [Breadboard layout](breadboard.md) | Plug a circuit together without soldering, with every jumper worked out |

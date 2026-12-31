@@ -48,5 +48,6 @@ A part's own footprint is used instead of the default.
 
 ## Related
 
+- [Opening a KiCad schematic](kicad-import.md), for the other direction
 - [Breadboard layout](breadboard.md) and [perfboard layout](perfboard.md), to build it by hand instead
 - [Workflow: from schematic to PCB](workflows.md#take-a-circuit-to-a-pcb)

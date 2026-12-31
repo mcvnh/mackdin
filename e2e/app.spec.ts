@@ -1352,3 +1352,20 @@ test("an LTspice schematic dropped on the board opens, simulates and says what i
   await expect(page.locator('g.part[data-part="npn"]')).toHaveCount(2);
   await expect(page.locator(".toast")).toContainText("One thing changed or needs a look");
 });
+
+test("a KiCad schematic dropped on the board opens with its wires and supplies", async ({ page }) => {
+  await acceptConfirms(page);
+  await page.goto("/app");
+  await expect(page.getByTestId("canvas")).toBeVisible();
+  const text = await readFile("tests/fixtures/inverting-amplifier.kicad_sch", "utf8");
+  const dropped = await page.evaluateHandle((t) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([t], "amp.kicad_sch"));
+    return dt;
+  }, text);
+  await page.getByTestId("canvas").dispatchEvent("drop", { dataTransfer: dropped });
+  await expect(page.getByLabel("Circuit notes")).toHaveValue(/V2: added to supply \+12V/);
+  await expect(page.locator('g.part[data-part="opamp_ic"]')).toHaveCount(1);
+  await expect(page.locator('g.part[data-part="vdc"]')).toHaveCount(2);
+  await expect(page.locator(".toast")).toContainText("2 things changed or need a look");
+});

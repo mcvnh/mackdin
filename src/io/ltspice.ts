@@ -8,13 +8,14 @@
  *
  * Whatever has no counterpart is left out and named in the circuit's notes.
  */
-import { extractNets, isGroundName, sanitizeNet } from "../model/nets";
-import { defaultAnalysis, eq, emptyCircuit, key, NOTES_MAX, onSegment, simplify, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
+import { isGroundName, sanitizeNet } from "../model/nets";
+import { defaultAnalysis, eq, emptyCircuit, key, NOTES_MAX, snap, toWorld, uid, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
 import { parseSpice } from "../model/units";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
 import { ownModels, ownModelsFor } from "../parts/ownModels";
 import { TEMP_ID } from "../sim/sweep";
+import { LABELS_NOTE, on, wireUp, type Drawing, type Link } from "./drawing";
 
 /** Longest file read, in characters: LTspice's own are far smaller. */
 export const MAX_ASC = 2_000_000;
@@ -91,9 +92,7 @@ interface AscSymbol {
   attr: Record<string, string>;
 }
 
-interface Asc {
-  wires: [Pt, Pt][];
-  flags: { at: Pt; name: string }[];
+interface Asc extends Drawing {
   symbols: AscSymbol[];
   /** SPICE directives, one statement each */
   directives: string[];
@@ -134,12 +133,11 @@ function readAsc(text: string): Asc {
 // ---------- symbols ----------
 
 /** What a symbol becomes. */
-interface Made {
+export interface Made {
   type: string;
   params?: Record<string, string>;
 }
-interface Maker {
-  sym: AscSymbol;
+export interface Maker {
   /** Value, Value2, SpiceLine… in one string */
   text: string;
   value: string;
@@ -150,6 +148,10 @@ interface Maker {
   model(line: string): void;
 }
 
+interface AscMaker extends Maker {
+  sym: AscSymbol;
+}
+
 interface Shape {
   /** where LTspice's pins can be, in its own units and pin order; the arrangement that meets the most wires is used */
   pins: [number, number][][];
@@ -157,7 +159,7 @@ interface Shape {
   map: number[];
   /** where our part goes, from the centre of the arrangement's pins 0 and 1 (in px), and how it is turned */
   turn?: { rot: Rot; mirror: boolean };
-  make(q: Maker): Made;
+  make(q: AscMaker): Made;
   /** corners of the wire from an LTspice pin to ours, in px, where across and then along would meet another */
   via?: Record<number, [number, number][]>;
   /** our part's centre, in px, for an arrangement */
@@ -205,7 +207,7 @@ function inductor(q: Maker): Made {
 }
 
 /** A voltage or current source, from its waveform. */
-function source(q: Maker, volts: boolean): Made {
+export function source(q: Maker, volts: boolean): Made {
   let t = q.text;
   const unit = volts ? "V" : "A";
   // AC <magnitude> [phase]
@@ -284,7 +286,7 @@ const KIND: Record<string, string> = { diode: "D", npn: "NPN", pnp: "PNP", nmos:
 /** What stands in for a device MackDin has no model of. */
 const STAND_IN: Record<string, string> = { diode: "D1N4148", npn: "QNPN", pnp: "QPNP", nmos: "MNMOS", pmos: "MPMOS", njfet: "JNJF", pjfet: "JPJF" };
 
-function device(type: string) {
+export function device(type: string) {
   return (q: Maker): Made => {
     const s = settings(q.text);
     const size: Record<string, string> = type === "nmos" || type === "pmos" ? { W: ltNumber(s.w) ?? "", L: ltNumber(s.l) ?? "" } : {};
@@ -298,7 +300,7 @@ function device(type: string) {
       q.model(`.model ${KIND[type]} ${KIND[type]}`);
       return { type, params: { model: KIND[type], ...size } };
     }
-    q.say(`MackDin has no model of a ${name}: ${getDef(type).params[0].options!.find((o) => o.value === STAND_IN[type])!.label} stands in. To use the real one, add its .model line under Extra SPICE directives and choose it here`);
+    q.say(`MackDin has no ${name} model: ${getDef(type).params[0].options!.find((o) => o.value === STAND_IN[type])!.label} stands in. To use the real one, add its .model line under Extra SPICE directives and choose it here`);
     return { type, params: { model: STAND_IN[type], ...size } };
   };
 }
@@ -306,7 +308,7 @@ function device(type: string) {
 /** 1N4728 to 1N4764, one after the other. */
 const ZENERS = [3.3, 3.6, 3.9, 4.3, 4.7, 5.1, 5.6, 6.2, 6.8, 7.5, 8.2, 9.1, 10, 11, 12, 13, 15, 16, 18, 20, 22, 24, 27, 30, 33, 36, 39, 43, 47, 51, 56, 62, 68, 75, 82, 91, 100];
 
-function zener(q: Maker): Made {
+export function zener(q: Maker): Made {
   const name = words(q.value)[0] ?? "";
   if (ownModelsFor("diode", q.extra).some((m) => m.name.toLowerCase() === name.toLowerCase())) return device("diode")(q);
   const row = /^1n47(\d\d)/i.exec(name);
@@ -318,11 +320,11 @@ function zener(q: Maker): Made {
   return { type: "zener" };
 }
 
-function led(q: Maker): Made {
+export function led(q: Maker): Made {
   const name = words(q.value)[0] ?? "";
   if (ownModelsFor("diode", q.extra).some((m) => m.name.toLowerCase() === name.toLowerCase())) return device("diode")(q);
   const color = /nspw|white/i.test(name) ? "white" : /nspb|blue/i.test(name) ? "blue" : /nspg|green/i.test(name) ? "green" : /yellow/i.test(name) ? "yellow" : "red";
-  if (name && name.toUpperCase() !== "D") q.say(`MackDin has no model of a ${name}: a ${color} LED stands in`);
+  if (name && name.toUpperCase() !== "D") q.say(`MackDin has no ${name} model: a ${color} LED stands in`);
   return { type: "led", params: { color } };
 }
 
@@ -342,15 +344,15 @@ const transistor = (type: string, pins: [number, number][][], map: number[]): Sh
 });
 
 /** The op-amps MackDin has models of, by LTspice name. */
-const OPAMP_ICS: [RegExp, string][] = [[/lm358|lm324/i, "LM358"], [/lm741|ua741/i, "LM741"], [/tl07[124]|tl08[124]/i, "TL072"], [/mcp600[124]/i, "MCP6002"]];
+export const OPAMP_ICS: [RegExp, string][] = [[/lm358|lm324/i, "LM358"], [/lm741|ua741/i, "LM741"], [/tl07[124]|tl08[124]/i, "TL072"], [/mcp600[124]/i, "MCP6002"]];
 
-function opamp5(q: Maker): Made {
+function opamp5(q: AscMaker): Made {
   const name = `${q.sym.name.split(/[\\/]/).pop()} ${q.value}`;
   const ic = OPAMP_ICS.find(([re]) => re.test(name));
   if (ic) return { type: "opamp_ic", params: { model: ic[1] } };
   const s = settings(q.text);
   const [A, GBW] = [ltNumber(s.avol ?? s.aol), ltNumber(s.gbw)];
-  if (!/universal|opamp2?$/i.test(q.sym.name)) q.say(`MackDin has no model of an ${q.sym.name.split(/[\\/]/).pop()}: a general op-amp with a gain-bandwidth of 1 MHz stands in`);
+  if (!/universal|opamp2?$/i.test(q.sym.name)) q.say(`MackDin has no ${q.sym.name.split(/[\\/]/).pop()} model: a general op-amp with a gain-bandwidth of 1 MHz stands in`);
   return { type: "opamp5", params: { A: A ?? "1Meg", GBW: GBW ?? (/universal/i.test(q.sym.name) ? "10Meg" : "1Meg") } };
 }
 
@@ -386,7 +388,7 @@ function behavioural(q: Maker): Made {
   return { type: "bsource", params: { out: m[1].toLowerCase(), expr: m[2] } };
 }
 
-function voltageSwitch(q: Maker): Made {
+function voltageSwitch(q: AscMaker): Made {
   const name = words(q.value)[0] ?? "";
   const line = q.sym.attr.model ?? new RegExp(`^\\.model\\s+${name.replace(/[^\w]/g, "\\$&")}\\s+V?SW\\s*\\(?(.*?)\\)?\\s*$`, "im").exec(q.extra)?.[1];
   if (!line) {
@@ -483,87 +485,12 @@ const shapeOf = (name: string): Shape | undefined => {
   return SHAPES[parts.at(-1)!] ?? (parts.includes("opamps") || parts.at(-1) === "opamp2" ? OPAMP5 : undefined);
 };
 
-// ---------- connections ----------
-
-/** On the line between a and b, whatever its slope. */
-const on = (p: Pt, a: Pt, b: Pt) =>
-  (b.x - a.x) * (p.y - a.y) === (b.y - a.y) * (p.x - a.x) && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x) && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y);
-
-/** The net each of these points is on, from the file alone: a number for each. */
-function connections(asc: Asc, points: Pt[]): number[] {
-  const parent: number[] = asc.wires.map((_, i) => i);
-  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const add = () => parent.push(parent.length) - 1;
-  const at = new Map<string, number>();
-  const names = new Map<string, number>();
-  const join = (a: number, b: number) => void (parent[find(a)] = find(b));
-  const node = (p: Pt) => {
-    let n = at.get(key(p));
-    if (n === undefined) {
-      at.set(key(p), (n = add()));
-      asc.wires.forEach(([a, b], w) => on(p, a, b) && join(n!, w));
-    }
-    return n;
-  };
-  for (const [a, b] of asc.wires) node(a), node(b);
-  const out = points.map(node);
-  for (const f of asc.flags) {
-    const n = node(f.at);
-    const name = f.name === "0" ? "0" : `#${sanitizeNet(f.name).toLowerCase()}`;
-    if (names.has(name)) join(n, names.get(name)!);
-    else names.set(name, n);
-  }
-  return out.map(find);
-}
-
-/** Do two lists put the same places together? */
-function samePartition(a: (number | string)[], b: (number | string)[]): boolean {
-  const ab = new Map<number | string, number | string>();
-  const ba = new Map<number | string, number | string>();
-  return a.every((x, i) => {
-    if (!ab.has(x)) ab.set(x, b[i]);
-    if (!ba.has(b[i])) ba.set(b[i], x);
-    return ab.get(x) === b[i] && ba.get(b[i]) === x;
-  });
-}
-
-/** Join wires end to end where nothing else meets them, so that each can be moved as one. */
-function mergeWires(lines: Pt[][], pins: Set<string>): Wire[] {
-  const seen = new Set<string>();
-  let list = lines.map((l) => simplify(l)).filter((l) => {
-    if (l.length < 2) return false;
-    const k = [key(l[0]), key(l.at(-1)!)].sort().join("|") + l.length;
-    if (l.length === 2 && seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  const ends = new Map<string, number>();
-  for (const l of list) for (const p of [l[0], l.at(-1)!]) ends.set(key(p), (ends.get(key(p)) ?? 0) + 1);
-  const passes = (p: Pt) => list.some((l) => l.some((q, i) => i > 0 && onSegment(p, l[i - 1], q) && !eq(p, l[0]) && !eq(p, l.at(-1)!)));
-  for (const [k, n] of ends) {
-    if (n !== 2 || pins.has(k)) continue;
-    const [i, j] = list.flatMap((l, i) => (key(l[0]) === k || key(l.at(-1)!) === k ? [i] : []));
-    if (j === undefined) continue;
-    const [x, y] = k.split(",").map(Number);
-    if (passes({ x, y })) continue;
-    const a = key(list[i].at(-1)!) === k ? list[i] : [...list[i]].reverse();
-    const b = key(list[j][0]) === k ? list[j] : [...list[j]].reverse();
-    // a wire that comes back over itself stays as two
-    const [p, q, r] = [a.at(-2)!, a.at(-1)!, b[1]];
-    if ((p.x === q.x && q.x === r.x && Math.sign(q.y - p.y) !== Math.sign(r.y - q.y)) || (p.y === q.y && q.y === r.y && Math.sign(q.x - p.x) !== Math.sign(r.x - q.x))) continue;
-    const joined = simplify([...a, ...b.slice(1)]);
-    list = list.filter((_, m) => m !== i && m !== j);
-    list.push(joined);
-  }
-  return list.map((points) => ({ id: uid("w"), points }));
-}
-
 // ---------- directives ----------
 
 /** Options that ngspice has too; the others are about LTspice's own files and plots. */
 const OPTIONS = /^(reltol|abstol|vntol|chgtol|trtol|gmin|itl\d|method|maxord|pivtol|pivrel|cshunt|gshunt)$/i;
 
-function directives(c: Circuit, asc: Asc, report: string[]) {
+export function directives(c: Circuit, asc: Pick<Asc, "directives">, report: string[]) {
   const a = c.analysis;
   const extra: string[] = [];
   const left: string[] = [];
@@ -658,16 +585,6 @@ export interface LtspiceImport {
   report: string[];
 }
 
-/** The way a one-pin part (a ground or a label) should face: where no wire leaves and no part is. */
-function facing(at: Pt, usual: Rot[], dirs: (r: Rot) => Pt, wires: Pt[][], pins: Set<string>): Rot {
-  const taken = (d: Pt) => {
-    const probe = { x: at.x + d.x * 10, y: at.y + d.y * 10 };
-    return pins.has(key(probe)) || wires.some((l) => l.some((q, i) => i > 0 && onSegment(probe, l[i - 1], q)));
-  };
-  return usual.find((r) => !taken(dirs(r))) ?? usual[0];
-}
-const DIR: Pt[] = [{ x: 1, y: 0 }, { x: 0, y: 1 }, { x: -1, y: 0 }, { x: 0, y: -1 }];
-
 /** Read a schematic. Throws a readable error when the text isn't one. */
 export function importLtspice(text: string, title = "LTspice circuit"): LtspiceImport {
   if (text.length > MAX_ASC) throw new Error("The file is too large for an LTspice schematic.");
@@ -684,7 +601,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   const allModels = asc.directives.filter((d) => /^\.model\b/i.test(d));
   const models = new Set<string>();
   /** each connected pin: where it is in the file, and which pin of which part it became */
-  const links: { from: Pt; part: PartInstance; pin: number }[] = [];
+  const links: Link[] = [];
   const lines: Pt[][] = asc.wires.map(([a, b]) => {
     const [p, q] = [pt(a), pt(b)];
     return p.x === q.x || p.y === q.y ? [p, q] : [p, { x: q.x, y: p.y }, q];
@@ -715,7 +632,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
     const local = best.pins.map(([x, y]) => ({ x: px(x), y: px(y) }));
 
     const said: string[] = [];
-    const q: Maker = {
+    const q: AscMaker = {
       sym,
       value: (sym.attr.value ?? "").trim(),
       text: [sym.attr.value, sym.attr.value2, sym.attr.spiceline, sym.attr.spiceline2].filter(Boolean).join(" "),
@@ -762,53 +679,7 @@ export function importLtspice(text: string, title = "LTspice circuit"): LtspiceI
   const keep = extra.filter((l) => !/^\.model\b/i.test(l) || ownModels(l).some((m) => used.has(m.name.toLowerCase())));
   c.analysis.extra = [...keep, ...models].join("\n");
 
-  // grounds and labels, turned away from the wires
-  const pins = new Set(c.parts.flatMap((p) => getDef(p.type).pins.map((q) => key(toWorld(q, p)))));
-  const flagPins: { from: Pt; part: PartInstance }[] = [];
-  const placed = new Set<string>();
-  for (const f of asc.flags) {
-    const at = pt(f.at);
-    const ground = f.name === "0";
-    if (placed.has(`${key(at)} ${f.name}`)) continue;
-    placed.add(`${key(at)} ${f.name}`);
-    const type = ground ? "ground" : "label";
-    const rot = ground ? facing(at, [0, 1, 3, 2], (r) => DIR[(r + 1) % 4], lines, pins) : facing(at, [0, 2, 3, 1], (r) => DIR[r], lines, pins);
-    const part: PartInstance = { id: uid("p"), type, name: "", x: at.x, y: at.y, rot, mirror: false, params: ground ? {} : { net: sanitizeNet(f.name) } };
-    c.parts.push(part);
-    flagPins.push({ from: f.at, part });
-  }
-  c.wires = mergeWires(lines, new Set([...pins, ...flagPins.map((f) => key(f.part))]));
-
-  // the same connections as in the file?
-  const should = connections(asc, [...links.map((l) => l.from), ...flagPins.map((f) => f.from)]);
-  const nets = extractNets(c);
-  const is = [...links.map((l) => nets.pinNets.get(l.part.id)![l.pin]), ...flagPins.map((f) => nets.pinNets.get(f.part.id)![0])].map((s) => s.toLowerCase());
-  if (!samePartition(should, is)) {
-    const names = new Map<number, string>();
-    asc.flags.forEach((f) => {
-      const k = flagPins.findIndex((p) => eq(p.from, f.at));
-      if (k >= 0) names.set(should[links.length + k], f.name === "0" ? "0" : sanitizeNet(f.name));
-    });
-    let count = 0;
-    const nameOf = (net: number) => {
-      if (!names.has(net)) names.set(net, `n${String(++count).padStart(3, "0")}`);
-      return names.get(net)!;
-    };
-    const flags = new Set(flagPins.map((f) => f.part.id));
-    c.parts = c.parts.filter((p) => !flags.has(p.id));
-    c.wires = [];
-    const alone = (net: number) => should.filter((x) => x === net).length < 2;
-    links.forEach((l, i) => {
-      if (alone(should[i])) return;
-      const net = nameOf(should[i]);
-      const at = toWorld(getDef(l.part.type).pins[l.pin], l.part);
-      const out = { x: Math.sign(at.x - l.part.x), y: Math.sign(at.y - l.part.y) };
-      const r = Math.max(0, DIR.findIndex((d) => (Math.abs(at.x - l.part.x) >= Math.abs(at.y - l.part.y) ? d.x === out.x && d.y === 0 : d.y === out.y && d.x === 0)));
-      if (net === "0") c.parts.push({ id: uid("p"), type: "ground", name: "", x: at.x, y: at.y, rot: ((r + 3) % 4) as Rot, mirror: false, params: {} });
-      else c.parts.push({ id: uid("p"), type: "label", name: "", x: at.x, y: at.y, rot: r as Rot, mirror: false, params: { net } });
-    });
-    report.unshift("Net labels stand in for the wires: this drawing's wires couldn't be followed exactly on MackDin's grid. Everything is still connected as it was.");
-  }
+  if (!wireUp(c, asc, links, lines, pt)) report.unshift(LABELS_NOTE);
   if (asc.flags.some((f) => f.name !== "0" && isGroundName(f.name))) report.push("The net called GND isn't 0 V by itself, in LTspice or here: it is a net like any other.");
 
   for (const t of asc.comments) {

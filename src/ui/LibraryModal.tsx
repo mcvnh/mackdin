@@ -276,7 +276,7 @@ export function LibraryModal() {
           </button>
         )}
         <span className="grow" />
-        <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file, a single circuit, or an LTspice schematic (.asc)">
+        <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file, a single circuit, or a schematic from LTspice (.asc) or KiCad (.kicad_sch)">
           Import…
         </button>
         <button
