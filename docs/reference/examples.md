@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 45 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 46 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -47,6 +47,22 @@ Things to try:
 - Make the capacitor larger and watch the ripple shrink.
 - Plot the diode current (I(D1)) to see the short, tall charging pulses.
 - Reduce the load resistance to draw more current and increase the ripple.
+
+### Reflections on a cable
+
+**Id** `cable-reflections`
+
+Until the reflection returns, the generator can't know what is at the far end. It sees only the cable's impedance, so its 50 Ω and the cable's 50 Ω halve the 5 V: every run starts with 2.5 V at the near end.
+
+The part of the wave that comes back is (RL − Z0) / (RL + Z0). That is 0 for 50 Ω, almost +1 for 10 kΩ, and −0.67 for 10 Ω.
+
+The generator's own 50 Ω absorbs what returns, so everything is settled after one trip there and back. Without it, the wave would go on bouncing.
+
+Things to try:
+
+- Set V1's series resistance to 5: the near end no longer absorbs the reflections, and the open end rings for many trips.
+- Set the cable's delay to 5n, for 1 m: the steps come ten times sooner. When the delay is much shorter than the signal's rise time, reflections can be ignored.
+- Set RL to 100: the reflection coefficient is 1/3, and the far end settles at 3.33 V.
 
 ## Switching and loads
 

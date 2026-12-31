@@ -53,7 +53,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Parts
 
-122 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
+123 parts in ten groups. Each has a detail page with its parameters and the SPICE it generates: click the ⓘ next to a part, or open `/app#/parts/<type>`.
 
 | Group | Parts |
 | --- | --- |
@@ -260,7 +260,7 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 45 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 46 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
@@ -376,7 +376,7 @@ npx wrangler deploy
 
 ## Limitations
 
-- 122 built-in parts, plus the ones you make or import. There is no community part library yet.
+- 123 built-in parts, plus the ones you make or import. There is no community part library yet.
 - A transient run that the simulator gives up on part-way is shown up to where it stopped, with a warning.
 - Without an account, saved circuits live in one browser, so use Export all and Import to move them. A circuit open in two tabs or devices doesn't update live: if it was changed elsewhere, Save asks which version to keep.
 

@@ -16,6 +16,7 @@ import { hbridge } from "./hbridge";
 import { joystick, JOYSTICK, joystickSym } from "./joystick";
 import { pir } from "./pir";
 import { tl431 } from "./tl431";
+import { tline } from "./tline";
 import { stepper, STEPPER, stepperSym } from "./stepper";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
@@ -103,22 +104,31 @@ const resistor: PartDef = {
 const holdIc = (c: EmitCtx, name: string, a: string, b: string, ic: string | undefined): string[] =>
   ic?.trim() && (c.analysis === "tran" || c.inside) ? [`B${name}_ic ${a} ${b} I=(time > 0) ? 0 : 1e3*(V(${a},${b})-(${sv(ic, "V")}))`] : [];
 
+/** A series resistance as SPICE takes it, or "" for none. A name in braces is worked out by ngspice. */
+const seriesR = (v: string | undefined) => (v?.trim() && parseSpice(v) !== 0 ? sv(v, "Ω") : "");
+
 const capacitor: PartDef = {
   type: "capacitor",
   title: "Capacitor",
   category: "Passive",
   prefix: "C",
   keywords: ["cap", "farad"],
-  description: "Ideal capacitor. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.",
+  description: "Ideal capacitor, with a series resistance if you set one. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.",
   pins: H2,
   box: { x: -30, y: -12, w: 60, h: 24 },
   symbol: { paths: ["M-30 0H-4 M4 0H30 M-4 -12V12 M4 -12V12"] },
-  params: [p("C", "Capacitance", "1u", "F"), p("ic", "Initial voltage", "", "V", { help: "Leave empty for none" })],
+  params: [p("C", "Capacitance", "1u", "F"), p("ic", "Initial voltage", "", "V", { help: "Leave empty for none" }), p("esr", "Series resistance (ESR)", "", "Ω", { help: "Leave empty for none. A ceramic one has about 10 mΩ" })],
   summary: (v) => withUnit(v.C, "F"),
-  spice: (i, n, c) => [
-    `${c.name("C")} ${n[0]} ${n[1]} ${sv(i.params.C, "F")}${i.params.ic?.trim() ? ` IC=${sv(i.params.ic, "V")}` : ""}`,
-    ...holdIc(c, c.name("C"), n[0], n[1], i.params.ic),
-  ],
+  spice: (i, n, c) => {
+    const nm = c.name("C");
+    const esr = seriesR(i.params.esr);
+    const to = esr ? `${nm}_e` : n[1];
+    return [
+      `${nm} ${n[0]} ${to} ${sv(i.params.C, "F")}${i.params.ic?.trim() ? ` IC=${sv(i.params.ic, "V")}` : ""}`,
+      ...(esr ? [`R${nm}_esr ${to} ${n[1]} ${esr}`] : []),
+      ...holdIc(c, nm, n[0], to, i.params.ic),
+    ];
+  },
   current: (s) => ({ save: `@${s.toLowerCase()}[i]`, vector: `i(@${s.toLowerCase()}[i])` }),
 };
 
@@ -1409,7 +1419,24 @@ export function wipesPerMinute(params: Record<string, string>, w: number): numbe
 
 const acPart = (ac?: string) => (ac?.trim() ? ` AC ${sv(ac, "V")}` : "");
 
-const vdc: PartDef = {
+/**
+ * A voltage source with an optional series resistance: what a signal generator (50 Ω), or a supply and
+ * its cables, has inside.
+ */
+function withSeriesR(def: PartDef): PartDef {
+  return {
+    ...def,
+    params: [...def.params, p("rser", "Series resistance", "", "Ω", { help: "Leave empty for none. A signal generator has 50 Ω" })],
+    spice: (i, n, c) => {
+      const r = seriesR(i.params.rser);
+      if (!r) return def.spice!(i, n, c);
+      const v = c.name("V");
+      return [...def.spice!(i, [`${v}_s`, n[1]], c), `R${v}_s ${v}_s ${n[0]} ${r}`];
+    },
+  };
+}
+
+const vdc = withSeriesR({
   type: "vdc",
   title: "DC voltage source",
   category: "Sources",
@@ -1423,9 +1450,9 @@ const vdc: PartDef = {
   summary: (v) => withUnit(v.V, "V"),
   spice: (i, n, c) => [`${c.name("V")} ${n[0]} ${n[1]} DC ${sv(i.params.V, "V")}${acPart(i.params.ac)}`],
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
-};
+});
 
-const vsin: PartDef = {
+const vsin = withSeriesR({
   type: "vsin",
   title: "Sine voltage source",
   category: "Sources",
@@ -1451,7 +1478,7 @@ const vsin: PartDef = {
     ];
   },
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
-};
+});
 
 /** Peak voltage of a mains supply from its RMS rating. */
 export const mainsPeak = (params: Record<string, string>) => (parseSpice(params.V ?? "") || 220) * Math.SQRT2;
@@ -1487,7 +1514,7 @@ const mains: PartDef = {
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
 };
 
-const vpulse: PartDef = {
+const vpulse = withSeriesR({
   type: "vpulse",
   title: "Pulse voltage source",
   category: "Sources",
@@ -1515,9 +1542,9 @@ const vpulse: PartDef = {
     ];
   },
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
-};
+});
 
-const vpwl: PartDef = {
+const vpwl = withSeriesR({
   type: "vpwl",
   title: "Piecewise-linear source",
   category: "Sources",
@@ -1534,7 +1561,7 @@ const vpwl: PartDef = {
     return [`${c.name("V")} ${n[0]} ${n[1]}${acPart(i.params.ac)} PWL(${pts})`];
   },
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
-};
+});
 
 const ARROW_UP = "M0 9V-9 M-4 -4 L0 -9 L4 -4";
 
@@ -1573,7 +1600,7 @@ const isin: PartDef = {
   ],
 };
 
-const vexp: PartDef = {
+const vexp = withSeriesR({
   type: "vexp",
   title: "Exponential voltage source",
   category: "Sources",
@@ -1599,7 +1626,7 @@ const vexp: PartDef = {
     return [`${c.name("V")} ${n[0]} ${n[1]} DC ${sv(q.v1, "V")}${acPart(q.ac)} EXP(${sv(q.v1, "V")} ${sv(q.v2, "V")} ${sv(q.td1, "s")} ${sv(q.tau1, "s")} ${sv(q.td2, "s")} ${sv(q.tau2, "s")})`];
   },
   current: (s) => ({ vector: `i(${s.toLowerCase()})` }),
-};
+});
 
 const ipulse: PartDef = {
   type: "ipulse",
@@ -1674,6 +1701,7 @@ const bsource: PartDef = {
   spice: (i, n, c) => {
     const e = cleanExpr(i.params.expr ?? "");
     if (!e) c.error(`${i.name}: the formula is empty.`);
+    if (e.split("(").length > e.split(")").length) c.error(`${i.name}: a bracket isn't closed in its formula.`);
     const nm = c.name("B");
     if (i.params.out === "i") return [`${nm} ${n[1]} ${n[0]} I=${e || 0}`];
     return [`${nm} ${n[0]} ${n[1]} V=${e || 0}`];
@@ -3408,6 +3436,7 @@ export const PARTS: PartDef[] = [
   inductor,
   potentiometer,
   transformer,
+  tline,
   crystal,
   lamp,
   fuse,

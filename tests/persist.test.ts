@@ -19,7 +19,9 @@ describe("save and share", () => {
     expect(back).not.toBeNull();
     // ids are regenerated, but the netlist must be identical
     expect(generateNetlist(back).text).toBe(generateNetlist(c).text);
-    expect(back.analysis).toEqual(c.analysis);
+    // a sweep goes on pointing at the same part
+    const named = ({ parts, analysis: a }: typeof c) => (a.sweep ? { ...a, sweep: { ...a.sweep, part: parts.find((p) => p.id === a.sweep!.part)?.name } } : a);
+    expect(named(back)).toEqual(named(c));
   });
   it("survives a file round trip", () => {
     const c = EXAMPLES[0].build();

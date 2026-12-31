@@ -1387,6 +1387,24 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "cable-reflections",
+    title: "Reflections on a cable",
+    blurb: "A signal needs time to travel along a cable: about 5 ns for each metre of coax. Here a 5 V step goes into 10 m of it, from a generator with 50 Ω inside. The run is repeated with three loads at the far end. With 50 Ω, the cable's own impedance, the step arrives after 50 ns and stays at 2.5 V. An almost open end (10 kΩ) doubles it to 5 V, and the extra 2.5 V travels back to the generator, which sees it after 100 ns. With 10 Ω the reflection is negative: the voltage at the generator drops when it returns.",
+    build() {
+      const b = new CircuitBuilder("Reflections on a cable");
+      const v = b.add("vpulse", 80, 140, { params: { v1: "0", v2: "5", delay: "10n", rise: "1n", fall: "1n", width: "10u", period: "20u", rser: "50" } });
+      const t = b.add("tline", 220, 110, { params: { Z0: "50", Td: "50n" } });
+      const r = b.add("resistor", 340, 130, { rot: 1, name: "RL", params: { R: "50" } });
+      b.wire([v, 0], [t, 0]).wire([t, 2], [r, 0]);
+      b.wire([v, 1], { x: 80, y: 180 }).wire([t, 1], { x: 190, y: 180 }).wire([t, 3], { x: 250, y: 180 }).wire([r, 1], { x: 340, y: 180 });
+      b.wire({ x: 80, y: 180 }, { x: 190, y: 180 }).wire({ x: 190, y: 180 }, { x: 250, y: 180 }).wire({ x: 250, y: 180 }, { x: 340, y: 180 });
+      b.add("ground", 80, 180);
+      b.add("vprobe", 130, 100, { name: "near" });
+      b.add("vprobe", 290, 100, { name: "far" });
+      return b.analysis({ kind: "tran", tran: { stop: "300n", step: "0.5n", start: "0" }, sweep: { on: true, part: r, param: "R", values: "10 50 10k" } }).c;
+    },
+  },
+  {
     id: "esp32-blink",
     title: "ESP32: blink an LED",
     blurb: "The first program for any board: MicroPython switches GPIO 2 on and off, and an LED on it blinks once a second. Press Run code in the Code tab, then change the times and run it again.",

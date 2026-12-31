@@ -207,25 +207,44 @@ function resistor(q: Maker): Made {
   return { type: "resistor", params: { R: value(q, "resistance", "1k"), ...(pwr ? { prated: pwr } : {}) } };
 }
 
+/** What LTspice has across a part, inside it. */
+function across(q: Maker, s: Record<string, string>) {
+  const lost = [["rpar", "Ω", "resistor"], ["cpar", "F", "capacitor"]].flatMap(([k, unit, what]) => {
+    const v = ltNumber(s[k]);
+    return v && parseSpice(v) !== 0 ? [`${v}${unit}: add a ${what} across it`] : [];
+  });
+  if (lost.length) q.say(`what it has in parallel inside is left out (${lost.join(", ")} if it matters)`);
+}
+
 function capacitor(q: Maker, polar = false): Made {
   const s = settings(q.text);
+  across(q, s);
   const C = value(q, "capacitance", "1u");
   const ic = ltNumber(s.ic) ?? "";
   const esr = ltNumber(s.rser);
   if (polar) return { type: "electrolytic", params: { C, ic, ...(esr ? { esr } : {}), ...(ltNumber(s.v) ? { vrated: ltNumber(s.v)! } : {}) } };
-  if (esr && parseSpice(esr) !== 0) q.say(`its series resistance (${esr}Ω) is left out: add a resistor if it matters`);
-  return { type: "capacitor", params: { C, ic } };
+  return { type: "capacitor", params: { C, ic, ...(esr && parseSpice(esr) !== 0 ? { esr } : {}) } };
 }
 
 function inductor(q: Maker): Made {
   const s = settings(q.text);
+  across(q, s);
   if (s.ic) q.say("its starting current is left out");
   const get = (k: string) => ltNumber(s[k]) ?? "";
   return { type: "inductor", params: { L: value(q, "inductance", "1m"), rser: get("rser"), irated: get("irms"), isat: get("ipk") } };
 }
 
-/** A voltage or current source, from its waveform. */
+/** A voltage or current source, with the series resistance that LTspice's voltage sources can have. */
 export function source(q: Maker, volts: boolean): Made {
+  const made = waveform(q, volts);
+  const s = settings(q.text.replace(/\(.*\)/, " "));
+  across(q, s);
+  const rser = ltNumber(s.rser);
+  return volts && rser && parseSpice(rser) !== 0 ? { ...made, params: { ...made.params, rser } } : made;
+}
+
+/** The source by itself, from its waveform. */
+function waveform(q: Maker, volts: boolean): Made {
   let t = q.text;
   const unit = volts ? "V" : "A";
   // AC <magnitude> [phase]
@@ -235,8 +254,6 @@ export function source(q: Maker, volts: boolean): Made {
     if (phase && parseFloat(phase)) q.say("its AC phase is left out");
     return " ";
   });
-  const s = settings(t.replace(/\(.*\)/, " "));
-  if (s.rser && parseSpice(ltNumber(s.rser) ?? "") > 0) q.say(`its series resistance (${ltNumber(s.rser)}Ω) is left out: add a resistor if it matters`);
   if (/\bload\b/i.test(t)) q.say("LTspice's “load” option is left out: it can feed current even when nothing supplies it");
   t = t.replace(/\b[a-z_]\w*\s*=\s*(\{[^}]*\}|[^\s,]+)/gi, " ");
 
@@ -440,6 +457,15 @@ function voltageSwitch(q: AscMaker): Made {
   return { type: "vswitch", params: { vt: get("vt", "0"), vh: get("vh", "0").replace(/^-/, ""), ron: get("ron", "1"), roff: get("roff", "1Meg") } };
 }
 
+function line(q: Maker): Made {
+  const s = settings(q.text);
+  const [f, nl] = [parseSpice(ltNumber(s.f) ?? ""), parseSpice(ltNumber(s.nl) ?? "0.25")];
+  // its length can also be given in wavelengths at a frequency
+  const Td = ltNumber(s.td) ?? (f > 0 ? String(Number((nl / f).toPrecision(9))) : null);
+  if (!Td) q.say("its delay isn't in the file: 50 ns is set");
+  return { type: "tline", params: { Z0: ltNumber(s.z0) ?? "50", Td: Td ?? "50n" } };
+}
+
 function crystal(q: Maker): Made {
   const s = settings(q.text);
   const [c, l] = [parseSpice(value(q, "capacitance", "10f")), parseSpice(ltNumber(s.lser) ?? "")];
@@ -477,6 +503,7 @@ export const SHAPES: Record<string, Shape> = {
   varactor: diodeLike(device("diode")),
   zener: diodeLike(zener),
   led: diodeLike(led),
+  tline: { pins: [[[-48, -16], [-48, 16], [48, -16], [48, 16]]], map: [0, 1, 2, 3], make: line, centre: (p) => mid(p) },
   xtal: two([CAP], crystal),
   voltage: { pins: [SRC], map: [0, 1], make: (q) => source(q, true) },
   battery: { pins: [SRC], map: [0, 1], make: (q) => source(q, true) },

@@ -20,7 +20,7 @@ MackDin lets you draw an electronic circuit in your web browser and see how it b
 
 ## Main features
 
-- **A schematic editor** with 122 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
+- **A schematic editor** with 123 built-in parts and wires that route themselves. See [Drawing circuits](editor.md).
 - **Live simulation** that updates the drawing after every edit. See [Simulating a circuit](simulation.md).
 - **A programmable ESP32 board** that runs your MicroPython while the circuit runs. See [Programming an ESP32 board](code.md).
 - **Four analyses:** operating point, DC sweep, frequency response and behavior over time.

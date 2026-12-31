@@ -2,11 +2,11 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 122 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 123 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
-- [Passive](#passive): 17
+- [Passive](#passive): 18
 - [Switches](#switches): 13
 - [Sources](#sources): 12
 - [Sensors](#sensors): 12
@@ -32,7 +32,7 @@ Ideal linear resistor. Voltage across it equals current times resistance (Ohm's 
 
 ### Capacitor
 
-Ideal capacitor. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.
+Ideal capacitor, with a series resistance if you set one. A transient run starts with it charged to the initial voltage, if you set one; otherwise it starts as the circuit would have charged it.
 
 **Type** `capacitor` · **Pins** `1`, `2`
 
@@ -40,6 +40,7 @@ Ideal capacitor. A transient run starts with it charged to the initial voltage, 
 | --- | --- | --- | --- | --- |
 | Capacitance | `C` | `1u` | F |  |
 | Initial voltage | `ic` |  | V | Leave empty for none |
+| Series resistance (ESR) | `esr` |  | Ω | Leave empty for none. A ceramic one has about 10 mΩ |
 
 ### Electrolytic capacitor
 
@@ -93,6 +94,17 @@ A transformer specified the way it's bought: primary and secondary RMS voltage a
 | Primary inductance | `Lp` |  | H | empty: from the rating |
 | Primary winding resistance | `Rw` |  | Ω | empty: about 10 % drop at full load |
 | Coupling | `k` | `0.999` |  |  |
+
+### Transmission line
+
+A cable without losses, such as a coax, or a long track on a board. A signal comes out at the other end after the delay. While it travels, the source sees only the line's own impedance Z0. If the load at the far end isn't equal to Z0, part of the signal comes back as a reflection: all of it from an open end, and all of it upside down from a short. A+ and B+ are the two ends of the core, A− and B− those of the screen. For a DC operating point it is a plain connection from A+ to B+. In a transient run, use a max step of a tenth of the delay or less.
+
+**Type** `tline` · **Pins** `A+`, `A−`, `B+`, `B−`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Impedance (Z0) | `Z0` | `50` | Ω | coax: 50 or 75. Twisted pair: about 100 |
+| Delay | `Td` | `50n` | s | about 5 ns for each metre of coax |
 
 ### Quartz crystal
 
@@ -416,6 +428,7 @@ Constant voltage source. Set an AC magnitude to use it as the stimulus for AC (f
 | --- | --- | --- | --- | --- |
 | Voltage | `V` | `5` | V |  |
 | AC magnitude | `ac` |  | V | For AC analysis, e.g. 1 |
+| Series resistance | `rser` |  | Ω | Leave empty for none. A signal generator has 50 Ω |
 
 ### Battery
 
@@ -443,6 +456,7 @@ Sinusoidal voltage: offset + amplitude·sin(2π·f·t + phase). Also carries an 
 | Phase | `phase` | `0` | ° |  |
 | Delay | `delay` | `0` | s |  |
 | AC magnitude | `ac` | `1` | V |  |
+| Series resistance | `rser` |  | Ω | Leave empty for none. A signal generator has 50 Ω |
 
 ### Mains supply (AC)
 
@@ -471,6 +485,7 @@ Periodic pulse / square wave between two levels, with rise and fall times. Use a
 | Pulse width | `width` | `0.5m` | s |  |
 | Period | `period` | `1m` | s |  |
 | AC magnitude | `ac` |  | V |  |
+| Series resistance | `rser` |  | Ω | Leave empty for none. A signal generator has 50 Ω |
 
 ### Piecewise-linear source
 
@@ -482,6 +497,7 @@ Voltage defined by time/value pairs, linearly interpolated: "0 0 1m 5 2m 0".
 | --- | --- | --- | --- | --- |
 | Time / value pairs | `points` | `0 0 1m 5 2m 5 3m 0` |  |  |
 | AC magnitude | `ac` |  | V |  |
+| Series resistance | `rser` |  | Ω | Leave empty for none. A signal generator has 50 Ω |
 
 ### Exponential voltage source
 
@@ -498,6 +514,7 @@ Starts at the initial value, then after the rise delay heads for the pulsed valu
 | Fall delay | `td2` | `1m` | s |  |
 | Fall time constant | `tau2` | `0.2m` | s |  |
 | AC magnitude | `ac` |  | V |  |
+| Series resistance | `rser` |  | Ω | Leave empty for none. A signal generator has 50 Ω |
 
 ### DC current source
 

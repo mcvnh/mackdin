@@ -646,6 +646,8 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
       return header(pinCount, "Servo (GND, V+, signal)");
     case "speaker":
       return header(pinCount, "Speaker");
+    case "tline":
+      return header(pinCount, "Cable");
     case "switch":
     case "spdt":
     case "button_nc":
