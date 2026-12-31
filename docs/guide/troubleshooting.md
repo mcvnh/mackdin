@@ -12,6 +12,8 @@ Start with the **Log** tab at the bottom of the editor. It lists errors and warn
 
 ## The circuit doesn't run
 
+A part's name in a message is underlined. Click it to select the part and bring it into view.
+
 | Message | What to do |
 | --- | --- |
 | The circuit is empty | Add some parts |

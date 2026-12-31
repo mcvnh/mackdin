@@ -1,3 +1,5 @@
+import { linkParts } from "./partLinks";
+import { showPart } from "../ui/shortcuts";
 import { openCode } from "../ui/SideTabs";
 import { runCode } from "../sim/running";
 import { cornerNumbers, cornerRows } from "./corners";
@@ -199,6 +201,22 @@ function StatusPill({ status }: { status: string }) {
   return <span className={`pill pill-${status}`}>{label}</span>;
 }
 
+/** A message whose part names lead to the parts on the schematic. */
+function Message({ text }: { text: string }) {
+  const parts = useStore((s) => s.circuit.parts);
+  const names = useStore((s) => s.resultNetlist?.spiceNames);
+  const pieces = useMemo(() => linkParts(text, parts, names), [text, parts, names]);
+  return pieces.map((p, i) =>
+    p.part ? (
+      <button key={i} className="part-link" title={`Show ${p.text} on the schematic`} onClick={() => showPart(p.part!)}>
+        {p.text}
+      </button>
+    ) : (
+      p.text
+    ),
+  );
+}
+
 function LogView() {
   const simError = useStore((s) => s.simError);
   const result = useStore((s) => s.result);
@@ -209,31 +227,41 @@ function LogView() {
       {simError && (
         <div className="log-block err">
           <h4>Errors</h4>
-          <pre>{simError}</pre>
+          <pre>
+            <Message text={simError} />
+          </pre>
         </div>
       )}
       {!!trips.length && (
         <div className="log-block warn">
           <h4>Protection that opened</h4>
-          <pre>{trips.join("\n")}</pre>
+          <pre>
+            <Message text={trips.join("\n")} />
+          </pre>
         </div>
       )}
       {!!nl?.warnings.length && (
         <div className="log-block warn">
           <h4>Schematic warnings</h4>
-          <pre>{nl.warnings.join("\n")}</pre>
+          <pre>
+            <Message text={nl.warnings.join("\n")} />
+          </pre>
         </div>
       )}
       {result?.convergence && (
         <div className="log-block warn">
           <h4>Convergence</h4>
-          <pre>{result.convergence}</pre>
+          <pre>
+            <Message text={result.convergence} />
+          </pre>
         </div>
       )}
       {!!result?.warnings.length && (
         <div className="log-block warn">
           <h4>Simulator messages</h4>
-          <pre>{result.warnings.join("\n")}</pre>
+          <pre>
+            <Message text={result.warnings.join("\n")} />
+          </pre>
         </div>
       )}
       {!simError && !nl?.warnings.length && !result?.warnings.length && <p className="muted">No messages.</p>}
@@ -247,7 +275,9 @@ function HintBox({ msg }: { msg: string }) {
       <span aria-hidden>ⓘ</span>
       <div>
         {msg.split("\n").map((l) => (
-          <p key={l}>{l}</p>
+          <p key={l}>
+            <Message text={l} />
+          </p>
         ))}
       </div>
     </div>
@@ -297,7 +327,7 @@ function WarningStrip() {
     <div className="warn-strip" role="status">
       <span aria-hidden>⚠</span>
       <span className="warn-text">
-        {warnings[0]}
+        <Message text={warnings[0]} />
         {warnings.length > 1 && <span className="muted"> (+{warnings.length - 1} more)</span>}
       </span>
       <button className="link" onClick={() => set({ bottomTab: "log" })}>
@@ -376,7 +406,9 @@ function ErrorBox({ msg, compact }: { msg: string; compact?: boolean }) {
   const first = msg.split("\n").slice(0, compact ? 1 : 4).join("\n");
   return (
     <div className={`error-box${compact ? " compact" : ""}`} role="alert">
-      <pre>{first}</pre>
+      <pre>
+        <Message text={first} />
+      </pre>
       {compact && <span className="muted small"> (showing last good result)</span>}
       <button className="link" onClick={() => set({ bottomTab: "log" })}>
         Details

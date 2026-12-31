@@ -126,6 +126,21 @@ export function useKeepInView() {
   }, []);
 }
 
+/** Select a part, and bring it into view if it isn't. The zoom stays. */
+export function showPart(id: string) {
+  const st = useStore.getState();
+  const part = st.circuit.parts.find((p) => p.id === id);
+  if (!part) return;
+  st.select([id], [], false, { single: true });
+  const el = document.querySelector<SVGSVGElement>("svg.canvas");
+  const b = circuitBounds({ ...st.circuit, parts: [part], wires: [] });
+  if (!el?.clientWidth || !b) return;
+  const v = st.view;
+  const [W, H] = [el.clientWidth, el.clientHeight];
+  if (b.x1 * v.k + v.x >= 0 && b.y1 * v.k + v.y >= 0 && b.x2 * v.k + v.x <= W && b.y2 * v.k + v.y <= H) return;
+  st.set({ view: { k: v.k, x: W / 2 - ((b.x1 + b.x2) / 2) * v.k, y: H / 2 - ((b.y1 + b.y2) / 2) * v.k } });
+}
+
 export function zoomBy(f: number) {
   const st = useStore.getState();
   const el = document.querySelector<SVGSVGElement>("svg.canvas");
