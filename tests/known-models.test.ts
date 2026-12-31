@@ -54,3 +54,26 @@ describe("model settings the simulator doesn't know", () => {
     expect(drop(".model D1 D(foo=1)\n\n+ Is=1n\nR1 a 0 1")).toMatchObject({ dropped: [{ model: "D1", settings: ["foo"] }], text: expect.stringMatching(/Is=1n\)?\s*\nR1 a 0 1/) });
   });
 });
+
+describe("model lines written in unusual ways", () => {
+  const model = (line: string) => knownModels(`t\n${line}`).text.split("\n").slice(1).join(" ");
+  it("keeps what follows a comment", () => {
+    expect(model(".model DX D(Is=1n $ sat current\n+ N=2)")).toMatch(/Is=1n[\s\S]*N=2/);
+    expect(knownModels("t\n.model DX D(Is=1n foo=1 $ sat current\n+ N=2)").text).toMatch(/D\(Is=1n N=2\)$/);
+    for (const c of ["$ from Acme", "// from Acme", "; from Acme"]) expect(knownModels(`t\n.model DX D(Is=1n) ${c}`).dropped).toEqual([]);
+  });
+  it("leaves a model alone when a formula gives its level", () => {
+    for (const l of ["Level={lv}", "level='14'", "LEVEL = lv"]) expect(knownModels(`t\n.model MX NMOS(${l} Vth0=1.5)`).dropped).toEqual([]);
+  });
+  it.each(["foo=2 * 3", "foo={1+{2}}", "foo=(1,2)", "foo=2*bar", "foo='a b'", "foo"])("takes out all of %s", (x) => {
+    expect(model(`.model DX D(Is=1n ${x} N=2)`)).toBe(".model DX D(Is=1n N=2)");
+    expect(model(`.model DX D(Is=1n N=2 ${x})`)).toBe(".model DX D(Is=1n N=2)");
+    expect(model(`.model DX D Is=1n ${x} N=2`)).toBe(".model DX D Is=1n N=2");
+  });
+  it("is quick on long input", () => {
+    const t = performance.now();
+    knownModels(`t\n.model DX${" ".repeat(50000)}\n.model DY D(Is=1n\n${"* c\n".repeat(15000)}+ N=2)`);
+    knownModels(`t\n.model DX D(${"foo=1 ".repeat(20000)})`);
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+});

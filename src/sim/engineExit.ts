@@ -41,7 +41,11 @@ export function stoppable(sim: object) {
   a.handleAsync = (f) =>
     a.handleSleep((wake) => {
       f().then(wake).catch((e) => {
-        if (!(e instanceof Stop)) throw e;
+        if (e instanceof Stop) return;
+        // a crash: ngspice read past the end of a formula, or ran out of room for a very long one
+        const end = watching.get(sim);
+        if (!end) throw e;
+        end();
       });
     });
 }
@@ -53,6 +57,8 @@ const watching = new WeakMap<object, (() => void) | null>();
 
 /** What `run` gives for a netlist, or an EngineExit when ngspice ends itself during it. That engine is then of no more use. */
 export function orExit<T>(sim: Watched, deck: string, run: () => Promise<T>): Promise<T> {
+  const open = unclosed(deck);
+  if (open) return Promise.reject(open);
   if (!watching.has(sim)) {
     // everything ngspice prints is added to this field as it comes
     let info = "";
@@ -74,6 +80,22 @@ export function orExit<T>(sim: Watched, deck: string, run: () => Promise<T>): Pr
       .finally(() => watching.set(sim, null))
       .then(resolve, reject);
   });
+}
+
+/** Not even given to ngspice, so the engine is as good as before. */
+export class Unclosed extends Error {}
+
+/** ngspice doesn't see that a V( isn't closed: it reads on into whatever is in memory after it. */
+export function unclosed(deck: string): Unclosed | null {
+  const lines = deck.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^\s*b/i.test(lines[i]) || !i) continue;
+    let line = lines[i].trim();
+    while (/^\s*\+/.test(lines[i + 1] ?? "")) line += ` ${lines[++i].trim().slice(1).trim()}`;
+    line = line.replace(/;.*$/, "");
+    if (line.split("(").length > line.split(")").length) return new Unclosed(`A bracket isn't closed in “${quote(line)}”.`);
+  }
+  return null;
 }
 
 /** A line of the netlist as the user can find it: without the numbers' endless digits. */
@@ -103,19 +125,26 @@ export function exitMessage(said: string[], deck: string): string {
 }
 
 /** ngspice's errors about a line it couldn't read, as one that shows the line; the others as they are. */
-export function readable(errors: string[], deck: string): string[] {
+export function readable(repeated: string[], deck: string, also: string[] = []): string[] {
+  const errors = [...new Set(repeated)];
+  if (errors.some((e) => /bad node type/i.test(e))) return ["A function in a formula has too many or too few values. Look at max, min and pow: each takes two."];
   const at = errors.map((e) => Number(/^error on line (\d+) or its substitute/i.exec(e)?.[1] ?? 0));
   const k = at.findIndex(Boolean);
   const line = k < 0 ? undefined : deck.split("\n")[at[k] - 1]?.trim();
   if (!line) return errors;
   const all = errors.join("\n");
   const word = /unknown parameter \(([^)]*)\)/i.exec(all)?.[1];
+  const more = `${all}\n${also.join("\n")}`;
   // it gives a number back in its own way, which isn't what the user typed
   const why = word
     ? /^[-+\d.]/.test(word) || !line.toLowerCase().includes(word.toLowerCase())
       ? "it has a value too many, or one that can't be worked out"
       : `“${word}” is neither a number nor a setting that this part has`
-    : /valid modelname/i.test(all)
+    : /already exists|duplicate/i.test(more)
+      ? "there is another part with that name"
+    : /unimplemented (dot |control )?(command|card)|unimplemented/i.test(more)
+      ? "the simulator has no such command"
+    : /valid modelname|unable to find definition of model|no such model|incorrect model type|model.*(not found|wrong type)/i.test(more)
       ? "its model isn't defined, or is of another kind"
       : /unknown device type/i.test(all)
         ? "there is no such kind of part"

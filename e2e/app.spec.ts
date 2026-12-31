@@ -1376,7 +1376,7 @@ test("a mistake that ends the simulator is told at once, and the next run works"
     await expect(page.getByTestId("canvas")).toContainText(formula);
     await page.keyboard.press("ControlOrMeta+Enter");
   };
-  await open("2*(3+");
+  await open("2*(3+)");
   await page.getByRole("tab", { name: "Log" }).click({ timeout: 15_000 });
   await page.getByRole("button", { name: "B1", exact: true }).last().click({ timeout: 15_000 });
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("B1");

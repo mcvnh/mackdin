@@ -38,6 +38,22 @@ describe("a mistake that ends ngspice", () => {
     expect(r.errors[0]).toMatch(says);
   });
 
+  it.each([
+    ["B1 b 0 V=V(a\nR2 b 0 1k", /bracket isn't closed in “B1 b 0 V=V\(a”/],
+    ["B1 b 0 V=2*\n+ V(1\nR2 b 0 1k", /bracket isn't closed/],
+    [`B1 b 0 V=${Array(20000).fill("V(a)").join("+")}\nR2 b 0 1k`, /./],
+    ["B1 b 0 V=max(V(a),1,2)\nR2 b 0 1k", /each takes two/],
+    ["R1 b 0 1k", /another part with that name/],
+    [".step param x 1 2 3", /no such command/],
+    ["S1 a 0 a 0 SX", /model isn't defined/],
+    [".model MX NMOS\nD1 a 0 MX", /model isn't defined, or is of another kind/],
+  ])("answers at once: %.60s", async (line, says) => {
+    const r = await run(line);
+    expect(r.ok).toBe(false);
+    expect(r.errors[0]).toMatch(says);
+    expect((await run("R2 a 0 1k")).errors).toEqual([]);
+  }, 20_000);
+
   it("leaves the next run a working simulator", async () => {
     await run("R2 b 0 {}");
     const r = await run("R2 a 0 1k");

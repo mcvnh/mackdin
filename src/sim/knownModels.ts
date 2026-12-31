@@ -40,8 +40,34 @@ export interface Dropped {
 }
 
 const HEAD = /^\s*\.model\s+(\S+?)\s*[\s(]\s*(?:ako\s*:\s*\S+\s+)?([a-z]\w*)\b(.*)$/is;
-/** name = value, where the value may be a formula; or a word by itself, such as pchan */
-const SETTING = /([a-z_][\w.]*)(?:\s*=\s*(\{[^}]*\}|'[^']*'|"[^"]*"|[^\s,()]+(?:\([^()]*\))?))?/gi;
+/** The settings of a model line's end, "(Is=1n N=2)": each with its text, and words by themselves, such as pchan. */
+function settingsIn(text: string): { name: string; text: string }[] {
+  const starts: number[] = [];
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if ("({".includes(ch)) depth++;
+    else if (")}".includes(ch)) depth--;
+    else if (depth <= 0 && /[a-z_]/i.test(ch) && !/[\w.]/.test(text[i - 1] ?? "")) {
+      const word = /^[\w.]+/.exec(text.slice(i, i + 200))![0];
+      const next = text[i + word.length] === " " ? i + word.length + 1 : i + word.length;
+      // a name, or a word that isn't a part of a value such as "2 * vt"
+      if (text[next] === "=" || (!/[=+*/^,-]\s*$/.test(text.slice(Math.max(0, i - 3), i)) && !/[+*/^(-]/.test(text[next] ?? ""))) starts.push(i);
+      i += word.length - 1;
+    }
+  }
+  return starts.map((at, k) => {
+    const piece = text.slice(at, starts[k + 1]);
+    return { name: /^[\w.]+/.exec(piece)![0], text: piece.replace(/[\s,]+$/, "") };
+  });
+}
+
+/** ngspice's comments at the end of a line. */
+const uncomment = (l: string) => l.replace(/;.*$|(?:^|(?<=[\s,]))\$.*$|\/\/.*$/, "");
 
 /** The netlist without the model settings that ngspice doesn't know, and which those were. */
 export function knownModels(netlist: string): { text: string; dropped: Dropped[] } {
@@ -55,20 +81,28 @@ export function knownModels(netlist: string): { text: string; dropped: Dropped[]
       continue;
     }
     const from = i;
-    while (i + 1 < lines.length && /^\s*(\+|\*|$)/.test(lines[i + 1]) && lines.slice(i + 1).find((l) => l.trim() && !/^\s*\*/.test(l))?.trim().startsWith("+")) i++;
+    for (let k = i + 1; k < lines.length && /^\s*(\+|\*|$)/.test(lines[k]); k++) if (/^\s*\+/.test(lines[k])) i = k;
     const own = lines.slice(from, i + 1);
-    const whole = own.filter((l) => l.trim() && !/^\s*\*/.test(l)).map((l) => l.replace(/;.*$/, "").replace(/^\s*\+/, " ")).join(" ");
+    const whole = own.filter((l) => l.trim() && !/^\s*\*/.test(l)).map((l) => uncomment(l).replace(/^\s*\+/, " ")).join(" ").replace(/\s+/g, " ").trim();
     const m = HEAD.exec(whole);
-    const level = Number(/\blevel\s*=\s*(\d+)/i.exec(m?.[3] ?? "")?.[1] ?? 1);
-    const fine = m && settingsOf(m[2].toLowerCase(), level);
+    // a level that a formula gives is for ngspice to work out: then nothing is certain
+    const given = /\blevel\s*=\s*(\{[^}]*\}|'[^']*'|"[^"]*"|[^\s,()]+)/i.exec(m?.[3] ?? "")?.[1].replace(/^[{'"]\s*|\s*[}'"]$/g, "") ?? "1";
+    const fine = m && /^\d+(\.0*)?$/.test(given) ? settingsOf(m[2].toLowerCase(), Number(given)) : null;
     const gone: string[] = [];
-    const rest = fine ? m[3].replace(SETTING, (all, name: string) => (fine.has(name.toLowerCase()) || /^[np]chan$/i.test(name) ? all : (gone.push(name), " "))) : "";
+    let kept = "";
+    if (fine) {
+      const open = /^\s*\(/.test(m![3]);
+      const inside = open ? m![3].replace(/^\s*\(/, "").replace(/\)\s*$/, "") : m![3];
+      const all = settingsIn(inside);
+      kept = all.filter(({ name }) => fine.has(name.toLowerCase()) || /^[np]chan$/i.test(name) || !gone.push(name)).map((q) => q.text).join(" ");
+      kept = open ? `(${kept})` : ` ${kept}`;
+    }
     if (!gone.length) {
       out.push(...own);
       continue;
     }
     dropped.push({ model: m![1], settings: gone });
-    out.push(whole.slice(0, whole.length - m![3].length).trim() + rest.replace(/[\s,]+/g, " "));
+    out.push(whole.slice(0, whole.length - m![3].length).trim() + kept);
   }
   return { text: dropped.length ? out.join("\n") : netlist, dropped };
 }

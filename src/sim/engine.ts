@@ -4,7 +4,7 @@
  */
 import { commandLine, refusal } from "./safeDeck";
 import type { ResultType } from "eecircuit-engine";
-import { EngineExit, orExit, readable, stoppable } from "./engineExit";
+import { EngineExit, orExit, readable, stoppable, Unclosed } from "./engineExit";
 import { droppedMessage, knownModels } from "./knownModels";
 import { eng, parseSpice } from "../model/units";
 
@@ -122,6 +122,7 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   try {
     r = await orExit(s, deck, () => s.runSim());
   } catch (e) {
+    if (e instanceof Unclosed) return { ok: false, kind: "other", plotName: "", vectors: [], complex: false, points: 0, errors: [e.message], warnings: dropped.map(droppedMessage), ms: 0 };
     if (!(e instanceof EngineExit)) throw e;
     // the next run gets a new one
     sim = starting = null;
@@ -136,7 +137,7 @@ export async function runNetlist(netlist: string): Promise<SimResult> {
   const ok = title?.toLowerCase() === tag.toLowerCase() && r.numVariables > 0;
   if (!ok) {
     if (!errors.length) errors.push(...(msgs.length ? msgs.slice(-6) : ["Simulation failed (no output). Check the netlist."]));
-    return { ok, kind: "other", plotName, vectors: [], complex: false, points: 0, errors: readable(errors, deck), warnings, ms };
+    return { ok, kind: "other", plotName, vectors: [], complex: false, points: 0, errors: readable(errors, deck, warnings), warnings, ms };
   }
   const complex = r.dataType === "complex";
   const vectors: Vector[] = r.data.map((d) => {

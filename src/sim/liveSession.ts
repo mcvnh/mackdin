@@ -6,7 +6,7 @@
  * instance, so the session gives it a list of its own ("stop when", "resume").
  */
 import type { ResultType } from "eecircuit-engine";
-import { orExit, stoppable } from "./engineExit";
+import { orExit, readable, stoppable, unclosed } from "./engineExit";
 import { knownModels } from "./knownModels";
 import { commandLine, refusal } from "./safeDeck";
 
@@ -121,6 +121,8 @@ export class LiveSession implements LiveEngine {
     const s = await this.get();
     const title = `mackdin live ${++this.runs}`;
     this.deck = `${title}\n${knownModels(`\n${deck}`).text.slice(1)}`;
+    const open = unclosed(this.deck);
+    if (open) throw open;
     s.setNetList(this.deck);
     // the sample at 0 is the starting point as it was solved, while everything was held in place
     this.last = 0;
@@ -137,7 +139,7 @@ export class LiveSession implements LiveEngine {
     ]);
     // a run that never started leaves the results of the one before
     const got = /Title:\s*(.*)/.exec(r.header)?.[1]?.trim().toLowerCase();
-    if (got !== title || !r.numPoints || !/transient/i.test(/Plotname:\s*(.*)/.exec(r.header)?.[1] ?? "")) throw new Error(reason(msgs));
+    if (got !== title || !r.numPoints || !/transient/i.test(/Plotname:\s*(.*)/.exec(r.header)?.[1] ?? "")) throw new Error(this.reason(msgs));
     return this.slice(r, to, msgs);
   }
 
@@ -162,8 +164,12 @@ export class LiveSession implements LiveEngine {
     return this.slice(r, to, msgs);
   }
 
+  private reason(msgs: string[]) {
+    return reason(msgs, this.deck);
+  }
+
   private slice(r: ResultType, to: number, msgs: string[]): Slice {
-    if (r.dataType !== "real" || !r.numPoints) throw new Error(reason(msgs));
+    if (r.dataType !== "real" || !r.numPoints) throw new Error(this.reason(msgs));
     const time = r.data[0].values;
     let k = 0;
     while (k < time.length && time[k] <= this.last) k++;
@@ -171,7 +177,7 @@ export class LiveSession implements LiveEngine {
     const end = time[time.length - 1];
     // ngspice takes a step that ends within its own tolerance of the moment for having reached it
     const early = this.guard.length > 0 && !msgs.some((m) => FATAL.test(m));
-    if (n <= 0 || (end < to * (1 - 1e-5) && !early)) throw new Error(reason(msgs));
+    if (n <= 0 || (end < to * (1 - 1e-5) && !early)) throw new Error(this.reason(msgs));
     this.last = end;
     this.points += n;
     return {
@@ -187,7 +193,7 @@ export class LiveSession implements LiveEngine {
 /** What ngspice said that matters. */
 export const messages = (s: Pick<RawSim, "getError">) => s.getError().map((m) => m.trim()).filter((m) => m && !ROUTINE.test(m));
 
-function reason(msgs: string[]): string {
-  const bad = msgs.filter((m) => FATAL.test(m));
+function reason(msgs: string[], deck: string): string {
+  const bad = readable(msgs.filter((m) => FATAL.test(m)), deck, msgs);
   return (bad.length ? bad : msgs).slice(-3).join("\n") || "The simulator stopped without saying why.";
 }
