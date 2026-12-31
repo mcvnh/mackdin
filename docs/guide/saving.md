@@ -54,7 +54,7 @@ You don't need a MackDin account. Circuits go in a folder called **MackDin**, an
 | --- | --- |
 | Download the open circuit | `Ctrl Shift S` |
 | Download everything in a tab | **Export all** |
-| Open a file | **Import…** |
+| Open a file | **Import…**, or drop the file on the board. It can be an [LTspice schematic](ltspice.md) too |
 
 Importing always adds circuits. It never replaces one you have.
 

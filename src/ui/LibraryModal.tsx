@@ -12,6 +12,7 @@ import { download } from "../results/data";
 import { fitView } from "./shortcuts";
 import { runMain } from "../sim/runner";
 import { Modal } from "./Modals";
+import { CIRCUIT_FILES, changesNote, readCircuitFile, showNotes } from "./openFiles";
 import { Icon } from "./Icon";
 
 const fileName = (title: string) => `${title.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "circuit"}.json`;
@@ -112,14 +113,17 @@ export function LibraryModal() {
   const importFile = () => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = ".json,application/json";
+    input.accept = CIRCUIT_FILES;
     input.multiple = true;
     input.onchange = async () => {
       const added: { id: string; title: string }[] = [];
+      let changes = 0;
       setBusy(true);
       for (const f of Array.from(input.files ?? [])) {
         try {
-          added.push(...(await store.importText(await f.text())));
+          const file = await readCircuitFile(f);
+          added.push(...(await store.importText(file.text)));
+          changes += file.changes;
         } catch (e) {
           st.showToast(`${f.name}: ${(e as Error).message}`);
         }
@@ -130,7 +134,8 @@ export function LibraryModal() {
       // a single circuit opens straight away, like opening a file; a library export is just added to the list
       if (added.length === 1) {
         await open(added[0].id, added[0].title);
-        st.showToast(`Opened “${added[0].title}”. It is now saved in My circuits.`);
+        if (changes) showNotes();
+        st.showToast(`Opened “${added[0].title}”. It is now saved in My circuits.${changesNote(changes)}`);
       } else st.showToast(`Imported ${added.length} circuits into My circuits.`);
     };
     input.click();
@@ -271,7 +276,7 @@ export function LibraryModal() {
           </button>
         )}
         <span className="grow" />
-        <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file or a single circuit">
+        <button className="btn" disabled={busy} onClick={importFile} title="Add circuits from a file: an Export all file, a single circuit, or an LTspice schematic (.asc)">
           Import…
         </button>
         <button

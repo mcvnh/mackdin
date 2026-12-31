@@ -49,7 +49,7 @@ Use a current version of your browser. MackDin is tested in Chromium (which Chro
 Yes, with a [different layout](interface.md#phones-and-tablets). Drawing is easier on a computer.
 
 **Can I open files from other simulators?**
-You can import SPICE **models** as parts. Schematics from other programs can't be opened.
+[LTspice schematics](ltspice.md) (`.asc`), yes. You can also import SPICE **models** as parts. Schematics from other programs can't be opened.
 
 **Can I use my MackDin circuit in another simulator?**
 Copy the text from the **Netlist** tab. Most SPICE programs can read it, perhaps with small changes.

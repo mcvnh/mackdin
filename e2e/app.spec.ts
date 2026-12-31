@@ -1336,3 +1336,19 @@ test("part details fit on a phone, and Tab reaches their button", async ({ page 
   await expect(info).toBeFocused();
   await expect(info).toHaveCSS("opacity", "1");
 });
+
+test("an LTspice schematic dropped on the board opens, simulates and says what it left out", async ({ page }) => {
+  await acceptConfirms(page);
+  await page.goto("/app");
+  await expect(page.getByTestId("canvas")).toBeVisible();
+  const data = (await readFile("tests/fixtures/amplifier.asc")).toString("base64");
+  const dropped = await page.evaluateHandle((b64) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "Two-stage amplifier.asc"));
+    return dt;
+  }, data);
+  await page.getByTestId("canvas").dispatchEvent("drop", { dataTransfer: dropped });
+  await expect(page.getByLabel("Circuit notes")).toHaveValue(/Left out: \.meas/);
+  await expect(page.locator('g.part[data-part="npn"]')).toHaveCount(2);
+  await expect(page.locator(".toast")).toContainText("One thing changed or needs a look");
+});

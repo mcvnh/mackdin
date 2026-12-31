@@ -1,0 +1,37 @@
+# How to open an LTspice schematic
+
+MackDin opens LTspice drawings (`.asc` files) as circuits you can edit, run, share and lay out on a breadboard.
+
+1. Choose **Open** in the toolbar, then **Import…**, and pick the `.asc` file. Or drop the file on the board.
+2. Read the **Notes** tab at the bottom. It lists everything that was left out or changed.
+3. Press `Ctrl Enter` to run it.
+
+The file is read in your browser and isn't uploaded.
+
+## What you get
+
+| In LTspice | In MackDin |
+| --- | --- |
+| The drawing | The same layout and wires. Every connection is checked against the file |
+| Resistors, capacitors, inductors, sources, diodes, transistors, switches, controlled and behavioral sources, op-amps | The matching part, with its values. A source keeps its waveform and AC magnitude |
+| Net names, grounds and comments | Net labels, grounds and notes |
+| `.tran`, `.ac`, `.dc`, `.op`, `.noise`, `.temp` | The analysis and its settings |
+| `.step` | A [sweep](sweeps.md), when one part uses the value |
+| `.param`, `.func`, `.ic`, `.model`, `.options` | [Extra SPICE directives](simulation.md#extra-spice-directives) |
+
+LTspice reads `1M` as a thousandth and `1F` as a femtofarad. The import takes that into account, so a value means the same as before.
+
+## What to check
+
+- **Transistors and diodes.** A `.model` line in the drawing is used. Common types, such as the 2N3904 and 1N4148, become MackDin's own. For any other, a general model stands in and the notes say so. To use the real one, add its `.model` line under **Extra SPICE directives**, then [choose it](components.md#use-a-model-line) under **Model**.
+- **Op-amps.** LM358, LM741, TL07x and MCP600x become MackDin's models. Others become a general op-amp. For a better match, [import the maker's model](components.md#import-a-spice-model).
+- **Symbols that MackDin doesn't have**, such as LTspice's digital gates and its power-supply chips. A red note marks where each one was. Place a similar part there and wire it up.
+- **Small resistances inside parts**, such as a capacitor's `Rser`. The notes name the ones left out. Add a resistor where it matters.
+- **`.lib`, `.include` and `.meas`** are left out.
+
+If the wires can't be followed exactly, net labels take their place. The circuit is still connected as it was.
+
+## Related
+
+- [Saving circuits](saving.md)
+- [Components and SPICE models](components.md)

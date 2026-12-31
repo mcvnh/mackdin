@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { Header } from "./ui/Header";
 import { PartsPanel } from "./ui/PartsPanel";
 import { Canvas } from "./editor/Canvas";
+import { useFileDrop } from "./ui/openFiles";
 import { Inspector } from "./ui/Inspector";
 import { AnalysisPanel } from "./ui/AnalysisPanel";
 import { BottomPanel } from "./results/Results";
@@ -393,6 +394,7 @@ export function App() {
 function Editor() {
   useShortcuts();
   useKeepInView();
+  useFileDrop();
   const tool = useStore((s) => s.tool);
   const toast = useStore((s) => s.toast);
   const bottomOpen = useStore((s) => s.bottomOpen);

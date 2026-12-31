@@ -117,7 +117,7 @@ Without an account, everything stays in your browser and nothing is uploaded to 
 | **Save** (`Ctrl S`) | Saves the open circuit to **My circuits** in the browser's local storage. The first save adds it, and later saves update that entry. A dot after the title means unsaved changes |
 | **Open** (`Ctrl O`) | Opens **My circuits**: every saved circuit with its size and when it was saved. Open, rename, duplicate, download or delete each one. **Save as copy** keeps a new version |
 | **Export all** | Downloads every saved circuit as one `mackdin-library-YYYY-MM-DD.json` file, for backup or for moving to another browser |
-| **Import…** | Adds circuits from an *Export all* file or a single circuit file. Existing circuits are never overwritten, and a single circuit opens straight away |
+| **Import…** | Adds circuits from an *Export all* file, a single circuit file or an [LTspice schematic](docs/guide/ltspice.md) (`.asc`). You can also drop a file on the board. Existing circuits are never overwritten, and a single circuit opens straight away |
 | Download one circuit | Use the ⤓ button in My circuits, or `Ctrl Shift S` for the open circuit |
 | Working copy | The open circuit is autosaved, so a reload or closed tab picks up where you left off |
 | **Share** | Signed in: a link to the circuit and embed code (see [Sharing and embedding](#sharing-and-embedding)). On a site without accounts: a link that contains the whole circuit, compressed into the URL fragment (`#c=…`), which never reaches a server |

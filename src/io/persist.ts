@@ -311,21 +311,3 @@ export function fromShareHash(hash: string): Circuit | null {
     return null;
   }
 }
-
-export function openFile(): Promise<Circuit> {
-  return new Promise((resolve, reject) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,.ocir,application/json";
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return reject(new Error("No file"));
-      try {
-        resolve(parseCircuit(JSON.parse(await f.text())));
-      } catch (e) {
-        reject(e);
-      }
-    };
-    input.click();
-  });
-}
