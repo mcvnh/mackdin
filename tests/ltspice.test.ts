@@ -1,7 +1,7 @@
 /** Opening LTspice schematics: pin positions, values, directives, and results on the real engine. */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { decodeAsc, importLtspice, isLtspice, ltNumber, OPAMP5, SHAPES } from "../src/io/ltspice";
+import { decodeAsc, fromLtFormula, importLtspice, isLtspice, ltNumber, OPAMP5, SHAPES } from "../src/io/ltspice";
 import { parseCircuit, serialize } from "../src/io/persist";
 import { extractNets } from "../src/model/nets";
 import { generateNetlist } from "../src/model/netlist";
@@ -335,5 +335,17 @@ describe("LTspice directives", () => {
     expect(r.circuit.analysis.extra.split("\n")).toEqual([".param R=1k", ".options reltol=1e-4", "K1 L1 L2 1"]);
     expect(r.report).toEqual(["Left out: .meas tran x MAX V(out)", "Left out: .lib foo.lib"]);
     expect(generateNetlist(r.circuit).errors.join()).not.toMatch(/can't use/);
+  });
+});
+
+describe("LTspice's formulas", () => {
+  it("become ngspice's", () => {
+    expect(fromLtFormula("if(V(a)>1 & V(b)<2, 5, 0)")).toBe("((V(a)>1 && V(b)<2) ? (5) : (0))");
+    expect(fromLtFormula("1+if(V(a),if(V(b),1,2),3)*2")).toBe("1+((V(a)) ? (((V(b)) ? (1) : (2))) : (3))*2");
+    expect(fromLtFormula("2*table(V(a)-V(b), 0, 0, 1, 5k)")).toMatch(/^2\*pwl\(V\(a\)-V\(b\),0,0,1,5(k|000|e3)\)$/);
+    // what can't be turned stays as it was, and is reported
+    expect(fromLtFormula("table(V(a),0,V(b))")).toBe("table(V(a),0,V(b))");
+    expect(fromLtFormula("if(V(a),1")).toBe("if(V(a),1");
+    expect(fromLtFormula("V(a)*sin(V(b))")).toBe("V(a)*sin(V(b))");
   });
 });

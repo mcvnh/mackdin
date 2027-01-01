@@ -80,7 +80,9 @@ function noTernary(s: string): string {
 }
 
 /** A formula as LTspice writes it, or null when it uses something LTspice hasn't got. */
-export function ltFormula(expr: string, own: ReadonlySet<string> = NONE): string | null {
+export function ltFormula(given: string, own: ReadonlySet<string> = NONE): string | null {
+  // the same lookup under another name
+  const expr = given.replace(/\bpwl\s*\(/gi, "table(");
   // what is in braces is a formula by itself
   const inner: string[] = [];
   const bare = expr.replace(/\{([^{}]*)\}/g, (_, t: string) => `\u0001${inner.push(t) - 1}\u0001`);

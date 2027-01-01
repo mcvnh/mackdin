@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { connections, type Drawing } from "../src/io/drawing";
 import { EXAMPLES } from "../src/io/examples";
-import { importLtspice } from "../src/io/ltspice";
+import { fromLtFormula, importLtspice } from "../src/io/ltspice";
 import { exportLtspice, ltFormula } from "../src/io/ltspiceExport";
 import { generateNetlist } from "../src/model/netlist";
 import { emptyCircuit, toWorld, type Circuit, type Pt, type Rot } from "../src/model/types";
@@ -22,22 +22,6 @@ const SYMBOLS: Record<string, [string, [number, number][]]> = {
   "Opamps\\\\opamp": ["X", [[-32, 48], [-32, 80], [32, 64]]], "Opamps\\\\opamp2": ["X", [[-32, 80], [-32, 48], [0, 32], [0, 96], [32, 64]]],
 };
 
-/** "if(a,b,c)…" the way ngspice has it: (a) ? (b) : (c) */
-function choose(s: string): string {
-  const at = s.search(/\bif\(/);
-  if (at < 0) return s;
-  const args = [""];
-  let depth = 1;
-  let i = at + 3;
-  for (; depth; i++) {
-    if (s[i] === "(") depth++;
-    if (s[i] === ")") depth--;
-    if (s[i] === "," && depth === 1) args.push("");
-    else if (depth) args[args.length - 1] += s[i];
-  }
-  const [a, b, c] = args.map(choose);
-  return choose(`${s.slice(0, at)}((${a}) ? (${b}) : (${c}))${s.slice(i)}`);
-}
 /** ngspice gives a power MOSFET three nodes. */
 const POWER = /^M(\S+) (\S+ \S+ (\S+)) \3 (\S+)/;
 
@@ -78,7 +62,7 @@ function netlistOf(asc: string): string {
   const back = (l: string) => {
     const run = /^\.tran 0 (\S+) (\S+) (\S+)$/.exec(l);
     if (run) return `.tran ${run[3]} ${run[1]} ${run[2]}`;
-    return l.replace(/\bSINE\(/, "SIN(").replace(/[&|]/g, "$&$&").replace(/\bif\(.*$/, choose);
+    return (/^\*/.test(l) ? l : fromLtFormula(l)).replace(/\bSINE\(/, "SIN(");
   };
   const power = new Set(code.flatMap((l) => /^\.model (\S+) VDMOS/i.exec(l)?.[1] ?? []));
   lines.forEach((l, i) => (lines[i] = l.replace(POWER, (all, n, nodes, _, model) => (power.has(model) ? `M${n} ${nodes} ${model}` : all))));

@@ -434,14 +434,56 @@ const CROSSED: Shape["via"] = { 2: [[-50, 100], [-50, 60]], 3: [[-40, 40], [-40,
 /** LTspice's G has its first pin at the bottom: its current comes out at the top. Ours goes in at out+. */
 const CURRENT: Pick<Shape, "map" | "centre" | "turn"> = { map: [1, 0, 2, 3], centre: (p) => mid(p), turn: { rot: 2, mirror: true } };
 
+/**
+ * A formula of LTspice's as ngspice writes it: if(a,b,c) is a ? b : c, a table of numbers is pwl(…), and "&" and "|"
+ * are doubled. The rest stays as it is.
+ */
+export function fromLtFormula(text: string): string {
+  const choose = (s: string, depth = 0): string => {
+    const m = /\bif\s*\(/i.exec(s);
+    if (!m || depth > 50) return s;
+    const args = [""];
+    let level = 1;
+    let i = m.index + m[0].length;
+    for (; level && i < s.length; i++) {
+      if (s[i] === "(") level++;
+      else if (s[i] === ")") level--;
+      if (s[i] === "," && level === 1) args.push("");
+      else if (level) args[args.length - 1] += s[i];
+    }
+    if (level || args.length !== 3) return s;
+    const [a, b, c] = args.map((t) => choose(t.trim(), depth + 1));
+    return `${s.slice(0, m.index)}((${a}) ? (${b}) : (${c}))${choose(s.slice(i), depth + 1)}`;
+  };
+  return choose(text.replace(/&+/g, "&&").replace(/\|+/g, "||")).replace(/\btable\s*\(((?:[^()]|\([^()]*\))*)\)/gi, (all, inner: string) => {
+    const [x, ...points] = splitTop(inner);
+    const values = points.map((t) => ltNumber(t));
+    return x && values.length >= 4 && values.length % 2 === 0 && values.every((v) => v !== null) ? `pwl(${[x, ...values].join(",")})` : all;
+  });
+}
+
+/** split at the commas that aren't inside parentheses */
+function splitTop(s: string): string[] {
+  const out = [""];
+  let level = 0;
+  for (const ch of s) {
+    if (ch === "(") level++;
+    else if (ch === ")") level--;
+    if (ch === "," && !level) out.push("");
+    else out[out.length - 1] += ch;
+  }
+  return out.map((t) => t.trim());
+}
+
 function behavioural(q: Maker): Made {
   const m = /^\s*([VI])\s*=\s*(.*)$/i.exec(q.value);
   if (!m) {
     q.say("it had no formula: 0 is set");
     return { type: "bsource", params: { expr: "0" } };
   }
-  if (/\b(if|table|idt|sdt|ddt|delay|absdelay|limit|white|random|rand|buf|inv)\s*\(/i.test(m[2])) q.say("its formula uses a function that MackDin's simulator may not know: check it");
-  return { type: "bsource", params: { out: m[1].toLowerCase(), expr: m[2] } };
+  const expr = fromLtFormula(m[2]);
+  if (/\b(if|table|idt|sdt|ddt|delay|absdelay|limit|white|random|rand|buf|inv)\s*\(/i.test(expr)) q.say("its formula uses a function that MackDin's simulator may not know: check it");
+  return { type: "bsource", params: { out: m[1].toLowerCase(), expr } };
 }
 
 function voltageSwitch(q: AscMaker): Made {
