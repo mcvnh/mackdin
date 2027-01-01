@@ -117,6 +117,17 @@ describe("design calculators", () => {
     expect([...tranOverloads(c, tranStats(r, nl, c)).values()]).toEqual([]);
   });
 
+  it("finds the LED's current however little is left for the resistor", () => {
+    for (const n of [1, 3, 6, 12])
+      for (const spare of [0.105, 0.13, 0.17, 0.3, 2]) {
+        const s = DESIGNS.find((d) => d.id === "led")!.solve({ vs: String(n * ledVolts("red", 0.01) + spare), color: "red", i: "10m", n: String(n) });
+        if (typeof s === "string") throw new Error(s);
+        const i = parseSpice(s.results[0][1].replace(" ", "").replace(/A$/, "").replace("µ", "u"));
+        expect(i, `${n} LEDs, ${spare} V`).toBeLessThanOrEqual(0.01001);
+        expect(i, `${n} LEDs, ${spare} V`).toBeGreaterThan(0.009);
+      }
+  });
+
   it("says what can't be done", () => {
     for (const [id, v, say] of [
       ["led", { vs: "1.5" }, /needs about/], ["led", { vs: "abc" }, /Supply voltage has to be/], ["divider", { vout: "12" }, /lower than/], ["gain", { a: "1" }, /above 1/],

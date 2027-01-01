@@ -78,7 +78,7 @@ function numbers<K extends string>(v: Record<string, string>, fields: DesignFiel
   for (const k of keys) {
     const n = parseSpice(v[k] ?? "");
     const f = fields.find((x) => x.key === k)!;
-    if (!(n > 0)) return `${f.label} has to be a number above zero, such as ${f.default}.`;
+    if (!(n > 0) || !Number.isFinite(n)) return `${f.label} has to be a number above zero, such as ${f.default}.`;
     out[k] = n;
   }
   return out;
@@ -116,9 +116,13 @@ const led: Design = {
     const vf = n * ledVolts(v.color, q.i);
     if (vf >= q.vs - 0.1) return `${n > 1 ? `${n} ${v.color} LEDs need` : `A ${v.color} LED needs`} about ${eng(vf, "V")}, and the supply gives ${eng(q.vs, "V")}. ${n > 1 ? "Put fewer in series, or use" : "Use"} a higher voltage.`;
     const r = roundUp((q.vs - vf) / q.i);
-    // the LED's voltage hardly changes with its current: a few rounds settle it
-    let i = q.i;
-    for (let k = 0; k < 20; k++) i = Math.max(1e-9, (q.vs - n * ledVolts(v.color, i)) / r);
+    // halving finds the current whatever is left for the resistor; going round by Ohm's law runs away when that is little
+    let [lo, i] = [1e-12, q.vs / r];
+    for (let k = 0; k < 60; k++) {
+      const mid = (lo + i) / 2;
+      if (q.vs - n * ledVolts(v.color, mid) > mid * r) lo = mid;
+      else i = mid;
+    }
     const p = i * i * r;
     const rating = [0.25, 0.5, 1, 2, 5, 10, 25, 50].find((w) => w >= 2 * p);
     return {
