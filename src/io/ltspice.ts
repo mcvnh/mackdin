@@ -436,7 +436,7 @@ const CURRENT: Pick<Shape, "map" | "centre" | "turn"> = { map: [1, 0, 2, 3], cen
 
 /**
  * A formula of LTspice's as ngspice writes it: if(a,b,c) is a ? b : c, a table of numbers is pwl(…), and "&" and "|"
- * are doubled. The rest stays as it is.
+ * are doubled. A bare voltage counts as true above 0.5 there, and here when it isn't 0. The rest stays as it is.
  */
 export function fromLtFormula(text: string): string {
   const choose = (s: string, depth = 0): string => {
@@ -453,9 +453,12 @@ export function fromLtFormula(text: string): string {
     }
     if (level || args.length !== 3) return s;
     const [a, b, c] = args.map((t) => choose(t.trim(), depth + 1));
-    return `${s.slice(0, m.index)}((${a}) ? (${b}) : (${c}))${choose(s.slice(i), depth + 1)}`;
+    return `${s.slice(0, m.index)}((${/[<>]|==/.test(a) ? a : `(${a}) > 0.5`}) ? (${b}) : (${c}))${choose(s.slice(i), depth + 1)}`;
   };
-  return choose(text.replace(/&+/g, "&&").replace(/\|+/g, "||")).replace(/\btable\s*\(((?:[^()]|\([^()]*\))*)\)/gi, (all, inner: string) => {
+  const truth = text
+    .replace(/(?<![<>=*/+\-^]\s*)(\bV\([^()]*\))(?=\s*[&|])/gi, "($1>0.5)")
+    .replace(/([&|]\s*)(V\([^()]*\))(?!\s*[<>=*/+\-^])/gi, "$1($2>0.5)");
+  return choose(truth.replace(/&+/g, "&&").replace(/\|+/g, "||")).replace(/\btable\s*\(((?:[^()]|\([^()]*\))*)\)/gi, (all, inner: string) => {
     const [x, ...points] = splitTop(inner);
     const values = points.map((t) => ltNumber(t));
     return x && values.length >= 4 && values.length % 2 === 0 && values.every((v) => v !== null) ? `pwl(${[x, ...values].join(",")})` : all;

@@ -341,8 +341,12 @@ describe("LTspice directives", () => {
 describe("LTspice's formulas", () => {
   it("become ngspice's", () => {
     expect(fromLtFormula("if(V(a)>1 & V(b)<2, 5, 0)")).toBe("((V(a)>1 && V(b)<2) ? (5) : (0))");
-    expect(fromLtFormula("1+if(V(a),if(V(b),1,2),3)*2")).toBe("1+((V(a)) ? (((V(b)) ? (1) : (2))) : (3))*2");
+    expect(fromLtFormula("1+if(V(a),if(V(b),1,2),3)*2")).toBe("1+(((V(a)) > 0.5) ? ((((V(b)) > 0.5) ? (1) : (2))) : (3))*2");
     expect(fromLtFormula("2*table(V(a)-V(b), 0, 0, 1, 5k)")).toMatch(/^2\*pwl\(V\(a\)-V\(b\),0,0,1,5(k|000|e3)\)$/);
+    // LTspice counts a voltage as true above 0.5
+    expect(fromLtFormula("5*(V(a)&V(b))")).toBe("5*((V(a)>0.5)&&(V(b)>0.5))");
+    expect(fromLtFormula("V(a)>2|V(b)")).toBe("V(a)>2||(V(b)>0.5)");
+    expect(fromLtFormula("V(a)<V(b)&V(c)+1>2")).toBe("V(a)<V(b)&&V(c)+1>2");
     // what can't be turned stays as it was, and is reported
     expect(fromLtFormula("table(V(a),0,V(b))")).toBe("table(V(a),0,V(b))");
     expect(fromLtFormula("if(V(a),1")).toBe("if(V(a),1");
