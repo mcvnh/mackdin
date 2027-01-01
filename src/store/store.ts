@@ -8,6 +8,7 @@ import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { arrange, type Arrangement } from "./arrange";
 import { joinMessage, leftLoose, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
+import { withType } from "./changeType";
 import { besideOffset, pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
@@ -231,6 +232,8 @@ interface Actions {
   mirrorSelection(): void;
   /** Turn a part with two pins around between its wires, which stay: rotating it takes the wires along. */
   swapPins(id: string): void;
+  /** Turn parts into another type where they stand, with their wires (src/store/changeType.ts). */
+  changeType(ids: string[], type: string): void;
   copy(): void;
   cut(): void;
   paste(): void;
@@ -709,6 +712,11 @@ export const useStore = create<Store>()((set, get) => ({
       const p = d.parts.find((q) => q.id === id);
       if (p && canSwap(p.type)) p.rot = ((p.rot + 2) % 4) as Rot;
     });
+  },
+  changeType(ids, type) {
+    const next = withType(get().circuit, ids, type, nextName);
+    if (next !== get().circuit) get().commit((d) => void (d.parts = next.parts));
+    else get().showToast("Its extra pins would touch a wire or another part there. Move that away first.");
   },
   mirrorSelection() {
     const { selParts, circuit, tool } = get();

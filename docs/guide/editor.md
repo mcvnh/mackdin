@@ -26,6 +26,14 @@ Click a part. Its settings appear in the properties panel on the right. Type a v
 
 ![An LED selected on the board, with its color, current limits, live readings and a warning in the properties panel](images/part-properties.png)
 
+## Change a part into another one
+
+Select a part and pick another under **Change into** in its properties. The new part takes its place, and the wires stay as they are. So you can try a MOSFET where a transistor was, or see what an LM358 does in place of an ideal op-amp.
+
+The list shows the parts whose pins are in the same places: any part with two pins, the transistors, the gates with as many inputs, and the three-pin regulators. Values that mean the same for both are kept. Select several parts of one type to change them together.
+
+An op-amp that gets supply pins this way still needs a supply on them.
+
 ## Operate parts
 
 Some parts can be used while the circuit is live:

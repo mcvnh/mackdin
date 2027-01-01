@@ -1,5 +1,5 @@
 import { openCode } from "./SideTabs";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { canSwap, useStore } from "../store/store";
 import { isUserType, getDef, transformerModel, varistorModel } from "../parts/library";
 import { ESP32 } from "../parts/esp32";
@@ -10,6 +10,7 @@ import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { hexColor, NOTE_MAX } from "../parts/note";
 import { itemsOf, type Arrangement } from "../store/arrange";
+import { otherTypes } from "../store/changeType";
 import { Icon, type IconName } from "./Icon";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
@@ -409,18 +410,21 @@ export function Inspector() {
   if (selParts.length === 1) {
     const part = circuit.parts.find((p) => p.id === selParts[0]);
     // keyed: switching parts mid-edit saves the edit to the part it was typed for (useDraft)
-    if (part) return <PartInspector key={part.id} partId={part.id} />;
+    if (part) return <PartInspector key={`${part.id} ${part.type}`} partId={part.id} />;
   }
   if (selParts.length + selWires.length > 1) {
     const groups = new Set([...selParts, ...selWires].map((id) => groupOf(circuit, id)?.id).filter(Boolean));
     // the selection is exactly one group: offer to break it up; otherwise to make one
     const oneGroup = groups.size === 1 && !selParts.some((id) => !groupOf(circuit, id)) && !selWires.some((id) => !groupOf(circuit, id));
+    const types = new Set(circuit.parts.filter((p) => selParts.includes(p.id)).map((p) => p.type));
+    const oneType = types.size === 1 && selParts.length > 1 ? [...types][0] : null;
     return (
       <ReadOnlyLock>
         <section className="inspector">
           <h2 className="panel-title">{oneGroup ? `Group of ${selParts.length + selWires.length} items` : `${selParts.length + selWires.length} items selected`}</h2>
           {oneGroup && <GroupNameField key={[...groups][0]!} groupId={[...groups][0]!} />}
           <SharedParams partIds={selParts} />
+          {oneType && <ChangeType ids={selParts} type={oneType} />}
           <ArrangeButtons count={oneGroup ? 0 : itemsOf(circuit, selParts).length} />
           <div className="btn-row">
             {oneGroup ? (
@@ -636,6 +640,37 @@ function RegulatorReadout({ part, stress }: { part: PartInstance; stress: Stress
         </>
       )}
     </>
+  );
+}
+
+/** Pick another type for these parts, which are all of one: they stay where they are, and so do their wires. */
+function ChangeType({ ids, type }: { ids: string[]; type: string }) {
+  const changeType = useStore((s) => s.changeType);
+  const others = useMemo(() => otherTypes(type), [type]);
+  if (!others.length) return null;
+  const groups = [...new Set(others.map((d) => d.category))];
+  return (
+    <div>
+      <label className="lbl">
+        Change into<span className="muted"> · the wires stay</span>
+      </label>
+      <select className="input" aria-label="Change into another part" value="" onChange={(e) => changeType(ids, e.target.value)}>
+        <option value="" disabled>
+          Choose a part…
+        </option>
+        {groups.map((g) => (
+          <optgroup key={g} label={g}>
+            {others
+              .filter((d) => d.category === g)
+              .map((d) => (
+                <option key={d.type} value={d.type}>
+                  {d.title}
+                </option>
+              ))}
+          </optgroup>
+        ))}
+      </select>
+    </div>
   );
 }
 
@@ -878,6 +913,7 @@ function PartInspector({ partId }: { partId: string }) {
           {over.message}
         </p>
       )}
+      {!st.viewing && <ChangeType ids={[part.id]} type={part.type} />}
       {!st.viewing && (
         <div className="btn-row">
           <button className="btn" onClick={st.rotateSelection} title="Rotate (R)">
