@@ -2,7 +2,7 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-The 46 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
+The 48 circuits under **Examples** in the app. Each also opens directly at `/app?example=<id>`, read-only until you duplicate it.
 
 ## Basics
 
@@ -300,6 +300,20 @@ Things to try:
 - Set R1 to 22k. Too little current is left for Q1's base, and the output drops.
 - Lower V1's offset to 6 V: whenever the input falls below about 6 V, the output follows it down.
 
+### Plus and minus supply
+
+**Id** `dual-supply`
+
+The two halves of the secondary swing opposite ways. Whenever S1 is positive, S2 is negative, and half a cycle later they swap. The bridge always passes the positive one to C1 and the negative one to C2.
+
+Each capacitor is filled twice per cycle, 100 times a second, to the peak of one half: 12 V × √2, less one diode drop of 0.7 V, is 16.3 V. The winding's own resistance takes about a volt of that under load.
+
+Things to try:
+
+- Remove RL2: only the plus side is loaded now, and the minus side rises.
+- Plot the current of each load and the ripple, with Measure once settled.
+- Add a 7812 after C1 for a steady +12 V.
+
 ## Op-amps
 
 ### Slew rate: LM741 vs TL072
@@ -398,6 +412,20 @@ Things to try:
 
 - Plot the supply current: it only flows near the switching point.
 - Change the transistor models to move the threshold.
+
+### Counting to nine
+
+**Id** `digit-counter`
+
+The counter's outputs Q3 to Q0 are a binary number. The CD4511 knows which of the seven segments each number needs, and every segment has its own resistor: 330 Ω lets through about 9 mA.
+
+Without the AND gate the counter would go on to 15, and the decoder shows nothing for 10 and more. Ten is 1010 in binary, so Q3 and Q1 are both 1 for the first time there. The gate then resets the counter at once, and the 10 lasts well under a microsecond.
+
+Things to try:
+
+- Move the gate's inputs to Q2 and Q1: it counts from 0 to 5, like the tens of a clock's minutes.
+- Set the clock's period to 1 and its width to 0.5 to count seconds.
+- Put a push button from BL̅ to ground. Hold it to make the display dark while the counter goes on.
 
 ## Programmable board
 

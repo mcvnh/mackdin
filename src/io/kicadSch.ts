@@ -13,6 +13,7 @@ import { defaultAnalysis, emptyCircuit, eq, NOTES_MAX, onSegment, snap, toWorld,
 import { PointIndex, SegmentIndex } from "../model/segments";
 import { eng, parseSpice } from "../model/units";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
+import { CT } from "../parts/centreTap";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { NOTE_MAX } from "../parts/note";
 import { ownModels, ownModelsFor } from "../parts/ownModels";
@@ -411,6 +412,7 @@ function counterpart(q: Ask): Match | "skip" | null {
   }
   if (is(/^74\w*595/i)) return { type: HC595, pins: HC595_PADS.map((k) => find(s, k)) };
   if (is(/ESP32.*DevKitC/i) && pins >= 38) return { type: ESP32, pins: BOARD_PADS.map((k) => find(s, k)) };
+  if (is(/^Transformer_1P_SS/i)) return { type: CT, pins: ["AA", "AB", "SA", "SC", "SB"].map((k) => named(s, k)) };
   if (is(/^Transformer_1P_1S/i)) return { type: "transformer", pins: [named(s, "AA") ?? find(s, "1"), named(s, "AB") ?? find(s, "2"), named(s, "SA") ?? find(s, "4"), named(s, "SB") ?? find(s, "3")] };
   // a symbol from someone's own library, with a reference and a value that say what it is: C5, "CC1206_100NF_50V"
   const letter = /^[RCL](?=\d|$|\?)/.exec(s.ref)?.[0];

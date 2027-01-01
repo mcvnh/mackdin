@@ -4,6 +4,7 @@ import type { Circuit, PartInstance } from "../model/types";
 import { extractNets } from "../model/nets";
 import { parseSpice } from "../model/units";
 import { getDef, logicLevel } from "../parts/library";
+import { CD4511, holdsDigit } from "../parts/logicChips";
 import { componentOf } from "../parts/user";
 import type { SimResult } from "./engine";
 
@@ -22,9 +23,10 @@ export interface TruthTable {
 /** Parts that remember: their outputs aren't a function of the inputs alone. */
 const MEMORY = new Set(["dff", "jkff", "tff", "srlatch", "counter4", "cd4017", "hc595", "ne555"]);
 export function remembering(c: Circuit): string[] {
+  const nets = extractNets(c);
   const parts = c.parts.filter((p) => {
     const inside = componentOf(p.type)?.circuit;
-    return MEMORY.has(p.type) || (inside && remembering(inside).length > 0);
+    return MEMORY.has(p.type) || (p.type === CD4511 && holdsDigit(nets.pinNets.get(p.id), (net) => nets.dangling.has(net))) || (inside && remembering(inside).length > 0);
   });
   const loops = loopedGates(c);
   return c.parts.filter((p) => parts.includes(p) || loops.has(p.id)).map((p) => p.name);

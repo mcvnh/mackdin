@@ -5,6 +5,7 @@
  */
 import { driverOf, HBRIDGE } from "../parts/hbridge";
 import { TL431, TL431_MAX_A } from "../parts/tl431";
+import { CT } from "../parts/centreTap";
 import { HC595 } from "../parts/shiftRegister";
 import type { Circuit, PartInstance } from "../model/types";
 import type { NetlistResult } from "../model/netlist";
@@ -232,6 +233,12 @@ function seriesResistance(p: PartInstance): number | undefined {
   return Number.isNaN(r) ? undefined : Math.max(0, r);
 }
 
+function rmsOf(x: ArrayLike<number>, i: ArrayLike<number>, i0: number, i1: number): number {
+  let sq = 0;
+  for (let k = i0 + 1; k <= i1; k++) sq += ((i[k] ** 2 + i[k - 1] ** 2) / 2) * (x[k] - x[k - 1]);
+  return Math.sqrt(sq / (x[i1] - x[i0] || 1));
+}
+
 function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: number; b?: number }): TranStats | null {
   const x = r.x?.re;
   if (r.kind !== "tran" || !x || x.length < 2) return null;
@@ -384,6 +391,8 @@ function runStats(r: SimResult, nl: NetlistResult, c: Circuit, win?: { a?: numbe
     }
     if (iArr) {
       s.iRms = Math.sqrt(iSq / dur);
+      // the half of a centre-tapped winding that carries more: S1 is pin 2 and S2 pin 4
+      if (p.type === CT && pinVecs?.every(Boolean)) s.iRms = Math.max(...[2, 4].map((k) => rmsOf(x, pinVecs[k]!, i0, i1)));
       s.iPeak = iPk;
       s.iAvg = Math.abs(iInt / dur);
     }

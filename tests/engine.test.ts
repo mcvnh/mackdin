@@ -212,7 +212,7 @@ describe("current flow along wires", () => {
       if (ex.build().analysis.kind === "ac") continue;
       const { c, pinI } = await solve(ex.id);
       // logic gates and the ideal op-amp have no supply pins: their output current comes from an implicit supply
-      const implicitSupply = new Set(["not", "and", "nand", "or", "xor", "schmitt", "opamp", "vcvs", "vccs", "ccvs", "cccs"]);
+      const implicitSupply = new Set(["not", "and", "nand", "or", "xor", "cd4511", "schmitt", "opamp", "vcvs", "vccs", "ccvs", "cccs"]);
       for (const [id, vals] of Object.entries(pinI)) {
         const part = c.parts.find((p) => p.id === id)!;
         if (implicitSupply.has(part.type)) continue;

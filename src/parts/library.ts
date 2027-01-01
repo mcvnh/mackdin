@@ -17,10 +17,13 @@ import { joystick, JOYSTICK, joystickSym } from "./joystick";
 import { pir } from "./pir";
 import { tl431 } from "./tl431";
 import { tline } from "./tline";
+import { transformerModel, transformerCt } from "./centreTap";
+import { cd4051, cd4511, hc138, hc283 } from "./logicChips";
+import { bit, drive, hi, lateReset, latch, sig } from "./logicSpice";
 import { stepper, STEPPER, stepperSym } from "./stepper";
 import { REG_DIODE, regGm, regPass, softMin, softRamp } from "./regulator";
 
-export { softMin, softRamp };
+export { softMin, softRamp, transformerModel };
 
 const H2 = [
   { name: "1", x: -30, y: 0 },
@@ -177,32 +180,6 @@ const potentiometer: PartDef = {
     return [`${c.name("R")}_a ${n[0]} ${n[2]} ${ra}`, `${c.name("R")}_b ${n[2]} ${n[1]} ${rb}`];
   },
 };
-
-/**
- * A transformer as it's bought: primary and secondary RMS voltage and a VA rating. From those, a
- * small mains transformer's magnetising inductance (magnetising current about 15 % of the rated
- * primary current at 50 Hz) and winding resistance (about 10 % voltage drop at full load, half in
- * each winding). Lp and the turns ratio n can still be set directly, and win when they are.
- */
-export function transformerModel(params: Record<string, string>) {
-  const vp = parseSpice(params.Vp ?? "") || 230;
-  const vs = parseSpice(params.Vs ?? "") || 12;
-  const va = parseSpice(params.VA ?? "") || 10;
-  const nSet = parseSpice(params.n ?? "");
-  const n = Number.isFinite(nSet) && nSet > 0 ? nSet : vs / vp;
-  const ip = va / vp;
-  const lpSet = parseSpice(params.Lp ?? "");
-  const lp = Number.isFinite(lpSet) && lpSet > 0 ? lpSet : vp / (2 * Math.PI * 50 * 0.15 * ip);
-  const isRated = !(Number.isFinite(nSet) && nSet > 0);
-  const rpSet = parseSpice(params.Rw ?? "");
-  // winding resistance also keeps a source wired straight across the primary from being a DC short;
-  // a transformer given by turns ratio gets copper for a Q of about 100 at 50 Hz (10 H → 3 Ω, an
-  // ignition coil's 5 mH → 16 mΩ). Near-zero windings make a rectifier's diode switching stiff
-  // enough for the transient to stall ("timestep too small")
-  const rp = Number.isFinite(rpSet) && rpSet >= 0 ? Math.max(rpSet, 1e-3) : isRated ? Math.max(1e-3, (0.05 * vp * vp) / va) : Math.max(1e-3, (2 * Math.PI * 50 * lp) / 100);
-  const rs = Math.max(1e-3, rp * n * n);
-  return { vp, vs: vp * n, va, n, lp, rp, rs, isRated, iSecRated: va / (vp * n) };
-}
 
 const transformer: PartDef = {
   type: "transformer",
@@ -2514,7 +2491,6 @@ const cccs = controlled("cccs", "Current-controlled current source", "F", "Outpu
 /* ----------------------------- logic ----------------------------- */
 
 const logicParams = [p("vdd", "Logic high", "5", "V")];
-const sig = (net: string, vdd: number) => `(1/(1+exp(-${(40 / Math.max(vdd, 0.1)) * 5}*(V(${net})-${vdd / 2}))))`;
 
 const GATE_PINS: Record<1 | 2 | 3, { name: string; x: number; y: number }[]> = {
   1: [{ name: "in", x: -30, y: 0 }],
@@ -3081,22 +3057,6 @@ const schmitt: PartDef = {
   },
 };
 
-/*
- * Sequential logic. Each latch stores its bit on a 1 nF capacitor: while it loads, a behavioural
- * current source pulls the capacitor to the new value within nanoseconds; while it holds, no
- * current flows at all, so the bit is kept however long the simulator's time step is (a short
- * RC delay would forget its state on steps much longer than the delay). The 1 TΩ leak only gives
- * the node a DC path; it would take minutes to discharge.
- */
-const latch = (name: string, when: string, value: string, reset?: string) => [
-  `${name} 0 ${name}d I=${reset ? `(${reset}) ? (-V(${name}d)) : ` : ""}((${when}) ? ((${value})-V(${name}d)) : 0)`,
-  `C${name} ${name}d 0 1n`,
-  `R${name} ${name}d 0 1T`,
-];
-const hi = (net: string, vdd: number) => `(V(${net}) > ${vdd / 2})`;
-const bit = (latchName: string) => `(V(${latchName}d) > 0.5)`;
-/** a 50 Ω logic output driving `net` to vdd × (0 or 1) */
-const drive = (name: string, net: string, vdd: number, expr: string) => [`${name} ${name} 0 V=${vdd}*((${expr}) ? 1 : 0)`, `R${name} ${name} ${net} 50`];
 
 const dff: PartDef = {
   type: "dff",
@@ -3172,15 +3132,17 @@ const cd4017: PartDef = {
       { x: -6, y: 30, t: "4017", size: 8 },
     ],
   },
+  sparePins: ["EN", "RST", ...Array.from({ length: 10 }, (_, k) => `Q${k}`), "CO"],
   params: logicParams,
   spice: (i, n, c) => {
     const vdd = parseSpice(i.params.vdd) || 5;
     const b = c.name("B");
     const [clk, en, rst] = n;
     const tick = `(${hi(clk, vdd)} && !${hi(en, vdd)})`;
-    const reset = hi(rst, vdd);
+    const late = lateReset(`${b}_rs`, rst);
+    const reset = hi(late.net, vdd);
     const s = (k: number) => bit(`${b}_s${k}`);
-    const lines: string[] = [];
+    const lines: string[] = [...late.lines];
     // five-stage Johnson counter: each stage takes the previous one, the first takes the last inverted
     for (let k = 0; k < 5; k++) {
       const d = k === 0 ? `!${s(4)}` : s(k - 1);
@@ -3354,6 +3316,7 @@ const counter4: PartDef = {
       { x: -6, y: 36, t: "CTR4", size: 6 },
     ],
   },
+  sparePins: ["EN", "RST", "Q0", "Q1", "Q2", "Q3", "CO"],
   params: logicParams,
   spice: (i, n, c) => {
     const vdd = parseSpice(i.params.vdd) || 5;
@@ -3362,9 +3325,10 @@ const counter4: PartDef = {
     // EN has a pull-up (1 MΩ to an internal logic high), so an open EN counts
     const tick = hi(clk, vdd);
     const enabled = hi(en, vdd);
-    const reset = hi(rst, vdd);
+    const late = lateReset(`${b}_rs`, rst);
+    const reset = hi(late.net, vdd);
     const s = (k: number) => bit(`${b}_s${k}`);
-    const lines: string[] = [];
+    const lines: string[] = [...late.lines];
     for (let k = 0; k < 4; k++) {
       // bit k toggles when counting is enabled and every lower bit is 1
       const carry = [enabled, ...Array.from({ length: k }, (_, j) => s(j))].join(" && ");
@@ -3436,6 +3400,7 @@ export const PARTS: PartDef[] = [
   inductor,
   potentiometer,
   transformer,
+  transformerCt,
   tline,
   crystal,
   lamp,
@@ -3541,6 +3506,10 @@ export const PARTS: PartDef[] = [
   cd4017,
   hc595,
   counter4,
+  cd4511,
+  hc138,
+  cd4051,
+  hc283,
   logicIn,
   logicProbe,
   ground,
@@ -3659,6 +3628,7 @@ export function searchParts(q: string): PartDef[] {
 
 const DESIGNATORS: Record<string, string> = {
   transformer: "T",
+  transformer_ct: "T",
   opamp: "U",
   opamp5: "U",
   not: "U",
@@ -3678,6 +3648,10 @@ const DESIGNATORS: Record<string, string> = {
   tff: "U",
   cd4017: "U",
   counter4: "U",
+  cd4511: "U",
+  hc138: "U",
+  cd4051: "U",
+  hc283: "U",
   logicin: "IN",
   logicprobe: "LP",
   optocoupler: "U",

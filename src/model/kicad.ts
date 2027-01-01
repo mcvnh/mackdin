@@ -1,6 +1,7 @@
 import { csvText } from "./csv";
 import { BOARD_PADS, ESP32 } from "../parts/esp32";
 import { BME, INA, LCD, LM75, MPU, OLED, RTC } from "../parts/i2c";
+import { centreTapModel, CT } from "../parts/centreTap";
 import { getDef, transformerModel } from "../parts/library";
 import { POWER_MOS } from "../parts/models";
 import { HC595, HC595_PADS } from "../parts/shiftRegister";
@@ -658,6 +659,10 @@ function ruleFor(inst: PartInstance, pinCount: number, st?: PartStress): Rule {
     {
       const m = transformerModel(p);
       return header(pinCount, m.isRated ? `Transformer ${eng(m.vp, "V")}:${eng(m.vs, "V")} ${eng(m.va, "VA")}` : `Transformer 1:${eng(m.n, "", 3)}`, W_TRANSFORMER);
+    }
+    case CT: {
+      const m = centreTapModel(p);
+      return header(pinCount, m.isRated ? `Transformer ${eng(m.vp, "V")}:2x${eng(m.vs, "V")} ${eng(m.va, "VA")}` : `Transformer 1:${eng(m.n, "", 3)}+${eng(m.n, "", 3)}`, W_TRANSFORMER);
     }
     case "mains":
       return terminal(pinCount, "Mains");

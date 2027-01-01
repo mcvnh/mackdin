@@ -1,3 +1,4 @@
+import { isTransformer } from "../parts/centreTap";
 import { bomCsv, physicalNetlist, W_PICK, W_TRANSFORMER, type BomRow, type PartStress } from "../model/kicad";
 import type { BoardPlace, Circuit, Perfboard, Pt } from "../model/types";
 import { onBoard, shapeOf, type Shape } from "./shapes";
@@ -35,7 +36,7 @@ const MAINS_TYPES = new Set(["mains", "appliance", "breaker", "rcd"]);
 function sides(type: string, names: string[]): number[][] {
   const all = names.map((_, i) => i);
   const split = (first: (n: string) => boolean) => [all.filter((i) => first(names[i])), all.filter((i) => !first(names[i]))];
-  if (type === "transformer") return split((n) => n.startsWith("P"));
+  if (isTransformer(type)) return split((n) => n.startsWith("P"));
   if (type === "optocoupler") return split((n) => n === "A" || n === "K");
   if (type === "relay" || type === "relay_spst") return split((n) => /^coil|^[AL][12]$/i.test(n));
   return [all];

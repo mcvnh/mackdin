@@ -5,6 +5,7 @@
 import type { Circuit, PartInstance } from "./types";
 import { extractNets } from "./nets";
 import { eng, parseSpice } from "./units";
+import { centreTapModel, CT, isTransformer } from "../parts/centreTap";
 import { AMS1117, is78L, REG78, reg78Limit, transformerModel, varistorModel } from "../parts/library";
 import { opampStresses } from "./opamp";
 import { BOARD_OWN_A, BOARD_PINS, busiestPin, ESP32, GND_PINS, onUsb, PIN_3V3, PIN_5V, PIN_MAX_A, PIN_MAX_V, PIN_MIN_V, USB_MAX_A, V5_MAX } from "../parts/esp32";
@@ -139,8 +140,8 @@ export function ratingOf(p: PartInstance): { kind: "power" | "current" | "voltag
   if (p.type === "speaker") return { kind: "power", max: parseSpice(p.params.prated ?? "1") || 1 };
   if (p.type === "electrolytic") return { kind: "voltage", max: parseSpice(p.params.vrated ?? "25") || 25 };
   // a transformer: the secondary's rated RMS current, VA / Vs (only when it's given by its rating)
-  if (p.type === "transformer") {
-    const m = transformerModel(p.params);
+  if (isTransformer(p.type)) {
+    const m = p.type === CT ? centreTapModel(p.params) : transformerModel(p.params);
     return m.isRated ? { kind: "current", max: m.iSecRated } : null;
   }
   const pk = packageOf(p);
@@ -556,7 +557,7 @@ function ratingOverload(p: PartInstance, power: number | undefined, i: number | 
     return { actual: eng(power, "W"), limit: rated, message: `${p.name} takes ${eng(power, "W")}, over its ${rated}: it would overheat${p.type === "lamp" ? " and burn out" : ""}.` };
   }
   if (i === undefined || !(Math.abs(i) > r.max)) return null;
-  if (p.type === "transformer")
+  if (isTransformer(p.type))
     return {
       actual: eng(Math.abs(i), "A"),
       limit: `${eng(r.max, "A")} rated secondary current`,

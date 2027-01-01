@@ -2,11 +2,11 @@
 
 <!-- Generated from the code by tests/docs.test.ts. Don't edit: run `pnpm test tests/docs.test.ts -u` instead. -->
 
-All 123 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
+All 128 built-in parts, by the group they are in. In the app, **i** next to a part opens the same details and the SPICE it generates, at `/app#/parts/<type>`.
 
 **Type** is the part's name in [circuit files](file-format.md). **Key** is a parameter's name there. Values are written as described in [Values and expressions](values.md).
 
-- [Passive](#passive): 18
+- [Passive](#passive): 19
 - [Switches](#switches): 13
 - [Sources](#sources): 12
 - [Sensors](#sensors): 12
@@ -14,7 +14,7 @@ All 123 built-in parts, by the group they are in. In the app, **i** next to a pa
 - [Amplifiers](#amplifiers): 4
 - [Controlled sources](#controlled-sources): 5
 - [ICs](#ics): 11
-- [Logic](#logic): 21
+- [Logic](#logic): 25
 - [Probes & wiring](#probes--wiring): 10
 
 ## Passive
@@ -91,6 +91,22 @@ A transformer specified the way it's bought: primary and secondary RMS voltage a
 | Secondary voltage (RMS) | `Vs` | `12` | V |  |
 | Rating | `VA` | `10` | VA | warns when the secondary current is over it |
 | Turns ratio Ns/Np | `n` |  |  | empty: Vs/Vp. Accepts 12/230 |
+| Primary inductance | `Lp` |  | H | empty: from the rating |
+| Primary winding resistance | `Rw` |  | Ω | empty: about 10 % drop at full load |
+| Coupling | `k` | `0.999` |  |  |
+
+### Transformer with centre tap
+
+A transformer with a tap in the middle of its secondary, sold as "12-0-12". The ends S1 and S2 swing opposite ways about CT, each by the voltage you set. With CT on ground, two diodes make a full-wave rectifier, and a bridge with two capacitors makes a supply of plus and minus. The VA rating is for both halves together. The dots mark the ends that are in phase.
+
+**Type** `transformer_ct` · **Pins** `P1`, `P2`, `S1`, `CT`, `S2`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Primary voltage (RMS) | `Vp` | `230` | V |  |
+| Each half of the secondary (RMS) | `Vs` | `12` | V | 12 for a 12-0-12 V transformer |
+| Rating | `VA` | `10` | VA | both halves together |
+| Turns ratio, one half to the primary | `n` |  |  | empty: Vs/Vp. Accepts 12/230 |
 | Primary inductance | `Lp` |  | H | empty: from the rating |
 | Primary winding resistance | `Rw` |  | Ω | empty: about 10 % drop at full load |
 | Coupling | `k` | `0.999` |  |  |
@@ -1301,6 +1317,47 @@ Gives a microcontroller eight more outputs for three pins. On each rising edge o
 Synchronous 4-bit binary counter: each rising edge of CLK adds one to the binary number on Q3 Q2 Q1 Q0 (Q0 is the 1s bit), counting 0 to 15 and wrapping round. Q0 is the clock divided by 2, Q1 by 4, Q2 by 8, Q3 by 16. CO is high on count 15 (to chain another counter). RST high returns it to 0 at once; EN low stops counting. EN reads high and RST low when left open.
 
 **Type** `counter4` · **Pins** `CLK`, `EN`, `RST`, `Q0`, `Q1`, `Q2`, `Q3`, `CO`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Logic high | `vdd` | `5` | V |  |
+
+### 7-segment decoder (CD4511)
+
+Shows a binary number from 0 to 9 on a 7-segment display with a common cathode. The number is on D C B A, and A is the 1s bit. Put a resistor in series with each segment. 10 to 15 leave the display dark. LT̅ low lights every segment as a test, and BL̅ low makes it dark; both may stay open. While LE is high the chip holds the digit it had; leave LE open or on ground to follow the inputs. As on the real chip, 6 has no top bar and 9 no bottom one.
+
+**Type** `cd4511` · **Pins** `A`, `B`, `C`, `D`, `LT̅`, `BL̅`, `LE`, `a`, `b`, `c`, `d`, `e`, `f`, `g`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Logic high | `vdd` | `5` | V |  |
+
+### 3-to-8 decoder (74HC138)
+
+Pulls one of its eight outputs low: the one whose number is on C B A, where A is the 1s bit. The others stay high. Use it to select one of several chips, or one row of a display. It works only while E1̅ and E2̅ are low and E3 is high, which is also what they read when left open; otherwise every output is high. With the signal on E1̅ it is a demultiplexer: the chosen output follows the signal.
+
+**Type** `hc138` · **Pins** `A`, `B`, `C`, `E1̅`, `E2̅`, `E3`, `Y0̅`, `Y1̅`, `Y2̅`, `Y3̅`, `Y4̅`, `Y5̅`, `Y6̅`, `Y7̅`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Logic high | `vdd` | `5` | V |  |
+
+### Analog multiplexer (CD4051)
+
+An electronic selector switch with eight positions. It joins COM to one of the channels CH0 to CH7: the one whose number is on C B A, where A is the 1s bit. The signal may be analog and go either way, so one analog input of a microcontroller can read eight sensors, or one output can feed eight places. The switch has some resistance, about 125 Ω at 5 V. INH high opens every channel; it may stay open. Keep signals between 0 V and the supply: a real chip's protection diodes conduct beyond that, which isn't simulated.
+
+**Type** `cd4051` · **Pins** `COM`, `A`, `B`, `C`, `INH`, `CH0`, `CH1`, `CH2`, `CH3`, `CH4`, `CH5`, `CH6`, `CH7`
+
+| Parameter | Key | Default | Unit | Notes |
+| --- | --- | --- | --- | --- |
+| Logic high | `vdd` | `5` | V |  |
+| On resistance | `ron` | `125` | Ω |  |
+
+### 4-bit adder (74HC283)
+
+Adds two binary numbers from 0 to 15. A3 A2 A1 A0 is the first and B3 B2 B1 B0 the second; A0 and B0 are the 1s bits. S3 S2 S1 S0 is the sum, and COUT is 1 when it is 16 or more. CIN adds one more: connect it to COUT of another adder for longer numbers. To subtract B, invert its four bits and set CIN to 1. Open inputs read 0.
+
+**Type** `hc283` · **Pins** `A0`, `A1`, `A2`, `A3`, `B0`, `B1`, `B2`, `B3`, `CIN`, `S0`, `S1`, `S2`, `S3`, `COUT`
 
 | Parameter | Key | Default | Unit | Notes |
 | --- | --- | --- | --- | --- |

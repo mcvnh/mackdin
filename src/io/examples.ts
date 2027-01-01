@@ -45,6 +45,13 @@ export class CircuitBuilder {
     return this;
   }
 
+  /** A wire along these points exactly, where a routed one would take a detour round its neighbours. */
+  line(...points: PinRef[]) {
+    const at = points.map((q) => this.pin(q)).filter((q, k, all) => !k || q.x !== all[k - 1].x || q.y !== all[k - 1].y);
+    this.c.wires.push({ id: uid("w"), points: at.filter((q, k) => !k || k === at.length - 1 || !((at[k - 1].x === q.x && q.x === at[k + 1].x) || (at[k - 1].y === q.y && q.y === at[k + 1].y))) });
+    return this;
+  }
+
   /** Wire a pin to the nearest grid point on wire number `wireIndex` (a T-junction). */
   tap(a: PinRef, wireIndex: number) {
     const from = this.pin(a);
@@ -1384,6 +1391,62 @@ export const EXAMPLES: Example[] = [
       b.add("vprobe", 140, 100, { name: "in" });
       b.add("vprobe", 540, 100, { name: "out" });
       return b.analysis({ kind: "tran", tran: { step: "20u", stop: "30m", start: "0" } }).c;
+    },
+  },
+  {
+    id: "dual-supply",
+    title: "Plus and minus supply",
+    blurb: "Op-amps often want a supply of plus and minus. A transformer with a centre tap makes both at once: the tap is ground, and one bridge rectifier fills C1 to about +16 V and C2 to about −16 V.",
+    build() {
+      const b = new CircuitBuilder("Plus and minus supply");
+      const v = b.add("mains", 80, 200, { name: "V1", params: { V: "230" } });
+      const f = b.add("fuse", 150, 140, { params: { rating: "0.25" } });
+      const t = b.add("transformer_ct", 260, 200);
+      const br = b.add("bridge", 480, 200);
+      b.wire([v, 0], [f, 0]).wire([f, 1], [t, 0]).wire([v, 1], [t, 1]);
+      // neutral is earthed, at the substation
+      b.wire([v, 1], [b.add("ground", 80, 290), 0]);
+      b.wire([t, 2], [br, 0]).wire([t, 4], [br, 1]);
+      b.wire([t, 3], { x: 380, y: 200 }).wire({ x: 380, y: 200 }, [b.add("ground", 380, 290), 0]);
+      b.wire([br, 2], { x: 530, y: 110 }).wire({ x: 530, y: 110 }, { x: 700, y: 110 });
+      b.wire([br, 3], { x: 440, y: 310 }).wire({ x: 440, y: 310 }, { x: 700, y: 310 });
+      const c1 = b.add("electrolytic", 600, 160, { rot: 1, params: { C: "1000u" } });
+      const c2 = b.add("electrolytic", 600, 260, { rot: 1, params: { C: "1000u" } });
+      const r1 = b.add("resistor", 700, 160, { rot: 1, name: "RL1", params: { R: "150", prated: "5" } });
+      const r2 = b.add("resistor", 700, 260, { rot: 1, name: "RL2", params: { R: "150", prated: "5" } });
+      for (const [c, x] of [[c1, 600], [r1, 700]] as const) b.wire([c, 0], { x, y: 110 }).wire([c, 1], { x, y: 210 });
+      for (const [c, x] of [[c2, 600], [r2, 700]] as const) b.wire([c, 0], { x, y: 210 }).wire([c, 1], { x, y: 310 });
+      b.wire({ x: 600, y: 210 }, { x: 700, y: 210 }).wire({ x: 700, y: 210 }, { x: 760, y: 210 }).wire({ x: 760, y: 210 }, [b.add("ground", 760, 240), 0]);
+      b.add("vprobe", 650, 110, { name: "plus" });
+      b.add("vprobe", 650, 310, { name: "minus" });
+      return b.analysis({ kind: "tran", tran: { step: "50u", stop: "200m", start: "0" } }).c;
+    },
+  },
+  {
+    id: "digit-counter",
+    title: "Counting to nine",
+    blurb: "A digital counter you can read. A clock makes the counter add one twice a second, the decoder turns its binary number into the segments of a digit, and an AND gate sends it back to 0 after 9. Press Running under Live values to watch it count.",
+    build() {
+      const b = new CircuitBuilder("Counting to nine");
+      const clk = b.add("vpulse", 60, 200, { name: "CLK", params: { v1: "0", v2: "5", delay: "0.25", rise: "1u", fall: "1u", width: "0.25", period: "0.5" } });
+      const u1 = b.add("counter4", 200, 190, { name: "U1" });
+      const u2 = b.add("cd4511", 360, 220, { name: "U2" });
+      const g = b.add("and", 200, 320, { mirror: true, name: "U3" });
+      const d = b.add("seg7", 740, 220, { name: "DS1" });
+      b.wire([clk, 0], [u1, 0]).wire([clk, 1], [b.add("ground", 60, 260), 0]);
+      for (let k = 0; k < 4; k++) b.wire([u1, 3 + k], [u2, k]);
+      // ten is 1010 in binary: bits 1 and 3
+      b.wire([u1, 4], [g, 0]).wire([u1, 6], [g, 1]).wire([g, 2], [u1, 2]);
+      for (let k = 0; k < 7; k++) {
+        const y = 160 + 20 * k;
+        const r = b.add("resistor", 450 + 70 * (k % 3), y, { name: `R${k + 1}`, params: { R: "330" } });
+        // three columns leave room for their names; the outer wires turn last, so that none cross
+        const turn = { x: 650 + 10 * Math.abs(k - 3), y };
+        b.line([u2, 7 + k], [r, 0]).line([r, 1], turn, { x: turn.x, y: b.pin([d, k]).y }, [d, k]);
+      }
+      b.wire([d, 7], [b.add("ground", 740, 290), 0]);
+      b.add("vprobe", 130, 160, { name: "clock" });
+      return b.analysis({ kind: "tran", tran: { step: "5m", stop: "6", start: "0" } }).c;
     },
   },
   {

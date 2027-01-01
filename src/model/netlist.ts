@@ -1,4 +1,5 @@
 import { commandLine, refusal } from "../sim/safeDeck";
+import { isTransformer } from "../parts/centreTap";
 import { getDef, powerNode, withNoiseModels } from "../parts/library";
 import { ownModelsFor } from "../parts/ownModels";
 import { extractNets, type NetResult } from "./nets";
@@ -273,7 +274,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   warnings.push(...varistorWarnings(c, nets));
   // the operating point runs AC sources at their RMS value as DC, and a transformer passes no DC
   const opRun = opts.analysis === "op" || (opts.analysis === "main" && c.analysis.kind === "op");
-  if (opRun && c.parts.some((p) => p.type === "transformer") && c.parts.some((p) => p.type === "mains" || p.type === "vsin"))
+  if (opRun && c.parts.some((p) => isTransformer(p.type)) && c.parts.some((p) => p.type === "mains" || p.type === "vsin"))
     warnings.push("The operating point treats AC sources as DC, and a transformer passes no DC: values after the transformer read about 0. Run a Transient analysis and press Play on schematic to see the real supply.");
 
   let dcSource: string | null = null;
