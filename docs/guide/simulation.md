@@ -129,6 +129,8 @@ These choices are saved with the circuit.
 
 **Example.** For a 50 Hz supply, one cycle is 20 ms. Use a stop time of `100m` (five cycles) and a max step of `50u`.
 
+**Oscillators.** A run starts where the circuit is at rest. An oscillator or a flip-flop can be exactly balanced there, and with no noise to upset it, it would stay so for ever. When a run finds a circuit like that, MackDin runs it again with a short push at the start, and a note names the parts. A circuit that is really at rest isn't changed.
+
 ### Temperature
 
 **Temperature** in the Simulation panel applies to the whole circuit, in live mode too. It's 27 °C unless you change it. A diode drops about 2 mV less for each degree, for example, and a transistor's bias moves with it. To compare hot and cold in one plot, [sweep the temperature](sweeps.md#sweep-the-temperature).

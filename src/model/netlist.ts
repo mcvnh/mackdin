@@ -4,6 +4,7 @@ import { getDef, powerNode, withNoiseModels } from "../parts/library";
 import { ownModelsFor } from "../parts/ownModels";
 import { extractNets, type NetResult } from "./nets";
 import type { AnalysisConfig, Circuit, PartInstance } from "./types";
+import type { Push } from "../sim/balance";
 import { drivenBy, noiseLine, noiseSetup, type NoiseSetup, type NoiseWanted } from "./noise";
 import { flybackWarnings } from "./flyback";
 import { varistorWarnings } from "./surge";
@@ -51,6 +52,8 @@ export interface NetlistOptions {
   acCurrents?: boolean;
   /** work out the noise over the AC analysis's frequencies, in place of the response */
   noise?: NoiseWanted;
+  /** a short push at some pins, to upset a circuit that starts exactly balanced (src/sim/balance.ts) */
+  push?: Push;
 }
 
 const clean = (s: string) => s.replace(/[^A-Za-z0-9_]/g, "_");
@@ -119,6 +122,7 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
   // sense nodes ocp1, ocp2…, passing over a net or a source that is called that
   const named = new Set([...nets.netPoints.keys(), ...c.parts.map((p) => clean(p.name).replace(/^v(?=ocp)/i, ""))].map((n) => n.toLowerCase()));
   let senseCount = 0;
+  let pushes = 0;
   const nextSense = () => {
     do senseCount++;
     while (named.has(`ocp${senseCount}`));
@@ -201,6 +205,15 @@ export function generateNetlist(c: Circuit, opts: NetlistOptions = { analysis: "
       lines.push(`Vocp${k} ${pinNets[0]} ocp${k} 0`);
       emitNets = [`ocp${k}`, pinNets[1]];
       acVector = `i(vocp${k})`;
+    }
+    const push = opts.push?.pins.get(inst.id);
+    if (push) {
+      // not one of the sense sources: their numbers have to stay as they are in the run without a push
+      const k = `oc_push_${++pushes}`;
+      const width = push.steps * opts.push!.step;
+      const edge = width / 50;
+      lines.push(`V${k} ${emitNets[push.pin]} ${k} DC 0 PULSE(0 ${-push.volts} ${opts.push!.at} ${edge} ${edge} ${width} 1e9)`);
+      emitNets = emitNets.map((n, i) => (i === push.pin ? k : n));
     }
     const out = def.spice(inst, emitNets, ctx);
     for (const l of out) {

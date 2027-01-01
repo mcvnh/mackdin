@@ -38,6 +38,8 @@ export interface SimResult {
   convergence?: string;
   /** set when the app re-ran a transient that stopped early, with a smaller step: what it changed */
   retried?: string;
+  /** set when the circuit started exactly balanced and was run again with a push (balance.ts): what to say */
+  started?: string;
 }
 
 /**

@@ -317,11 +317,12 @@ function WarningStrip() {
   const stopped = useStore((s) => (s.result?.stoppedAt !== undefined ? s.result.warnings[0] : null));
   const conv = useStore((s) => s.result?.convergence ?? null);
   const retried = useStore((s) => s.result?.retried ?? null);
+  const started = useStore((s) => s.result?.started ?? null);
   const trips = useTrips();
   const ofRun = running ? [] : [...(stopped ? [stopped] : []), ...(conv ? [conv] : []), ...trips];
   // a pin that isn't connected is the likely cause of a run that hardly converged: said first
   const loose = conv ? (schematic ?? []).filter((w) => /isn't connected/.test(w)) : [];
-  const warnings = [...loose, ...ofRun, ...stuck, ...over, ...(!running && retried ? [retried] : []), ...(schematic ?? []).filter((w) => !loose.includes(w))];
+  const warnings = [...loose, ...ofRun, ...stuck, ...over, ...(!running && retried ? [retried] : []), ...(!running && started ? [started] : []), ...(schematic ?? []).filter((w) => !loose.includes(w))];
   if (!warnings.length) return null;
   return (
     <div className="warn-strip" role="status">

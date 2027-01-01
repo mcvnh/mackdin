@@ -237,6 +237,19 @@ export const EXAMPLE_INFO: Record<string, ExampleInfo> = {
       "Raise the input frequency until the LM741's output turns into a triangle wave.",
     ],
   },
+  "function-generator": {
+    group: "Op-amps",
+    details: [
+      "U1 is an integrator: with a steady voltage on R1, its output is a straight ramp. U2 is a comparator with hysteresis: R2 and R3 make it flip when the triangle reaches half of the square wave's height. The square wave then turns the ramp around.",
+      "One period takes 2 · R1 · C1 here, because R3 is twice R2. That is 0.94 ms, or about 1.06 kHz. The supply voltage isn't in it: with more volts the ramp is steeper, but it has further to go.",
+      "At the very start both op-amps are exactly balanced, and nothing would happen. On a board noise upsets that at once. The simulator gives U2 a short push instead, and a note says so.",
+    ],
+    tryIt: [
+      "Change C1 to 1n: ten times the frequency. Look at the square wave's edges, which the op-amp can only change so fast.",
+      "Raise R3 to 40k: the triangle gets smaller and the frequency higher.",
+      "Put a 10k resistor from U1's + input to ground and 1k from there to VCC: one ramp gets steeper than the other.",
+    ],
+  },
   "rgb-mix": {
     group: "Logic and transistors",
     details: [

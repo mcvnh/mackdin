@@ -42,6 +42,7 @@ A part's name in a message is underlined. Click it to select the part and bring 
 | A sine source shows a steady voltage | Steady live values use its RMS value | Choose **Running** under **Live values**, or run **Transient** |
 | The plot doesn't match the drawing | The status is **Out of date**, or a custom netlist is active | Run again. In the **Netlist** tab, choose **From schematic** |
 | A value is a billion times off | `m` means milli and `M` mega | Write `Meg` for a million |
+| An oscillator's plot is a flat line | It doesn't oscillate: the gain is too low, the feedback goes to the wrong input, or the stop time is too short. (MackDin gives a balanced oscillator [a push](simulation.md#transient) by itself) | Check the feedback, then run for more cycles |
 | The curve is jagged | Too few points | Use a smaller **Max step** |
 | **Stopped early** | The simulator got stuck, often at a very fast switch | Use a smaller **Max step**, or add a little series resistance |
 | **Done · check convergence** | The simulator needed a last resort, so values may be wrong | Look for parts that connect to nothing else, and very sudden switching |

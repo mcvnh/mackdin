@@ -1210,6 +1210,39 @@ export const EXAMPLES: Example[] = [
     },
   },
   {
+    id: "function-generator",
+    title: "Square and triangle generator",
+    blurb: "Two op-amps that make their own signal. The first ramps up or down, the second flips each time the ramp reaches ±5.3 V and turns it around: a triangle and a square wave of about 1 kHz, with no signal source in the circuit.",
+    build() {
+      const b = new CircuitBuilder("Square and triangle generator");
+      const vp = b.add("vdc", 60, 140, { name: "VCC", params: { V: "12" } });
+      const vn = b.add("vdc", 60, 320, { name: "VEE", params: { V: "12" } });
+      b.wire([vp, 1], [b.add("ground", 60, 190), 0]).wire([vp, 0], { x: 60, y: 90 }).add("label", 60, 90, { params: { net: "vcc" } });
+      b.wire([vn, 0], [b.add("ground", 110, 300), 0]).wire([vn, 1], { x: 60, y: 370 }).add("label", 60, 370, { rot: 2, params: { net: "vee" } });
+      const u1 = b.add("opamp_ic", 320, 200, { name: "U1", params: { model: "TL072" } });
+      const u2 = b.add("opamp_ic", 600, 200, { name: "U2", params: { model: "TL072" } });
+      for (const u of [u1, u2]) {
+        const x = b.pin([u, 3]).x;
+        b.line([u, 3], { x, y: 150 }).add("label", x, 150, { params: { net: "vcc" } });
+        b.line([u, 4], { x, y: 250 }).add("label", x, 250, { rot: 2, params: { net: "vee" } });
+      }
+      const r1 = b.add("resistor", 210, 190, { name: "R1", params: { R: "47k" } });
+      const c1 = b.add("capacitor", 320, 90, { name: "C1", params: { C: "10n" } });
+      const r2 = b.add("resistor", 460, 210, { name: "R2", params: { R: "10k" } });
+      const r3 = b.add("resistor", 600, 300, { name: "R3", params: { R: "20k" } });
+      b.line([r1, 1], [u1, 0]).line({ x: 260, y: 190 }, { x: 260, y: 90 }, [c1, 0]).line([c1, 1], { x: 390, y: 90 }, { x: 390, y: 200 }, [u1, 2]);
+      b.line([u1, 1], { x: 280, y: 210 }, { x: 280, y: 230 }).add("ground", 280, 230);
+      b.line({ x: 390, y: 200 }, { x: 390, y: 210 }, [r2, 0]).line([r2, 1], [u2, 1]);
+      b.line([u2, 0], { x: 550, y: 190 }, { x: 550, y: 150 }, { x: 520, y: 150 }).add("ground", 520, 150);
+      b.line({ x: 530, y: 210 }, { x: 530, y: 300 }, [r3, 0]).line([r3, 1], { x: 680, y: 300 }, { x: 680, y: 200 }, [u2, 2]);
+      // the square wave goes back to drive the ramp
+      b.line({ x: 680, y: 300 }, { x: 680, y: 360 }, { x: 160, y: 360 }, { x: 160, y: 190 }, [r1, 0]);
+      b.line({ x: 390, y: 90 }, { x: 430, y: 90 }).add("vprobe", 430, 90, { name: "triangle" });
+      b.line({ x: 680, y: 200 }, { x: 720, y: 200 }).add("vprobe", 720, 200, { name: "square" });
+      return b.analysis({ kind: "tran", tran: { step: "5u", stop: "5m", start: "0" } }).c;
+    },
+  },
+  {
     id: "rgb-mix",
     title: "RGB colour mixing",
     blurb: "Three potentiometers set the current into the red, green and blue LEDs of a common-cathode RGB LED. Drag the wiper sliders with live simulation on and watch the colour change.",

@@ -4,6 +4,7 @@
  */
 import type { NetlistResult } from "../model/netlist";
 import type { Circuit } from "../model/types";
+import { isPush, upset } from "./balance";
 import { buildDeck, carryOver, deckSignature, runningNetlist, type Moment } from "./liveDeck";
 import { LiveEngineLost, type LiveEngine, type Slice } from "./liveSession";
 
@@ -77,6 +78,36 @@ export class LiveRun {
     this.loosened = false;
     this.retries = 0;
     await this.open(null, first);
+    await this.upset(null, first);
+  }
+
+  /**
+   * An oscillator that only stands still on the point where it is exactly balanced gets a push, and the
+   * stretch is run again. Only where a circuit is new or was edited: from then on it keeps going by itself.
+   */
+  private async upset(from: Moment | null, first: number) {
+    const c = this.chunks.at(-1);
+    if (!c || c.t.length < 8) return;
+    const signals = (q: { index: Map<string, number>; data: Float64Array[] }) => (name: string) => q.data[q.index.get(name) ?? -1];
+    const kept = this.chunks.length - 1;
+    let pushed = false;
+    const u = await upset(this.circuit, this.nl, signals(c), { at: this.origin, step: this.step }, async (push) => {
+      pushed = true;
+      this.chunks.length = kept;
+      try {
+        await this.open(from, first, 0, runningNetlist(this.circuit, push));
+      } catch (e) {
+        if (e instanceof LiveEngineLost) throw e;
+        return null;
+      }
+      const q = this.chunks.at(-1)!;
+      return { result: null, x: q.t, at: signals(q) };
+    });
+    // it was at rest after all: as it was, without the push
+    if (pushed && !u) {
+      this.chunks.length = kept;
+      await this.open(from, first);
+    }
   }
 
   /** True when the circuit would simulate differently from what is running. */
@@ -107,6 +138,7 @@ export class LiveRun {
     const sig = this.sig;
     this.sig = "";
     await this.open(from, first);
+    await this.upset(from, first);
     this.sig = sig;
   }
 
@@ -170,7 +202,7 @@ export class LiveRun {
     this.sig = deckSignature(nl);
   }
 
-  private async open(from: Moment | null, first: number, firstTry = 0): Promise<void> {
+  private async open(from: Moment | null, first: number, firstTry = 0, nl = this.nl): Promise<void> {
     const carry = from ? carryOver(from, this.nl, this.circuit) : null;
     // ngspice reserves room for every step of the run before it starts, so a run can't be endless
     const guess = this.vectors || this.nl.text.split("\n").length * 3;
@@ -183,7 +215,7 @@ export class LiveRun {
       // without a state to hold, only the tolerances can change
       if (!carry && k > 0 && !TRIES[k].options) continue;
       try {
-        const deck = buildDeck(this.nl, { step: this.step, length: this.length, carry, ...TRIES[k] });
+        const deck = buildDeck(nl, { step: this.step, length: this.length, carry, ...TRIES[k] });
         s = await this.engine.open(this.dress ? this.dress(deck, this.origin) : deck, first);
         if (TRIES[k].options) this.loosened = true;
       } catch (e) {
@@ -196,9 +228,12 @@ export class LiveRun {
     this.add(s);
   }
 
-  private add(s: Slice) {
-    this.points = s.points;
-    this.vectors = s.names.length;
+  private add(all: Slice) {
+    this.points = all.points;
+    this.vectors = all.names.length;
+    // the voltage of a push (balance.ts) isn't one of the circuit's signals
+    const own = all.names.map((_, i) => i).filter((i) => !isPush(all.names[i]));
+    const s = own.length === all.names.length ? all : { ...all, names: own.map((i) => all.names[i]), data: own.map((i) => all.data[i]) };
     const prev = this.chunks.at(-1);
     this.fixed = s.fixed;
     // the names are the same from slice to slice: share one lookup

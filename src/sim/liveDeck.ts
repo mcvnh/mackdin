@@ -10,6 +10,7 @@ import { generateNetlist, spiceName, type NetlistResult } from "../model/netlist
 import { parseSpice } from "../model/units";
 import { acPeriod } from "../model/measure";
 import { getDef } from "../parts/library";
+import type { Push } from "./balance";
 
 /** Everything a run knew at one moment. */
 export interface Moment {
@@ -43,8 +44,8 @@ const hold = (k: number, node: string, v: string | number, grip = 1, firm = /_(t
   `Bochold${k} ${node} 0 I=(time > 0) ? 0 : ${firm * grip}*(V(${node})-(${String(v).replace(/^[{']|[}']$/g, "")}))`;
 
 /** The transient netlist for a circuit, whatever analysis it has selected, with every pin's current measured. */
-export function runningNetlist(c: Circuit): NetlistResult {
-  return generateNetlist({ ...c, analysis: { ...c.analysis, kind: "tran" } }, { analysis: "main", saveCurrents: true, pinCurrents: true });
+export function runningNetlist(c: Circuit, push?: Push): NetlistResult {
+  return generateNetlist({ ...c, analysis: { ...c.analysis, kind: "tran" } }, { analysis: "main", saveCurrents: true, pinCurrents: true, ...(push ? { push } : {}) });
 }
 
 /** What a run depends on: the netlist without its title and its length. Moving a part doesn't change it. */

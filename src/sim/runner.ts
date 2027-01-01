@@ -17,6 +17,7 @@ import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
 import { isExpr, namedNets, withExprs } from "../results/exprTraces";
 import { isLoopGain, withLoopGains } from "./loopGain";
+import { isPush, pushedNetlist, startedMessage, upset } from "./balance";
 import { mainOptions as options } from "./mainOptions";
 import { toleranceOf } from "../model/types";
 import { pinNetName } from "../model/netNames";
@@ -55,8 +56,31 @@ async function simulateWithRetry(text: string): Promise<SimResult> {
   return { ...r2, warnings: [...(r2.stoppedAt !== undefined ? r2.warnings.slice(0, 1) : []), ...(r2.stoppedAt !== undefined ? r2.warnings.slice(1) : r2.warnings)], ms: r.ms + r2.ms, retried: note };
 }
 
+/** A transient run; again with a push when it only stood still on a point where it is exactly balanced. */
+async function simulateStarted(nl: NetlistResult, c: Circuit): Promise<SimResult> {
+  const r = await simulateWithRetry(nl.text);
+  if (!r.ok || r.kind !== "tran" || r.stoppedAt !== undefined || !r.x) return r;
+  try {
+    const signals = (q: SimResult) => {
+      const at = new Map(q.vectors.map((v) => [v.name, v.re]));
+      return (name: string) => at.get(name);
+    };
+    const u = await upset(c, nl, signals(r), { at: 0, step: parseSpice(c.analysis.tran.step) }, async (push) => {
+      const text = pushedNetlist(c, options(c), push);
+      const q = text === null ? null : await simulateWithRetry(text);
+      return q?.ok && q.x && q.stoppedAt === undefined ? { result: q, x: q.x.re, at: signals(q) } : null;
+    });
+    if (!u) return r;
+    return { ...u.result, vectors: u.result.vectors.filter((v) => !isPush(v.name)), ms: r.ms + u.result.ms, started: startedMessage(u.started) };
+  } catch (e) {
+    // a newer run took the engine: that one counts. Any other trouble leaves the first run, which was fine
+    if (e instanceof EngineRestarted) throw e;
+    return r;
+  }
+}
+
 /** The main analysis of a netlist: its run, the loop gains its loop probes ask for, and each part's noise. */
-const simulateMain = async (nl: NetlistResult, c: Circuit) => withNoise(await withLoopGains(await simulateWithRetry(nl.text), nl, simulate), nl, c);
+const simulateMain = async (nl: NetlistResult, c: Circuit) => withNoise(await withLoopGains(await simulateStarted(nl, c), nl, simulate), nl, c);
 
 /**
  * Everything a run's results depend on, as text: the netlist (moving or renaming nothing electrical

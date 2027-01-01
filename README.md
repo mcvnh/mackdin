@@ -260,13 +260,13 @@ The Make component dialog, **Edit symbol** on a placed copy, and the SPICE impor
 
 ### Examples
 
-There are 48 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
+There are 49 ready-made circuits under **Examples**. Search them by name, part or topic; each shows a preview of the schematic, how it works and things to try:
 - **Basics:** RC low-pass filter, series RLC resonance, half-wave rectifier.
 - **Switching and loads:** LED with a switch, lamps and a fuse, push button and relay, DC motor start-up, relay-controlled cooling fan, windscreen wipers with intermittent mode and wipe-after-wash, house wiring on 220 V (RCD, room breakers, two-way switching, appliances, power and voltage meters, and an earth fault to try), engine management (ECM, sensors, injector, ignition and CAN).
 - **Sensors:** night light (LDR), temperature alarm.
-- **ICs:** 555 LED blinker, 7805 and LM317 regulators, 5 V supply with a TL431.
-- **Op-amps:** LM741 vs TL072 slew rate, inverting amplifier, phase margin with a capacitive load.
-- **Logic and transistors:** RGB colour mixing, Schmitt trigger vs plain inverter, common-emitter amplifier, CMOS inverter transfer curve.
+- **ICs:** 555 LED blinker, 7805 and LM317 regulators, 5 V supply with a TL431, ±12 V supply from a centre-tapped transformer.
+- **Op-amps:** square and triangle generator, LM741 vs TL072 slew rate, inverting amplifier, phase margin with a capacitive load.
+- **Logic and transistors:** RGB colour mixing, Schmitt trigger vs plain inverter, common-emitter amplifier, CMOS inverter transfer curve, a counter with a seven-segment digit.
 - **Programmable board:** ESP32 programs that blink an LED, read a button, switch a night light, show a sensor's temperature on a display set a fan's speed, drive a motor both ways and sound an alarm when something moves.
 
 ### Programming an ESP32 board
