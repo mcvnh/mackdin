@@ -103,6 +103,11 @@ export function PartsPanel() {
         />
       </div>
       <div className="parts-scroll">
+        {!s && (
+          <button className="link-btn small pad-x" onClick={() => set({ modal: { kind: "design" }, drawer: null })} title="Work out the values of a common circuit, and put it on the board">
+            Design calculators…
+          </button>
+        )}
         {(myDefs.length > 0 || !s) && (
           <section>
             <h3 className="cat">My components</h3>

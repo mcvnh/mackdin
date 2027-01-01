@@ -23,6 +23,7 @@ import { getComponent } from "../io/components";
 import { componentId, componentOf } from "../parts/user";
 
 const LtspiceModal = lazyPart(() => import("./LtspiceModal").then((m) => ({ default: m.LtspiceModal })));
+const DesignModal = lazyPart(() => import("./DesignModal").then((m) => ({ default: m.DesignModal })));
 
 /** The last control used outside a dialog, which is the one that opened it, and whether the keyboard was used last. */
 let opener: HTMLElement | null = null;
@@ -113,6 +114,7 @@ export function Modals() {
   if (modal.kind === "component") return <MakeComponentModal />;
   if (modal.kind === "kicad") return <KicadModal />;
   if (modal.kind === "ltspice") return <LtspiceModal />;
+  if (modal.kind === "design") return <DesignModal />;
   return null;
 }
 

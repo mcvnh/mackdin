@@ -1,6 +1,8 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CircuitBuilder } from "../src/io/examples";
+import { DESIGNS, type Solution } from "../src/model/design";
 import { extractNets } from "../src/model/nets";
+import { emptyCircuit } from "../src/model/types";
 
 // the store reads browser storage and the colour scheme when it loads
 const mem = new Map<string, string>();
@@ -250,5 +252,31 @@ describe("Swap connections", () => {
     useStore.getState().loadCircuit(new CircuitBuilder("t").c);
     for (let k = 0; k < 4; k++) useStore.getState().addPart("port", { x: 100 * k, y: 0 });
     expect(useStore.getState().circuit.parts.map((p) => p.params.net)).toEqual(["in", "out", "p3", "p4"]);
+  });
+});
+
+describe("adding a design to the board", () => {
+  const design = (id: string) => {
+    const d = DESIGNS.find((x) => x.id === id)!;
+    return d.solve(Object.fromEntries(d.fields.map((f) => [f.key, f.default]))) as Solution;
+  };
+  it("an empty board takes its analysis and title; a second one goes beside it and joins nothing", () => {
+    const st = () => useStore.getState();
+    st().loadCircuit(emptyCircuit());
+    st().insertCircuit(design("rc").build(true));
+    expect(st().circuit.analysis.kind).toBe("ac");
+    expect(st().circuit.title).toBe("RC low-pass filter");
+    const before = st().circuit.parts.length;
+    const nets = extractNets(st().circuit).netPoints.size;
+    for (const d of DESIGNS) st().insertCircuit(design(d.id).build(true));
+    const c = st().circuit;
+    expect(c.analysis.kind).toBe("ac");
+    expect(st().selParts.every((id) => c.parts.some((p) => p.id === id))).toBe(true);
+    expect(new Set(c.parts.map((p) => p.name)).size).toBe(c.parts.length);
+    // every net is its own, but for ground
+    const alone = DESIGNS.reduce((n, d) => n + extractNets(design(d.id).build(true)).netPoints.size - 1, nets);
+    expect(extractNets(c).netPoints.size).toBe(alone);
+    st().undo();
+    expect(st().circuit.parts.length).toBeGreaterThan(before);
   });
 });

@@ -17,6 +17,7 @@ MackDin is a free circuit simulator that runs in your web browser. These pages e
 | Article | What you'll find |
 | --- | --- |
 | [Drawing circuits](editor.md) | Parts, wires, ground, net names, groups and notes |
+| [Design calculators](calculators.md) | Part values for common circuits, placed on the board for you |
 | [Simulating a circuit](simulation.md) | Live simulation, the analyses and status messages |
 | [Reading results](results.md) | Plots, cursors, measurements, meters, playback and CSV export |
 | [Sweeping values](sweeps.md) | Compare values, tolerances and worst cases |

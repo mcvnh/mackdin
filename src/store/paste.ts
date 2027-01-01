@@ -42,7 +42,12 @@ export function pasteOffset(c: Circuit, clip: { parts: PartInstance[]; wires: Wi
   };
   const free = OFFSETS.find((d) => !touches(d));
   if (free) return free;
+  return { ...besideOffset(c, clip), y: 0, beside: true };
+}
+
+/** Where to put it to the right of everything on the board, with the tops level. */
+export function besideOffset(c: Circuit, clip: { parts: PartInstance[]; wires: Wire[] }): Pt {
   const [there, copy] = [box(cornersOf(c.parts, c.wires)), box(cornersOf(clip.parts, clip.wires))];
   const up = (v: number) => Math.ceil(v / PASTE_STEP) * PASTE_STEP;
-  return { x: up(there.x2 - copy.x1 + 2 * PASTE_STEP), y: 0, beside: true };
+  return { x: up(there.x2 - copy.x1 + 2 * PASTE_STEP), y: up(there.y1 - copy.y1) };
 }

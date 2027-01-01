@@ -8,7 +8,7 @@ import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { arrange, type Arrangement } from "./arrange";
 import { joinMessage, leftLoose, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
-import { pasteOffset } from "./paste";
+import { besideOffset, pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
 import type { SimResult } from "../sim/engine";
@@ -162,7 +162,7 @@ interface State {
   hideSide: boolean;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "find" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" } | { kind: "ltspice" } | ({ kind: "measured" } & MeasuredFile);
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "find" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" } | { kind: "ltspice" } | { kind: "design" } | ({ kind: "measured" } & MeasuredFile);
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**
@@ -234,6 +234,8 @@ interface Actions {
   copy(): void;
   cut(): void;
   paste(): void;
+  /** Add a finished circuit to the right of what is on the board, and select it. An empty board takes its analysis and title too. */
+  insertCircuit(c: Circuit): void;
   duplicate(): void;
   setParam(partId: string, key: string, value: string, coalesce?: boolean): void;
   rename(partId: string, name: string): void;
@@ -797,6 +799,22 @@ export const useStore = create<Store>()((set, get) => ({
       },
     });
     if (off.beside && !get().viewing) get().showToast("There was no free room nearby, so the copy is to the right of the circuit.");
+  },
+  insertCircuit(c) {
+    const { circuit } = get();
+    const empty = !circuit.parts.length && !circuit.wires.length;
+    const off = empty ? { x: 0, y: 0 } : besideOffset(circuit, c);
+    const ids = new Map([...c.parts, ...c.wires].map((x) => [x.id, uid(x.id[0])]));
+    get().commit((d) => {
+      for (const p of c.parts) {
+        const free = p.name && !d.parts.some((o) => o.name.toLowerCase() === p.name.toLowerCase());
+        d.parts.push({ ...structuredClone(p), id: ids.get(p.id)!, x: p.x + off.x, y: p.y + off.y, name: free ? p.name : nextName(d as Circuit, p.type) });
+      }
+      for (const w of c.wires) d.wires.push({ id: ids.get(w.id)!, points: w.points.map((q) => ({ x: q.x + off.x, y: q.y + off.y })) });
+      // nothing was set up for an empty board yet, so it takes the circuit's own analysis and title
+      if (empty) Object.assign(d, { analysis: structuredClone(c.analysis), title: c.title });
+    });
+    set({ selParts: c.parts.map((p) => ids.get(p.id)!), selWires: c.wires.map((w) => ids.get(w.id)!) });
   },
   duplicate() {
     const saved = get().clipboard;
