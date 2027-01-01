@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { askConfirm } from "./ConfirmDialog";
 import { useStore } from "../store/store";
-import { SHORTCUTS } from "./shortcuts";
+import { SHORTCUTS, showPart } from "./shortcuts";
+import { findOnBoard, type Found } from "../model/find";
 import { getDef, searchParts, defaultParams, PART_MAP, matchModel, searchParams } from "../parts/library";
 import type { PartDef } from "../parts/types";
 import { PartIcon } from "../editor/PartSymbol";
@@ -97,6 +98,7 @@ export function Modals() {
   if (modal.kind === "part") return PART_MAP[modal.type] ? <PartModal type={modal.type} /> : null;
   if (modal.kind === "examples") return <ExamplesModal tab={modal.tab} />;
   if (modal.kind === "search") return <SearchPalette />;
+  if (modal.kind === "find") return <FindPalette />;
   if (modal.kind === "library") return <LibraryModal />;
   if (modal.kind === "account") return <AccountModal />;
   if (modal.kind === "share") return <ShareModal />;
@@ -221,46 +223,42 @@ function PartModal({ type }: { type: string }) {
   );
 }
 
-function SearchPalette() {
+/** A search field over a list: the arrow keys move, Enter picks, Esc closes. */
+function Palette<T>({ label, placeholder, search, pick, keyOf, row }: { label: string; placeholder: string; search: (q: string) => T[]; pick: (item: T, q: string) => void; keyOf: (item: T) => string; row: (item: T, q: string) => ReactNode }) {
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
   const set = useStore((s) => s.set);
-  const results = useMemo(() => searchParts(q).slice(0, 12), [q]);
-  const pick = (d: PartDef) => set({ modal: null, tool: { kind: "place", type: d.type, rot: 0, mirror: false, params: searchParams(d, q) }, selParts: [], selWires: [] });
+  const list = useRef<HTMLUListElement>(null);
+  const results = search(q);
+  const go = (to: number) => {
+    setI(to);
+    list.current?.children[to]?.scrollIntoView({ block: "nearest" });
+  };
   return (
     <div className="modal-backdrop top" onPointerDown={(e) => e.target === e.currentTarget && set({ modal: null })}>
-      <div className="palette" role="dialog" aria-label="Find a part">
+      <div className="palette" role="dialog" aria-label={label}>
         <input
           autoFocus
           className="input big"
-          placeholder="Find a part: resistor, 2N3904, op-amp…"
+          aria-label={label}
+          placeholder={placeholder}
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
             setI(0);
           }}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") (e.preventDefault(), setI((x) => Math.min(results.length - 1, x + 1)));
-            if (e.key === "ArrowUp") (e.preventDefault(), setI((x) => Math.max(0, x - 1)));
-            if (e.key === "Enter" && results[i]) pick(results[i]);
+            if (e.key === "ArrowDown") (e.preventDefault(), go(Math.max(0, Math.min(results.length - 1, i + 1))));
+            if (e.key === "ArrowUp") (e.preventDefault(), go(Math.max(0, i - 1)));
+            if (e.key === "Enter" && results[i]) pick(results[i], q);
             if (e.key === "Escape") set({ modal: null });
           }}
         />
-        <ul>
+        <ul ref={list}>
           {results.map((d, k) => (
-            <li key={d.type}>
-              <button className={`pal-item${k === i ? " on" : ""}`} onMouseEnter={() => setI(k)} onClick={() => pick(d)}>
-                <PartIcon type={d.type} size={28} />
-                <span>
-                  {matchModel(d, q) ? (
-                    <>
-                      {matchModel(d, q)!.label} <span className="muted">{d.title}</span>
-                    </>
-                  ) : (
-                    d.title
-                  )}
-                </span>
-                <span className="muted small">{d.category}</span>
+            <li key={keyOf(d)}>
+              <button className={`pal-item${k === i ? " on" : ""}`} onMouseMove={() => setI(k)} onClick={() => pick(d, q)}>
+                {row(d, q)}
               </button>
             </li>
           ))}
@@ -268,5 +266,59 @@ function SearchPalette() {
         </ul>
       </div>
     </div>
+  );
+}
+
+function FindPalette() {
+  const set = useStore((s) => s.set);
+  const circuit = useStore((s) => s.circuit);
+  return (
+    <Palette<Found>
+      label="Find on the board"
+      placeholder="Find on the board: R3, 10k, lamp, Vout…"
+      search={(q) => findOnBoard(circuit, q).slice(0, 50)}
+      keyOf={(f) => f.key}
+      pick={(f) => {
+        set({ modal: null });
+        showPart(...f.ids);
+      }}
+      row={(f) => (
+        <>
+          <PartIcon type={f.type} size={28} params={f.params} />
+          <span>
+            {f.name} <span className="muted">{f.value}</span>
+          </span>
+          <span className="muted small">{f.kind}</span>
+        </>
+      )}
+    />
+  );
+}
+
+function SearchPalette() {
+  const set = useStore((s) => s.set);
+  return (
+    <Palette<PartDef>
+      label="Find a part"
+      placeholder="Find a part: resistor, 2N3904, op-amp…"
+      search={(q) => searchParts(q).slice(0, 12)}
+      keyOf={(d) => d.type}
+      pick={(d, q) => set({ modal: null, tool: { kind: "place", type: d.type, rot: 0, mirror: false, params: searchParams(d, q) }, selParts: [], selWires: [] })}
+      row={(d, q) => (
+        <>
+          <PartIcon type={d.type} size={28} />
+          <span>
+            {matchModel(d, q) ? (
+              <>
+                {matchModel(d, q)!.label} <span className="muted">{d.title}</span>
+              </>
+            ) : (
+              d.title
+            )}
+          </span>
+          <span className="muted small">{d.category}</span>
+        </>
+      )}
+    />
   );
 }

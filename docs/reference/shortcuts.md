@@ -9,6 +9,7 @@ Press `?` in the editor for this list. On macOS, use `Cmd` in place of `Ctrl`.
 | Keys | What it does |
 | --- | --- |
 | / or Ctrl K | Search parts and place one |
+| Ctrl F | Find a part or a net on the board, by name or value |
 | W | Wire tool (click to start, click to bend/finish) |
 | drag from a pin | Draw an auto-routed wire |
 | R | Rotate selection (or the part being placed) |

@@ -9,6 +9,8 @@ import { eng, liveEng, parseSpice } from "../model/units";
 import { extractNets } from "../model/nets";
 import { groupOf } from "../model/groups";
 import { hexColor, NOTE_MAX } from "../parts/note";
+import { itemsOf, type Arrangement } from "../store/arrange";
+import { Icon, type IconName } from "./Icon";
 import { useDraft } from "./useDraft";
 import { PartIcon } from "../editor/PartSymbol";
 import { togglePlotVector } from "../sim/runner";
@@ -29,6 +31,28 @@ function ReadOnlyLock({ children }: { children: ReactNode }) {
     <fieldset className="side-fields" disabled={viewing}>
       {children}
     </fieldset>
+  );
+}
+
+const ARRANGE: [Arrangement, IconName, string, number][] = [
+  ["row", "alignRow", "Line up in a row", 2],
+  ["column", "alignColumn", "Line up in a column", 2],
+  ["across", "spaceAcross", "Space evenly across", 3],
+  ["down", "spaceDown", "Space evenly down", 3],
+];
+
+function ArrangeButtons({ count }: { count: number }) {
+  const arrangeSelection = useStore((s) => s.arrangeSelection);
+  if (count < 2) return null;
+  return (
+    <div className="arrange" role="group" aria-label="Arrange">
+      <span className="muted small">Arrange</span>
+      {ARRANGE.map(([how, icon, label, least]) => (
+        <button key={how} className="icon-btn" disabled={count < least} aria-label={label} title={count < least ? `${label}: select ${least} or more parts` : label} onClick={() => arrangeSelection(how)}>
+          <Icon name={icon} />
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -397,6 +421,7 @@ export function Inspector() {
           <h2 className="panel-title">{oneGroup ? `Group of ${selParts.length + selWires.length} items` : `${selParts.length + selWires.length} items selected`}</h2>
           {oneGroup && <GroupNameField key={[...groups][0]!} groupId={[...groups][0]!} />}
           <SharedParams partIds={selParts} />
+          <ArrangeButtons count={oneGroup ? 0 : itemsOf(circuit, selParts).length} />
           <div className="btn-row">
             {oneGroup ? (
               <button className="btn" onClick={st.ungroupSelection}>

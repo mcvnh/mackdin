@@ -13,6 +13,7 @@ import { showBoard, useBoard } from "../perfboard/state";
 
 export const SHORTCUTS: { keys: string; what: string; group: string }[] = [
   { group: "Editing", keys: "/  or  Ctrl K", what: "Search parts and place one" },
+  { group: "Editing", keys: "Ctrl F", what: "Find a part or a net on the board, by name or value" },
   { group: "Editing", keys: "W", what: "Wire tool (click to start, click to bend/finish)" },
   { group: "Editing", keys: "drag from a pin", what: "Draw an auto-routed wire" },
   { group: "Editing", keys: "R", what: "Rotate selection (or the part being placed)" },
@@ -126,19 +127,20 @@ export function useKeepInView() {
   }, []);
 }
 
-/** Select a part, and bring it into view if it isn't. The zoom stays. */
-export function showPart(id: string) {
+/** Select parts, and bring them into view if they aren't. The zoom stays, unless they don't fit. */
+export function showPart(...ids: string[]) {
   const st = useStore.getState();
-  const part = st.circuit.parts.find((p) => p.id === id);
-  if (!part) return;
-  st.select([id], [], false, { single: true });
+  const parts = st.circuit.parts.filter((p) => ids.includes(p.id));
+  if (!parts.length) return;
+  st.select(parts.map((p) => p.id), [], false, { single: true });
   const el = document.querySelector<SVGSVGElement>("svg.canvas");
-  const b = circuitBounds({ ...st.circuit, parts: [part], wires: [] });
+  const b = circuitBounds({ ...st.circuit, parts, wires: [] });
   if (!el?.clientWidth || !b) return;
   const v = st.view;
   const [W, H] = [el.clientWidth, el.clientHeight];
   if (b.x1 * v.k + v.x >= 0 && b.y1 * v.k + v.y >= 0 && b.x2 * v.k + v.x <= W && b.y2 * v.k + v.y <= H) return;
-  st.set({ view: { k: v.k, x: W / 2 - ((b.x1 + b.x2) / 2) * v.k, y: H / 2 - ((b.y1 + b.y2) / 2) * v.k } });
+  const k = Math.min(v.k, Math.max(0.2, 0.9 * Math.min(W / (b.x2 - b.x1), H / (b.y2 - b.y1))));
+  st.set({ view: { k, x: W / 2 - ((b.x1 + b.x2) / 2) * k, y: H / 2 - ((b.y1 + b.y2) / 2) * k } });
 }
 
 export function zoomBy(f: number) {
@@ -223,7 +225,7 @@ export function useShortcuts() {
       if (board && !st.modal) {
         const low = k.toLowerCase();
         if (mod && ["d", "g", "k", "a"].includes(low)) return e.preventDefault();
-        if (mod ? ["c", "x", "v"].includes(low) : !(e.shiftKey || ["?", "]", "\\", "b"].includes(k)) || (e.shiftKey && SHIFT_QUICK[k])) return;
+        if (mod ? ["c", "x", "v", "f"].includes(low) : !(e.shiftKey || ["?", "]", "\\", "b"].includes(k)) || (e.shiftKey && SHIFT_QUICK[k])) return;
       }
       const place = (type: string) => st.set({ tool: { kind: "place", type, rot: 0, mirror: false }, selParts: [], selWires: [] });
 
@@ -235,6 +237,7 @@ export function useShortcuts() {
       if (mod && k.toLowerCase() === "a") return e.preventDefault(), st.select(st.circuit.parts.map((p) => p.id), st.circuit.wires.map((w) => w.id));
       if (mod && k.toLowerCase() === "g") return e.preventDefault(), e.shiftKey ? st.ungroupSelection() : st.groupSelection();
       if (mod && k.toLowerCase() === "k") return e.preventDefault(), st.set({ modal: { kind: "search" } });
+      if (mod && !e.shiftKey && !e.altKey && k.toLowerCase() === "f") return e.preventDefault(), st.set({ modal: { kind: "find" } });
       if (mod && k.toLowerCase() === "o") return e.preventDefault(), st.set({ modal: { kind: "library" } });
       if (mod && !e.shiftKey && k.toLowerCase() === "s") return e.preventDefault(), void st.saveToLibrary();
       if (mod && k.toLowerCase() === "s") return e.preventDefault(), download(`${st.circuit.title.replace(/[^\w-]+/g, "-") || "circuit"}.json`, serialize(st.circuit), "application/json");

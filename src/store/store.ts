@@ -6,6 +6,7 @@ import type { ToleranceResult } from "../sim/tolerance";
 import { produce, type Draft } from "immer";
 import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
+import { arrange, type Arrangement } from "./arrange";
 import { joinMessage, leftLoose, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
 import { pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
@@ -161,7 +162,7 @@ interface State {
   hideSide: boolean;
   /** On narrow screens the parts list and the inspector are drawers over the canvas. */
   drawer: null | "parts" | "side" | "chat";
-  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" } | { kind: "ltspice" } | ({ kind: "measured" } & MeasuredFile);
+  modal: null | { kind: "shortcuts" } | { kind: "part"; type: string } | { kind: "examples"; tab?: "lessons" } | { kind: "search" } | { kind: "find" } | { kind: "library" } | { kind: "account" } | { kind: "component" } | { kind: "share" } | { kind: "requests"; id?: string } | { kind: "spice"; id?: string } | { kind: "symbol"; type: string } | { kind: "kicad" } | { kind: "ltspice" } | ({ kind: "measured" } & MeasuredFile);
   /** In the embed view (/e/<id>, inside another site's iframe): the share's id. Nothing is saved there. */
   embed: string | null;
   /**
@@ -225,6 +226,8 @@ interface Actions {
   /** Name a group ("" removes the name). */
   renameGroup(groupId: string, name: string): void;
   rotateSelection(): void;
+  /** Line the selected parts up in a row or a column, or space them evenly. */
+  arrangeSelection(how: Arrangement): void;
   mirrorSelection(): void;
   /** Turn a part with two pins around between its wires, which stay: rotating it takes the wires along. */
   swapPins(id: string): void;
@@ -687,6 +690,17 @@ export const useStore = create<Store>()((set, get) => ({
     });
     const note = kept ? joinMessage(circuit, get().circuit, selParts) : LOST_CONNECTION;
     if (note) get().showToast(note);
+  },
+  arrangeSelection(how) {
+    const { circuit, selParts, viewing } = get();
+    if (viewing) return readOnly();
+    const next = arrange(circuit, selParts, how);
+    if (!next) return get().showToast("These parts can't be lined up without changing a connection. Move them apart first.");
+    if (next === circuit) return;
+    get().commit((d) => {
+      d.parts = next.parts;
+      d.wires = next.wires;
+    });
   },
   swapPins(id) {
     get().commit((d) => {

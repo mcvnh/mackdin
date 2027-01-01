@@ -43,6 +43,16 @@ Some parts can be used while the circuit is live:
 
 The **Actions** panel at the top right of the board lists them all. Click one, or press the number beside it: `1` to `9`, `0`, then `Shift 1` and so on. Hold the number down for a push button. For a slider, press its number and then the arrow keys.
 
+## Find something on the board
+
+Press `Ctrl F` and type a name (`R3`), a value (`10k`, and `4k7` finds `4.7k` too), a kind of part (`lamp`) or the name of a net (`Vout`). `Enter` selects it and brings it into view. With nothing typed, the list shows every part.
+
+## Line parts up
+
+Select two or more parts. The **Arrange** buttons on the right put them in a row or a column, on the line most of them are on already. With three or more, you can also space them evenly.
+
+Wires, grounds and labels follow. If a connection would change, nothing moves and a message says so: move the parts apart first. A group moves as one.
+
 ## Connect with wires
 
 **Drag from a pin** to another pin or to a wire. The wire finds its own way around parts. A wire that ends on another wire joins it, shown by a dot. It never runs over a pin or the end of a wire it isn't meant to join: if there is no other way, no wire is added and a message says so. Move the parts apart and try again.

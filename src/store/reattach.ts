@@ -8,7 +8,7 @@ import { getDef } from "../parts/library";
 export const pinPositions = (p: PartInstance) => getDef(p.type).pins.map((pin) => toWorld(pin, p));
 
 /** One-pin symbols that say something about the point they are on. They go along with what they mark. */
-const MARKERS = new Set(["label", "ground", "port", "vprobe"]);
+export const MARKERS = new Set(["label", "ground", "port", "vprobe"]);
 
 /** Ways to bring a wire along, in the order they are tried. */
 type Way = "slide" | "shift" | "direct" | "stay";
