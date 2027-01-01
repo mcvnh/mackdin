@@ -276,11 +276,17 @@ export function routeWire(c: Circuit, from: Pt, to: Pt, opts: RouteOptions = {})
     const cells = search(grid, W, H, start, goal, mode, opts.budget ?? 200000);
     if (!cells) continue;
     const pts = cells.map((k) => ({ x: minX + (k % W) * GRID, y: minY + ((k / W) | 0) * GRID }));
-    pts[0] = from;
-    pts[pts.length - 1] = to;
-    return simplify(pts);
+    const ahead = corner(from, pts[0], pts.length > 2 ? pts[1] : to);
+    const last = pts.length > 2 ? corner(to, pts[pts.length - 1], pts[pts.length - 2]) : [];
+    return simplify([from, ...ahead, ...pts.slice(1, -1), ...last, to]);
   }
   return simpleRoute(c, from, to, opts);
+}
+
+/** The bend between a pin that is off the grid (a stepper's) and the next point of its route, which starts at the grid point `cell`. */
+function corner(pin: Pt, cell: Pt, next: Pt): Pt[] {
+  if (pin.x === next.x || pin.y === next.y) return [];
+  return [Math.abs(next.x - cell.x) >= Math.abs(next.y - cell.y) ? { x: next.x, y: pin.y } : { x: pin.x, y: next.y }];
 }
 
 /** Cheapest path of grid cells from start to goal, or null when there is none within the budget. */
