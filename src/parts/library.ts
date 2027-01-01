@@ -2417,9 +2417,12 @@ const opamp: PartDef = {
 
 const OPAMP_SUBCKT = `.subckt OC_OPAMP inp inn out vp vn params: A=100k GBW=1Meg
 Rin inp inn 10Meg
-G1 0 int inp inn {A/1k}
-R1 int 0 1k
-C1 int 0 {A/(6.2832*1k*GBW)}
+G1 0 int inp inn 1m
+R1 int 0 {A*1k}
+C1 int 0 {1m/(6.2832*GBW)}
+* int stays within the rails: far past them it would take its time to come back, as no op-amp does (max and min: supplies
+* the wrong way round must not make the two ends fight)
+Bcl int 0 I=max(V(int)-max(V(vp),V(vn)),0)+min(V(int)-min(V(vp),V(vn)),0)
 B1 o1 0 V=max(min(V(int),V(vp)-0.05),V(vn)+0.05)
 Ro o1 out 10
 Rq vp vn 100k
@@ -2898,7 +2901,7 @@ Bg 0 x I=${isr}*tanh(${gm / isr}*(V(inp)-V(inn)+${m.vos}))
 Cc x 0 ${cc}
 Rx x 0 ${m.a / gm}
 * x is clamped to the rails (continuous; a rounded clamp here lets Newton settle on a false solution)
-Bcl x 0 I=(V(x) > V(vp)) ? (V(x)-V(vp)) : ((V(x) < V(vn)) ? (V(x)-V(vn)) : 0)
+Bcl x 0 I=max(V(x)-max(V(vp),V(vn)),0)+min(V(x)-min(V(vp),V(vn)),0)
 * output stage: sources from V+, sinks into V−, with output resistance ROUT; t follows x within the swing
 Bt t 0 V=V(vn)+${m.vol}+${softRamp(`V(x)-V(vn)-${m.vol}`, 0.01)}-${softRamp(`V(x)-V(vp)+${m.voh}`, 0.01)}
 Bsrc vp out I=${softRamp("V(t)-V(out)", 1e-3)}/${m.rout}
@@ -3054,8 +3057,13 @@ const schmitt: PartDef = {
     const vtp = parseSpice(i.params.vtp) || 0.6 * vdd;
     const vtn = parseSpice(i.params.vtn) || 0.4 * vdd;
     const b = c.name("B");
+    // an oscillator has no steady state to start from: at time 0 the thresholds are soft, as in the 555.
+    // (0.98: with the input between them from the start, the output rests high)
+    const soft = (x: string) => `0.5*(1+tanh(${40 / (vtp - vtn || 1)}*(${x})))`;
+    const resting = `(${soft(`${vtn}-V(${n[0]})`)}+${soft(`V(${n[0]})-${vtn}`)}*${soft(`${vtp}-V(${n[0]})`)}*(0.02+0.98*V(${b}_d)))`;
+    const hard = `((V(${n[0]}) > ${vtp}) ? 0 : ((V(${n[0]}) < ${vtn}) ? 1 : ((V(${b}_d) > 0.5) ? 1 : 0)))`;
     return [
-      `${b}_q ${b}_q 0 V=(V(${n[0]}) > ${vtp}) ? 0 : ((V(${n[0]}) < ${vtn}) ? 1 : ((V(${b}_d) > 0.5) ? 1 : 0))`,
+      `${b}_q ${b}_q 0 V=${c.analysis === "tran" ? `(time > 0) ? ${hard} : ${resting}` : resting}`,
       `R${b}_d ${b}_q ${b}_d 1k`,
       `C${b}_d ${b}_d 0 10p`,
       `${b}_o ${b}_o 0 V=${vdd}*V(${b}_d)`,
