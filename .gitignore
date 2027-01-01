@@ -9,5 +9,7 @@ blob-report
 .wrangler
 # security-auditor reports: this repository is public, so findings stay on this machine
 security-reports/
+# the full-size feature video: it is kept in R2 (.claude/skills/feature-video/SKILL.md)
+/docs/mackdin-60s.mp4
 # blog posts being written: published ones are in D1 and R2 (scripts/blog-site.ts)
 /blog/

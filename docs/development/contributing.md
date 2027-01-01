@@ -173,4 +173,4 @@ These remake pictures and videos. They need the dev server running and Playwrigh
 | `scripts/docs-screenshots.mjs` | The pictures in `docs/guide/images/` |
 | `scripts/og-image.mjs` | The picture shown when the site is linked |
 | `scripts/demo-house.mjs`, `scripts/demo-wipers.mjs` | The landing page's videos |
-| `scripts/demo-features.mjs` | The narrated 60-second feature video, `docs/mackdin-60s.mp4`. With `--check` it lists what the app has gained since the video was made |
+| `scripts/demo-features.mjs` | The narrated 60-second feature video, `docs/mackdin-60s.mp4`. It is kept in R2, not in git, and the landing page shows a smaller copy (`.claude/skills/feature-video/SKILL.md` has the commands). With `--check` it lists what the app has gained since the video was made |

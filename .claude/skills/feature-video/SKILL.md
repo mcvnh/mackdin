@@ -22,6 +22,25 @@ The video is made in code from the real app. Never edit the .mp4.
 3. For a new scene, film it in `SCENES` in the record script. An ESP32 example usually needs only a line with `device(...)`. Then add it to the story and take its frames from the weakest scene: the total stays 1,800 frames, in steps of 15. The script stops with a message if the frames don't add up or two lines overlap.
 4. Start the dev server on port 5179 and render: `node scripts/demo-features.mjs`. This takes a few minutes, so run it in the background. To try things quickly, keep the footage with `DEMO_DIR`, reuse it with `SKIP_FILMING=1`, and look at single frames with `ONLY=300,900`.
 5. Look at a contact sheet of the result. Check that nothing important is cropped, that captions can be read, and that every claim is true of the app as filmed.
+6. Once the user is happy with it, store it and remake the landing page's copy (below).
+
+## Where the video is kept
+
+The full-size video is in R2, not in git (`.gitignore`): each version is about 30 MB, and git would keep them all. Visitors never load it. Get it or replace it with:
+
+```bash
+npx wrangler r2 object get opencircuits-share-images/videos/mackdin-60s.mp4 --remote --file docs/mackdin-60s.mp4
+npx wrangler r2 object put opencircuits-share-images/videos/mackdin-60s.mp4 --remote --file docs/mackdin-60s.mp4 --content-type video/mp4
+```
+
+Replacing it can't be undone, so ask the user first.
+
+The landing page plays a smaller copy, which is in git. Remake it and its first picture with:
+
+```bash
+ffmpeg -y -i docs/mackdin-60s.mp4 -vf scale=1280:-2:flags=lanczos -c:v libx264 -preset veryslow -crf 27 -pix_fmt yuv420p -c:a aac -b:a 112k -movflags +faststart public/videos/mackdin.mp4
+ffmpeg -y -ss 3.3 -i docs/mackdin-60s.mp4 -vf scale=1280:-2 -frames:v 1 -q:v 4 public/videos/mackdin.jpg
+```
 
 ## Rules
 

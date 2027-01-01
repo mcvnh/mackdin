@@ -99,8 +99,8 @@ const VIDEOS: Video[] = [
 ];
 
 /**
- * The narrated tour at the top of the page: the 60-second feature video, made smaller for the web with
- * ffmpeg -i <video> -vf scale=1280:-2 -c:v libx264 -preset veryslow -crf 27 -c:a aac -b:a 112k -movflags +faststart
+ * The narrated tour at the top of the page: a smaller copy of the 60-second feature video
+ * (.claude/skills/feature-video/SKILL.md says how it is made, and where the full-size one is).
  */
 const TOUR_VIDEO = { src: "/videos/mackdin.mp4", poster: "/videos/mackdin.jpg" };
 /** The board layouts (scripts/demo-boards.mjs). index.html describes this recording to search engines. */
