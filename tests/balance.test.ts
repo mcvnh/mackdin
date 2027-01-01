@@ -187,6 +187,23 @@ describe("a circuit at rest stays as it is", () => {
   });
 });
 
+it("a charge left on a capacitor by the push isn't an oscillator", async () => {
+  // a peak detector: the diode lets the push's charge in, and nothing lets it out
+  for (const bleed of ["", "1Meg"])
+    for (const [T, flip] of [[2e-3, 1], [2e-4, 1], [2e-3, -1]]) {
+      const r = await run((b) => {
+        rails(b);
+        b.part("vdc", ["in", "0"], { V: String(2 * flip) });
+        b.part("opamp_ic", ["pk", "in", "o", "vp", "vn"], { model: "TL072" });
+        b.part("diode", flip > 0 ? ["o", "pk"] : ["pk", "o"]);
+        b.part("capacitor", ["pk", "0"], { C: "100n" });
+        if (bleed) b.part("resistor", ["pk", "0"], { R: bleed });
+      }, T);
+      expect(r.started).toEqual([]);
+      expect(r.v("pk").at(-1)).toBeCloseTo(2 * flip, 1);
+    }
+});
+
 describe("the running simulation", () => {
   const session = new LiveSession();
   const T = 1e-3;

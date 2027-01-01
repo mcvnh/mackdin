@@ -17,6 +17,7 @@ import { routeWire, partBox } from "../editor/router";
 import { eng } from "../model/units";
 import { emptyCircuit, simplify, snap, toWorld, uid, type AnalysisKind, type Circuit, type PartInstance, type Pt, type Rot } from "../model/types";
 import type { SimResult } from "../sim/engine";
+import { withStart } from "../sim/balance";
 import { isLoopGain, withLoopGains } from "../sim/loopGain";
 import { phaseDeg } from "../results/data";
 import { noiseSummary, quietParts, withNoise } from "../sim/noise";
@@ -875,10 +876,11 @@ async function run(name: string, a: Record<string, unknown>, env: ToolEnv): Prom
     }
 
     case "run_simulation": {
-      const nl = generateNetlist(c);
+      const opts = { analysis: "main", saveCurrents: true } as const;
+      const nl = generateNetlist(c, opts);
       if (nl.errors.length) fail(`The circuit can't be simulated yet: ${nl.errors.join(" ")}`);
-      const r = await withLoopGains(await env.simulate(nl.text), nl, env.simulate);
-      return summarize(r, c);
+      const r = await withLoopGains(await withStart(await env.simulate(nl.text), nl, c, opts, env.simulate), nl, env.simulate);
+      return r.started ? `${summarize(r, c)}\n(${r.started})` : summarize(r, c);
     }
 
     case "run_noise": {

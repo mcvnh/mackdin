@@ -17,7 +17,7 @@ import { EXPR_PREFIX } from "../results/expr";
 import { isAcZero } from "../results/data";
 import { isExpr, namedNets, withExprs } from "../results/exprTraces";
 import { isLoopGain, withLoopGains } from "./loopGain";
-import { isPush, pushedNetlist, startedMessage, upset } from "./balance";
+import { withStart } from "./balance";
 import { mainOptions as options } from "./mainOptions";
 import { toleranceOf } from "../model/types";
 import { pinNetName } from "../model/netNames";
@@ -59,19 +59,8 @@ async function simulateWithRetry(text: string): Promise<SimResult> {
 /** A transient run; again with a push when it only stood still on a point where it is exactly balanced. */
 async function simulateStarted(nl: NetlistResult, c: Circuit): Promise<SimResult> {
   const r = await simulateWithRetry(nl.text);
-  if (!r.ok || r.kind !== "tran" || r.stoppedAt !== undefined || !r.x) return r;
   try {
-    const signals = (q: SimResult) => {
-      const at = new Map(q.vectors.map((v) => [v.name, v.re]));
-      return (name: string) => at.get(name);
-    };
-    const u = await upset(c, nl, signals(r), { at: 0, step: parseSpice(c.analysis.tran.step) }, async (push) => {
-      const text = pushedNetlist(c, options(c), push);
-      const q = text === null ? null : await simulateWithRetry(text);
-      return q?.ok && q.x && q.stoppedAt === undefined ? { result: q, x: q.x.re, at: signals(q) } : null;
-    });
-    if (!u) return r;
-    return { ...u.result, vectors: u.result.vectors.filter((v) => !isPush(v.name)), ms: r.ms + u.result.ms, started: startedMessage(u.started) };
+    return await withStart(r, nl, c, options(c), simulateWithRetry);
   } catch (e) {
     // a newer run took the engine: that one counts. Any other trouble leaves the first run, which was fine
     if (e instanceof EngineRestarted) throw e;

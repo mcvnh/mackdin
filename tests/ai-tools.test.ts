@@ -157,6 +157,14 @@ describe("AI tools", () => {
     expect((await runTool("run_noise", { output: "nowhere" }, e)).content).toContain("Did you mean out?");
   });
 
+  it("run_simulation starts a balanced oscillator, as the Run button does", async () => {
+    const e = env();
+    e.update(EXAMPLES.find((x) => x.id === "function-generator")!.build());
+    const sim = await call(e, "run_simulation");
+    expect(sim).toContain("started exactly balanced");
+    expect(sim).toMatch(/square \(probe/);
+  });
+
   it("tidy_layout keeps every connection and leaves no overlapping parts", async () => {
     const e = env();
     await buildDivider(e);
