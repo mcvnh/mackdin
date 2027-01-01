@@ -46,6 +46,9 @@ describe("a 555 starts without a convergence warning", () => {
     ["9", "1k", "68k", "10u", "4", "1m", 0.693 * 137e3 * 10e-6],
     ["5", "1k", "10k", "10n", "1m", "1u", 0.693 * 21e3 * 10e-9],
     ["15", "10k", "100k", "100n", "100m", "50u", 0.693 * 210e3 * 100e-9],
+    // small capacitors: DIS may only act once the latch has flipped for good, or the two fight at the threshold
+    ["9", "13k", "24k", "4.7n", "1.2m", "200n", 0.693 * 61e3 * 4.7e-9],
+    ["9", "6.2k", "12k", "470p", "60u", "10n", 0.693 * 30.2e3 * 470e-12],
   ])("%s V astable, RA %s, RB %s, C %s, and runs at 0.693 (RA + 2RB) C", async (vcc, ra, rb, c, stop, step, period) => {
     const { r, v } = await run(astable(vcc, ra, rb, c, stop, step));
     expect(r.convergence).toBeUndefined();

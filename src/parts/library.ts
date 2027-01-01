@@ -2586,6 +2586,9 @@ const box = (w: number, h: number) => `M${-w} ${-h}H${w}V${h}H${-w}Z`;
  * Behavioural 555. Comparators at 2/3 and 1/3 of CTRL's divider set and reset a latch
  * (q, with a 10 ns delay qd; between thresholds q snaps to whichever side qd is on, so the
  * latch is regenerative and never rests half-way); a low RESET forces it off.
+ * The output and DIS follow the latch one more delay later (qs), once it has flipped for good. If DIS began
+ * to conduct before that, it would pull a small timing capacitor back over the threshold, and the latch
+ * would change its mind for ever, in steps of a nanosecond.
  * Output: high ≈ VCC − 1.7 V, low ≈ GND. DIS shorts to GND (10 Ω) while the output is low.
  * RESET has a weak internal pull-up here, so it may be left unconnected.
  * (The ground port is "gx", not "gnd": ngspice treats a node called gnd as global ground.)
@@ -2605,11 +2608,15 @@ Rrp vcc reset 100k
 Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ((time > 0) ? ${NE555_HARD} : ${NE555_SMOOTH})
 Rd q qd 1k
 Cd qd 0 10p
+Bs s 0 V=(time > 0) ? ((V(qd) > 0.5) ? 1 : 0) : V(qd)
+Rs s qs 1k
+Cs qs 0 10p
 * output stage: sources from VCC, sinks into GND, ~10 ohm (so supply current really flows through VCC)
-Bt t 0 V=V(gx)+V(qd)*max(V(vcc)-V(gx)-1.7,0)
+Bt t 0 V=V(gx)+V(qs)*max(V(vcc)-V(gx)-1.7,0)
 Bsrc vcc out I=${softRamp("V(t)-V(out)", 1e-3)}/10
 Bsnk out gx I=${softRamp("V(out)-V(t)", 1e-3)}/10
-Bdis dis gx I=(1-V(qd))*(V(dis)-V(gx))/10
+* never below 0: qs overshoots 1 a little, and a negative switch would pump the timing capacitor
+Bdis dis gx I=max(1-V(qs),0)*(V(dis)-V(gx))/10
 Rdl dis gx 1G
 Rq vcc gx 3k
 .ends OC_NE555`;
@@ -2619,6 +2626,7 @@ const NE555_DC_SUBCKT = NE555_SUBCKT.replace(
   /^Bq q 0 V=.*$/m,
   `Bq q 0 V=(V(reset)-V(gx) < 0.7) ? 0 : ${NE555_SMOOTH}`,
 )
+  .replace(/^Bs s 0 V=.*$/m, "Bs s 0 V=V(qd)")
   .replace(".subckt OC_NE555 ", ".subckt OC_NE555_DC ")
   .replace(".ends OC_NE555", ".ends OC_NE555_DC");
 
