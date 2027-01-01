@@ -6,7 +6,7 @@ Until you finish this setup, the site behaves exactly as it does today, with no 
 
 ## How it fits together
 
-- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*`, share pages (`/s/*`), circuit pages (`/c/*`), the blog and `/assets/*` (for a proper "not found") run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
+- Cloudflare serves the built app (`dist/`) as static files. Only `/api/*`, share pages (`/s/*`), circuit pages (`/c/*`), the blog, `/videos/*.mp4` (sent in parts, which Safari needs) and `/assets/*` (for a proper "not found") run the Worker in `worker/` (`run_worker_first` in `wrangler.jsonc`). A share page is the app's `index.html` with that link's title, description and preview picture in its tags (`worker/sharePage.ts`), because link previews don't run JavaScript.
 - Share links' preview pictures are kept in a Cloudflare R2 bucket (`SHARE_IMAGES`). The browser makes each picture when the link is made and uploads it.
 - [Better Auth](https://www.better-auth.com) handles sign-in, sessions and account deletion at `/api/auth/*` (`worker/auth.ts`). Sessions are an HttpOnly cookie.
 - Circuits are stored in a Cloudflare D1 database (SQLite), table `circuits` (`migrations/`). The API is in `worker/circuits.ts`, and every query is limited to the signed-in user. Each API file in `worker/` lists its routes at the top.

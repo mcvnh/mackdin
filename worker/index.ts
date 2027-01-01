@@ -3,6 +3,7 @@
  * below reach this code (see run_worker_first in wrangler.jsonc).
  *
  *   /assets/*        the build's own files, only to say "not found" for a missing one (worker/assets.ts)
+ *   /videos/*.mp4    the landing page's videos, in the pieces a browser asks for (worker/videos.ts)
  *   /api/auth/*      sign in, sign out, session, delete account (Better Auth)
  *   /api/config      which sign-in methods this deployment offers, and its Google client ID (for Drive)
  *   /api/circuits*   the signed-in user's saved circuits (worker/circuits.ts)
@@ -30,6 +31,7 @@ import { handleCircuitShare, openCircuitImage, openSharedCircuit, sharedCircuitM
 import { CIRCUIT_ID } from "../src/io/circuitId";
 import { googleCaptcha, handleRequests } from "./requests";
 import { UNLIMITED, isUnlimited } from "./unlimited";
+import { serveVideo } from "./videos";
 import { withSecurityHeaders } from "./securityHeaders";
 import type { Env } from "./env";
 
@@ -53,6 +55,7 @@ const app = {
     const url = new URL(req.url);
     try {
       if (url.pathname.startsWith("/assets/") && env.ASSETS) return await serveAsset(req, env.ASSETS);
+      if (/^\/videos\/.+\.mp4$/.test(url.pathname) && env.ASSETS) return await serveVideo(req, env.ASSETS);
 
       // a Google client ID isn't secret: the browser needs it to ask for Google Drive access
       if (url.pathname === "/api/config") return json({ providers: providers(env), devLogin: env.DEV_LOGIN === "1", googleClientId: env.GOOGLE_CLIENT_ID ?? null, recaptchaSiteKey: env.RECAPTCHA_SITE_KEY ?? null });
