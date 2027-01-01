@@ -37,6 +37,11 @@ describe("changing a part into another type", () => {
     expect(of("resistor")).not.toContain("not");
     expect(of("resistor")[0]).toBe("capacitor");
     expect(of("nand")).toContain("nor");
+    // an input would be left open, and a supply would land on ground
+    expect(of("and")).not.toContain("and3");
+    expect(of("and3")).toEqual(["or3"]);
+    for (const t of ["pir", "dht", "ds18b20", "servo", "wiper_motor"]) expect(of(t)).toEqual([]);
+    expect(of("lm317")).toEqual(["reg78", "ldo"]);
     expect(of("ne555")).toEqual([]);
     expect(of("ground")).toEqual([]);
   });
@@ -62,6 +67,16 @@ describe("changing a part into another type", () => {
         expect(joined(d)).toBe(joined(c));
         expect(generateNetlist(d, { analysis: "op" }).errors, `${p.name} → ${to.type}`).toEqual([]);
       }
+  });
+
+  it("takes the settings that go by its name along", () => {
+    const b = new CircuitBuilder("x");
+    const v = b.add("vdc", 0, 0, { name: "V1" });
+    b.c.analysis.dc.source = "v1";
+    b.c.analysis.noise = { on: true, out: "", source: "V1" };
+    const c = withType(b.c, [v], "idc", () => "I1");
+    expect([c.parts[0].name, c.analysis.dc.source, c.analysis.noise?.source]).toEqual(["I1", "I1", "I1"]);
+    expect(b.c.analysis.dc.source).toBe("v1");
   });
 
   it("does nothing for a type that doesn't fit", () => {

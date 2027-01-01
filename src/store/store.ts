@@ -8,7 +8,7 @@ import { defaultParams, designator, getDef } from "../parts/library";
 import { emptyCircuit, snap, uid, type Circuit, type Group, type PartInstance, type Pt, type Rot, type Wire } from "../model/types";
 import { arrange, type Arrangement } from "./arrange";
 import { joinMessage, leftLoose, LOST_CONNECTION, pinPositions, reattachWires } from "./reattach";
-import { withType } from "./changeType";
+import { followName, withType } from "./changeType";
 import { besideOffset, pasteOffset } from "./paste";
 import { cleanGroups, expandToGroups, GROUP_NAME_MAX, groupWith, ungroupFrom } from "../model/groups";
 import { extractNets, sanitizeNet } from "../model/nets";
@@ -715,7 +715,7 @@ export const useStore = create<Store>()((set, get) => ({
   },
   changeType(ids, type) {
     const next = withType(get().circuit, ids, type, nextName);
-    if (next !== get().circuit) get().commit((d) => void (d.parts = next.parts));
+    if (next !== get().circuit) get().commit((d) => void Object.assign(d, { parts: next.parts, analysis: next.analysis }));
     else get().showToast("Its extra pins would touch a wire or another part there. Move that away first.");
   },
   mirrorSelection() {
@@ -819,8 +819,13 @@ export const useStore = create<Store>()((set, get) => ({
         d.parts.push({ ...structuredClone(p), id: ids.get(p.id)!, x: p.x + off.x, y: p.y + off.y, name: free ? p.name : nextName(d as Circuit, p.type) });
       }
       for (const w of c.wires) d.wires.push({ id: ids.get(w.id)!, points: w.points.map((q) => ({ x: q.x + off.x, y: q.y + off.y })) });
-      // nothing was set up for an empty board yet, so it takes the circuit's own analysis and title
-      if (empty) Object.assign(d, { analysis: structuredClone(c.analysis), title: c.title });
+      // an empty board takes the circuit's own analysis and title, and keeps what was set up on it already:
+      // a name, the temperature, and the models that were imported (they are in `extra`)
+      if (empty) {
+        const { extra, temp } = d.analysis;
+        d.analysis = { ...structuredClone(c.analysis), extra: extra || c.analysis.extra, ...(temp ? { temp } : {}) };
+        if (d.title === emptyCircuit().title) d.title = c.title;
+      }
     });
     set({ selParts: c.parts.map((p) => ids.get(p.id)!), selWires: c.wires.map((w) => ids.get(w.id)!) });
   },
@@ -842,12 +847,9 @@ export const useStore = create<Store>()((set, get) => ({
     get().commit((d) => {
       const p = d.parts.find((x) => x.id === partId);
       if (!p) return;
-      const [old, now] = [p.name.toLowerCase(), name.replace(/\s+/g, "")];
+      const [old, now] = [p.name, name.replace(/\s+/g, "")];
       p.name = now;
-      // settings that go by its name follow it, or they would quietly pick another source or probe
-      const { dc, noise } = d.analysis;
-      if (dc.source.toLowerCase() === old) dc.source = now;
-      for (const k of ["out", "source", "ref"] as const) if (noise?.[k]?.toLowerCase() === old) noise[k] = now;
+      followName(d.analysis, old, now);
     });
   },
   setNetlist(text) {

@@ -279,4 +279,14 @@ describe("adding a design to the board", () => {
     st().undo();
     expect(st().circuit.parts.length).toBeGreaterThan(before);
   });
+
+  it("an empty board keeps its name, its temperature and the models imported into it", () => {
+    const st = () => useStore.getState();
+    const c = emptyCircuit();
+    const extra = ".model MYNPN NPN(BF=321)";
+    st().loadCircuit({ ...c, title: "My lamp", analysis: { ...c.analysis, extra, temp: "50" } });
+    st().insertCircuit(design("rc").build(true));
+    expect(st().circuit.title).toBe("My lamp");
+    expect(st().circuit.analysis).toMatchObject({ kind: "ac", extra, temp: "50" });
+  });
 });

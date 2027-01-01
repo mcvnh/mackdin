@@ -3,7 +3,8 @@
  * parts whose pins are in the same places: any two parts with two pins, the transistors, the gates with
  * as many inputs, the op-amps (an ideal one gains its two supply pins), the three-pin regulators.
  */
-import type { Circuit, PartInstance, Pt, Rot } from "../model/types";
+import { produce } from "immer";
+import type { AnalysisConfig, Circuit, PartInstance, Pt, Rot } from "../model/types";
 import { defaultParams, designator, getDef, isUserType, PARTS } from "../parts/library";
 import type { PartDef } from "../parts/types";
 import { onWire, pinPositions } from "./reattach";
@@ -22,8 +23,11 @@ function turn(from: PartDef, to: PartDef): number | null {
     return null;
   }
   // one with more pins only where it is clear what they are for: an op-amp's supply
-  if (a.length !== b.length && a.length !== 3) return null;
-  return a.every((p) => b.some((q) => same(p, q))) ? 0 : null;
+  if (a.length !== b.length && from.category !== "Amplifiers") return null;
+  // the same pins in the same places. Transistors differ in what theirs are called, and may stand on their head
+  const role = (n: string) => (n === "ADJ" ? "GND" : n);
+  const transistors = from.category === "Semiconductors" && a.length === 3;
+  return a.every((p) => b.some((q) => same(p, q) && (transistors || role(p.name) === role(q.name)))) ? 0 : null;
 }
 
 const fixed = (d: PartDef) => isUserType(d.type) || d.pins.length < 2 || d.type === "loop_probe";
@@ -35,9 +39,7 @@ export function otherTypes(type: string): PartDef[] {
   const fits = PARTS.filter((to) => {
     if (to.type === type || fixed(to) || turn(from, to) === null) return false;
     if (from.pins.length === 2) return (from.category === "Logic") === (to.category === "Logic");
-    if (from.category !== to.category) return false;
-    // modules have a header of their own each: only those with the same pins in the same order
-    return from.pins.length < 4 || from.pins.every((p) => to.pins.some((q) => q.name === p.name && same(p, q)));
+    return from.category === to.category;
   });
   return [...fits.filter((d) => d.category === from.category), ...fits.filter((d) => d.category !== from.category)];
 }
@@ -67,6 +69,13 @@ const landsOn = (a: PartInstance, b: PartInstance) => {
   return p.every((x, i) => same(x, q[i]));
 };
 
+/** Settings that go by a part's name follow it, or they would quietly pick another source or probe. */
+export function followName(a: AnalysisConfig, old: string, now: string) {
+  const was = (s: string | undefined) => !!s && s.toLowerCase() === old.toLowerCase();
+  if (was(a.dc.source)) a.dc.source = now;
+  for (const k of ["out", "source", "ref"] as const) if (a.noise && was(a.noise[k])) a.noise[k] = now;
+}
+
 /** True when a pin that the new type adds would land on a wire or another part's pin, and so join it. */
 function joinsMore(c: Circuit, p: PartInstance, q: PartInstance): boolean {
   const old = pinPositions(p);
@@ -86,7 +95,7 @@ export function withType(c: Circuit, ids: string[], type: string, nextName: (c: 
     if (!p || !otherTypes(p.type).some((d) => d.type === type)) continue;
     const q = asType(p, type, (t) => nextName(out, t));
     if (joinsMore(out, p, q)) continue;
-    out = { ...out, parts: out.parts.map((x) => (x === p ? q : x)) };
+    out = { ...out, parts: out.parts.map((x) => (x === p ? q : x)), analysis: q.name === p.name ? out.analysis : produce(out.analysis, (a) => followName(a, p.name, q.name)) };
   }
   return out;
 }
