@@ -42,6 +42,7 @@ import { settledWindow } from "../sim/tranStats";
 import { PowerView } from "./PowerView";
 import { XYPlot } from "./XYPlot";
 import { TruthView } from "./TruthView";
+import { HarmonicsTable } from "./HarmonicsTable";
 
 /** Phase folded into ±180°. */
 const wrapDeg = (p: number) => ((((p + 180) % 360) + 360) % 360) - 180;
@@ -886,8 +887,8 @@ function Charts({ r }: { r: SimResult }) {
               </div>
             </>
           )}
-          {(r.complex || r.kind === "tran") && !tableOnly && mode !== "spectrum" && (
-            <button className={`btn small${measOn === "on" ? " on" : ""}`} aria-pressed={measOn === "on"} onClick={() => setMeasOn(measOn === "on" ? "off" : "on")} title="Show measurements for the plotted signals">
+          {(r.complex || r.kind === "tran") && !tableOnly && (
+            <button className={`btn small${measOn === "on" ? " on" : ""}`} aria-pressed={measOn === "on"} onClick={() => setMeasOn(measOn === "on" ? "off" : "on")} title={mode === "spectrum" ? "Show harmonics and distortion for the plotted signals" : "Show measurements for the plotted signals"}>
               Measure
             </button>
           )}
@@ -938,6 +939,7 @@ function Charts({ r }: { r: SimResult }) {
           </div>
         )}
         {!tableOnly && <div className={`chart-below${swept ? " swept" : ""}`}>
+          {measOn === "on" && mode === "spectrum" && visible.length > 0 && <HarmonicsTable r={r} names={visible.map((v) => v.name)} label={label} color={color} circuit={circuit} />}
           {mode !== "spectrum" && swept && <CornerTable r={r} names={visible.map((v) => v.name)} label={label} derived={derived} cursors={cursors} />}
           {measOn === "on" && mode !== "spectrum" && (r.complex || r.kind === "tran") && visible.length > 0 && (
             <MeasureStrip r={r} names={visible.map((v) => v.name)} label={label} color={color} derived={derived} cursors={cursors} />

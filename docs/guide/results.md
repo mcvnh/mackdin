@@ -47,7 +47,7 @@ The first four plotted signals are measured.
 
 | Analysis | You get |
 | --- | --- |
-| **Transient** | Minimum, maximum, peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot |
+| **Transient** | Minimum, maximum, peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot. **Spectrum** adds [THD and harmonics](#read-harmonics-and-distortion-thd) |
 | **AC** | Gain, −3 dB corner, bandwidth and Q, peaking, roll-off |
 
 A figure appears only when it applies to the signal.
@@ -61,6 +61,30 @@ With both cursors placed, only the part between them is measured. A new run remo
 The power and ratings of parts are always judged once settled: over whole periods in the second half of the run, or over the last whole period when only one or two fit. Run at least three periods, so that start-up is left out.
 
 One rating is judged over the whole run, start-up included: an inductor's **Saturation current**. Even a short surge past it takes the core's inductance away. Enter it from the datasheet, and a warning names the peak. The simulation itself keeps the inductance constant, so past that point the real current is higher than the plot shows.
+
+## Read harmonics and distortion (THD)
+
+After a **Transient** run, choose **Spectrum** above the plot. With **Measure** on, a table under the spectrum gives the numbers for the first four plotted signals:
+
+| Column | Is |
+| --- | --- |
+| **Fundamental** | The lowest frequency of any size in the signal. For a full-wave rectifier's ripple that is twice the mains |
+| **Amplitude (peak)** | The size of the fundamental |
+| **DC** | The average level |
+| **THD** | Total harmonic distortion: harmonics 2 to 50, added by their squares, as a share of the fundamental |
+| **H2** to **H10** | Each harmonic as a share of the fundamental. Point at one for its value, frequency and dB |
+
+The table reads whole cycles at the end of the run, up to ten of the source, and leaves start-up out when the run is long enough. It takes the period from the sine, mains or pulse sources, and measures the signal's own where none fits, as for an oscillator. The spectrum plot above covers the whole run, so its lines can differ a little from the table.
+
+**To measure an amplifier's distortion:**
+
+1. Drive it with a **Sine** source, for example at 1 kHz.
+2. Set **Stop time** to 20 cycles or more (`20m`) and **Max step** to 1/200 of a cycle (`5u`).
+3. Run, tick the output and choose **Spectrum**.
+
+The simulator's own accuracy sets a floor, so treat a THD under about 0.1 % with care. A note appears when the signal is still settling, or when a cycle has too few points.
+
+**Check:** a square wave's third harmonic is a third of its fundamental, its fifth a fifth, and its THD up to the 50th is 47 %. A voltmeter counts up to the 15th harmonic, so it shows a little less.
 
 ## See where the power goes
 

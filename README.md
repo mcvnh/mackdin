@@ -103,7 +103,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Measure:** reads values off the plotted signals: gain, −3 dB corner, peak and roll-off for AC; peak-to-peak, average, RMS, frequency, duty cycle, rise time and overshoot for a transient run.
 - **Expressions:** plot a signal worked out from others, such as `V(out)/V(in)` for gain or `V(out)*I(R1)` for power.
 - **Meters:** voltmeters, ammeters and wattmeters show their reading beside them. After a transient run they measure over the last whole cycles of the AC sources, like a true-RMS meter; hover for peak, frequency, distortion (THD), and apparent and reactive power. During playback they read the moment shown.
-- **Spectrum:** after a transient run, plots each signal's amplitude against frequency, to see harmonics.
+- **Spectrum:** after a transient run, plots each signal's amplitude against frequency, with a table of its fundamental, THD and harmonics.
 - **Play on schematic:** after a transient run, drag the time slider or press Play to watch the run on the schematic: values, glowing lamps, turning motors and current dots follow the moment shown, marked by a line on the plot.
 - **Export CSV:** downloads the full data of any run.
 - **Image:** downloads the schematic as PNG or SVG, with its live values.

@@ -2138,6 +2138,9 @@ a.tbtn {
   .charts .measure-strip {
     max-height: none;
   }
+  .charts .corner-wrap.harmonics {
+    max-height: none;
+  }
   .trace-list {
     width: auto;
     max-height: 130px;
@@ -4705,6 +4708,25 @@ textarea.note-input {
 }
 .chart-main:has(> .chart-below.swept) > :is(.alone, .beside) > .plots {
   min-height: 50%;
+}
+/* under the spectrum: never so tall that the plot is squeezed out */
+.corner-wrap.harmonics {
+  flex: none;
+  max-height: 40%;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.corner-wrap.harmonics .corner-table {
+  font-size: 11px;
+}
+.harmonics .corner-table :is(th, td) {
+  padding-block: 0;
+}
+.harmonics .mono {
+  font-family: var(--mono);
+}
+.harmonics p {
+  margin: 2px 0;
 }
 /* a sweep's worst case per signal, with the run it came from */
 .corner-wrap {
