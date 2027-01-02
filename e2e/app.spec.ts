@@ -695,6 +695,12 @@ test("meters read live values, then real power and a spectrum after a transient 
   await expect(lcd.filter({ hasText: /W\s*pf 0\.98 lag/ })).toHaveCount(1);
   await page.getByRole("button", { name: "Spectrum" }).click();
   await expect(page.getByText(/^Amplitude spectrum/)).toBeVisible();
+  // the numbers under the plot: each plotted signal's THD and harmonics
+  const table = page.getByRole("table", { name: "Harmonics and distortion" });
+  await expect(table.getByRole("columnheader", { name: "THD" })).toBeVisible();
+  await expect(table.getByRole("row").filter({ hasText: /50(\.0+)? Hz/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Measure" }).click();
+  await expect(table).toHaveCount(0);
 });
 
 test("a value with an undefined name is reported at once, and fixing it brings the results back", async ({ page }) => {
