@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { CircuitBuilder } from "../src/io/examples";
+import { generateNetlist } from "../src/model/netlist";
 import { acMeasures, phaseAgainst, tranMeasures } from "../src/results/measurements";
+import { runNetlist } from "../src/sim/engine";
 
 describe("plot measurements", () => {
   it("finds a first-order low-pass corner and its slope", () => {
@@ -197,4 +200,85 @@ it("a wide amplifier has no peaking and no Q; two settled cycles still have a ph
   const t = Array.from({ length: 2001 }, (_, k) => 3e-3 + k * 1e-6);
   const p = phaseAgainst(t, t.map((x) => Math.sin(2 * Math.PI * 1000 * x - Math.PI / 4)), t.map((x) => Math.sin(2 * Math.PI * 1000 * x) + 1e-9))!;
   expect(p.deg).toBeCloseTo(-45, 1);
+});
+
+describe("fall time and settling time", () => {
+  const measure = (t: number[], f: (t: number) => number) => {
+    const m = tranMeasures(t, t.map(f), "V");
+    return Object.fromEntries(m.map(([k, , raw]) => [k, raw])) as Record<string, number | undefined>;
+  };
+  const times = (end: number, n = 20000) => Array.from({ length: n + 1 }, (_, i) => (i * end) / n);
+  const tau = 1e-3;
+  /** an RC charging from 2 ms on */
+  const charge = (x: number) => (x < 2e-3 ? 0 : 5 * (1 - Math.exp(-(x - 2e-3) / tau)));
+
+  it("an RC falls in τ·ln 9 and settles in τ·ln 50, whichever way it steps", () => {
+    for (const f of [charge, (x: number) => 5 - charge(x)]) {
+      const m = measure(times(14e-3), f);
+      expect(m["Settling to 2 %"]! / (tau * Math.log(50))).toBeCloseTo(1, 2);
+    }
+    expect(measure(times(14e-3), (x) => 5 - charge(x))["Fall 90–10 %"]! / (tau * Math.log(9))).toBeCloseTo(1, 2);
+    expect(measure(times(14e-3), charge)["Fall 90–10 %"]).toBeUndefined();
+  });
+
+  it("a ringing step settles when it last leaves the 2 % band", () => {
+    const z = 0.2;
+    const wn = 2 * Math.PI * 100;
+    const wd = wn * Math.sqrt(1 - z * z);
+    const step = (x: number) => 1 - Math.exp(-z * wn * x) * (Math.cos(wd * x) + ((z * wn) / wd) * Math.sin(wd * x));
+    const t = times(0.1, 100000);
+    const last = [...t].reverse().find((x) => Math.abs(step(x) - 1) > 0.02)!;
+    const first = t.find((x) => step(x) > 0.005)!;
+    expect(measure(t, step)["Settling to 2 %"]).toBeCloseTo(last - first, 4);
+  });
+
+  it("gives none for a run that stops too early, a pulse, a wave or a ramp", () => {
+    const settle = (t: number[], f: (t: number) => number) => measure(t, f)["Settling to 2 %"];
+    expect(settle(times(6e-3), charge)).toBeUndefined(); // 4τ after the step
+    expect(settle(times(20e-3), (x) => charge(x) - (x < 8e-3 ? 0 : charge(x - 6e-3)))).toBeUndefined(); // back to 0
+    expect(settle(times(10e-3), (x) => Math.sin(2 * Math.PI * 300 * x))).toBeUndefined();
+    expect(settle(times(1), (x) => x)).toBeUndefined();
+    // a pulse first, and the step later
+    expect(settle(times(20), (x) => ((x > 1 && x < 2) || x > 5 ? 1 : 0))).toBeUndefined();
+    // a square wave that happens to end on its high level
+    expect(settle(times(2.9), (x) => (x % 1 < 0.5 ? 0 : 1))).toBeUndefined();
+  });
+
+  it("gives no fall time across cycles of a wave that drifts down", () => {
+    // its top is reached in the first cycle only, and the bottom two cycles later
+    const drift = (x: number) => Math.sin(2 * Math.PI * x) + 1.5 * Math.exp(-x / 2);
+    expect(measure(times(8), drift)["Fall 90–10 %"]).toBeUndefined();
+  });
+
+  it("times the edge of a square wave, not the ringing on its top", () => {
+    const edge = 0.01;
+    const f = (x: number) => {
+      const u = x % 1;
+      if (u < 0.5) return 1 - Math.exp(-u / 0.005) + (u > 0.02 ? 0.15 * Math.exp(-u / 0.1) * Math.sin(40 * Math.PI * u) : 0);
+      return Math.max(0, 1 - (u - 0.5) / edge);
+    };
+    // 80 % of a straight 10 ms edge from the full level, which the ringing put at about 1.1
+    const fall = measure(times(2, 40000), f)["Fall 90–10 %"]!;
+    expect(fall).toBeGreaterThan(0.007);
+    expect(fall).toBeLessThan(0.0095);
+  });
+});
+
+it("an RC charged by a pulse source in the simulator settles in about τ·ln 50", async () => {
+  const b = new CircuitBuilder("rc");
+  const v = b.add("vpulse", 100, 200, { params: { v1: "0", v2: "5", delay: "1m", rise: "1u", fall: "1u", width: "1", period: "2" } });
+  const r = b.add("resistor", 190, 170, { params: { R: "1k" } });
+  const c = b.add("capacitor", 260, 200, { rot: 1, params: { C: "1u" } });
+  const g1 = b.add("ground", 100, 260);
+  const g2 = b.add("ground", 260, 260);
+  b.add("label", 260, 170, { params: { net: "out" } });
+  b.wire([v, 0], [r, 0]).wire([r, 1], [c, 0]).wire([v, 1], [g1, 0]).wire([c, 1], [g2, 0]);
+  const nl = generateNetlist(b.analysis({ kind: "tran", tran: { step: "5u", stop: "12m", start: "0" } }).c);
+  expect(nl.errors).toEqual([]);
+  const sim = await runNetlist(nl.text);
+  const out = sim.vectors.find((q) => q.name === "v(out)")!;
+  const m = Object.fromEntries(tranMeasures(sim.x!.re, out.re, "V").map(([k, , raw]) => [k, raw]));
+  // τ = 1 ms: ln 50 = 3.912 ms, and ln 9 = 2.197 ms for 10–90 %
+  expect(m["Settling to 2 %"]! * 1000).toBeCloseTo(3.91, 1);
+  expect(m["Rise 10–90 %"]! * 1000).toBeCloseTo(2.197, 2);
 });

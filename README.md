@@ -100,7 +100,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 - **Plots:** overlay or stacked. Drag to zoom, double-click to reset, and pick colours per signal.
 - **Cursors:** click for cursor A and Shift-click for cursor B, with a readout table of values and differences.
 - **AC runs:** magnitude and phase plots side by side.
-- **Measure:** reads values off the plotted signals: gain, −3 dB corner, peak and roll-off for AC; peak-to-peak, average, RMS, frequency, duty cycle, rise time and overshoot for a transient run.
+- **Measure:** reads values off the plotted signals: gain, −3 dB corner, peak and roll-off for AC; peak-to-peak, average, RMS, frequency, duty cycle, rise and fall time, overshoot and settling time for a transient run.
 - **Expressions:** plot a signal worked out from others, such as `V(out)/V(in)` for gain or `V(out)*I(R1)` for power.
 - **Meters:** voltmeters, ammeters and wattmeters show their reading beside them. After a transient run they measure over the last whole cycles of the AC sources, like a true-RMS meter; hover for peak, frequency, distortion (THD), and apparent and reactive power. During playback they read the moment shown.
 - **Spectrum:** after a transient run, plots each signal's amplitude against frequency, with a table of its fundamental, THD and harmonics.
