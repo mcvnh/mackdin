@@ -1,7 +1,8 @@
 /**
  * The numbers an engineer reads off a plot by hand with the cursors: for a frequency response the
  * passband gain, −3 dB corner(s), peak and roll-off; for a waveform its swing, average, RMS,
- * frequency, duty cycle, rise time and overshoot.
+ * frequency, duty cycle, rise and fall time,
+ * overshoot and settling time.
  */
 import { eng } from "../model/units";
 
@@ -262,7 +263,56 @@ export function tranMeasures(t: number[], y: number[], unit: string, afterGap?: 
       if (ov > 0.5 && (periodic || (rises.length === 1 && y[0] < mid))) out.push(["Overshoot", `${ov.toFixed(1)} %`, ov, "%"]);
     }
   }
+  const fall = fallTime(t, y, lo, hi);
+  if (fall !== null) out.push(["Fall 90–10 %", eng(fall, "s", 3), fall, "s"]);
+  const settle = periodic ? null : settlingTime(t, y, pp);
+  if (settle !== null) out.push(["Settling to 2 %", eng(settle, "s", 3), settle, "s"]);
   return out;
+}
+
+/** The first falling edge: from the last time at `hi` before the signal gets down to `lo`. */
+function fallTime(t: number[], y: number[], lo: number, hi: number): number | null {
+  let from = -1;
+  let floor = 0;
+  for (let i = 0; i < y.length; i++) {
+    // ringing on the top dips under `hi` and comes back: the edge starts after the last of it
+    if (y[i] >= hi) [from, floor] = [i, y[i]];
+    // one that turns back on the way down is no edge: a wave on a drifting level gets to `lo` cycles later
+    else if (y[i] > floor + (hi - lo) / 8) from = -1;
+    else if (from >= 0 && y[i] <= lo) return cross(t, y, i, lo, false) - cross(t, y, from + 1, hi, false);
+    else floor = Math.min(floor, y[i]);
+  }
+  return null;
+}
+
+/**
+ * A step's settling time: from when the signal leaves its starting level (by 0.5 % of the step) to
+ * when it stays within 2 % of the step from its final value. Null unless it starts at one level and
+ * ends at another, without going back, and is flat for the last fifth of the time: a signal still on its way has no final
+ * value to measure from.
+ */
+function settlingTime(t: number[], y: number[], pp: number): number | null {
+  const n = Math.min(t.length, y.length);
+  const end = y[n - 1];
+  const step = Math.abs(end - y[0]);
+  // a pulse or an AC wave comes back to where it began: that is no step
+  if (!(step >= 0.4 * pp)) return null;
+  // nor is it one step when it goes back to where it began after getting half way: a pulse, then something else
+  const half = y.findIndex((v) => Math.abs(v - y[0]) > step / 2);
+  if (y.some((v, i) => i > half && Math.abs(v - y[0]) <= 0.02 * step)) return null;
+  const tail = t[n - 1] - (t[n - 1] - t[0]) / 5;
+  const k = t.findIndex((v) => v >= tail);
+  if (k < 1) return null;
+  let min = y[k - 1] + ((y[k] - y[k - 1]) * (tail - t[k - 1])) / (t[k] - t[k - 1] || 1);
+  let max = min;
+  for (let i = k; i < n; i++) [min, max] = [Math.min(min, y[i]), Math.max(max, y[i])];
+  if (max - min > 0.004 * step) return null;
+  // where the signal is `band` away from a level, between two samples on either side of that
+  const at = (i: number, level: number, band: number) => cross(t, y, i, level + (Math.max(y[i], y[i - 1]) > level + band ? band : -band), false);
+  const first = y.findIndex((v) => Math.abs(v - y[0]) > 0.005 * step);
+  let last = n - 1;
+  while (last > 0 && Math.abs(y[last] - end) <= 0.02 * step) last--;
+  return at(last + 1, end, 0.02 * step) - at(first, y[0], 0.005 * step);
 }
 
 /**

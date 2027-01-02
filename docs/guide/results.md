@@ -47,7 +47,7 @@ The first four plotted signals are measured.
 
 | Analysis | You get |
 | --- | --- |
-| **Transient** | Minimum, maximum, peak-to-peak, average, RMS, frequency, duty cycle, rise time, overshoot. **Spectrum** adds [THD and harmonics](#read-harmonics-and-distortion-thd) |
+| **Transient** | Minimum, maximum, peak-to-peak, average, RMS, frequency, duty cycle, rise and fall time, overshoot, [settling time](#read-a-step-response). **Spectrum** adds [THD and harmonics](#read-harmonics-and-distortion-thd) |
 | **AC** | Gain, −3 dB corner, bandwidth and Q, peaking, roll-off |
 
 A figure appears only when it applies to the signal.
@@ -61,6 +61,22 @@ With both cursors placed, only the part between them is measured. A new run remo
 The power and ratings of parts are always judged once settled: over whole periods in the second half of the run, or over the last whole period when only one or two fit. Run at least three periods, so that start-up is left out.
 
 One rating is judged over the whole run, start-up included: an inductor's **Saturation current**. Even a short surge past it takes the core's inductance away. Enter it from the datasheet, and a warning names the peak. The simulation itself keeps the inductance constant, so past that point the real current is higher than the plot shows.
+
+## Read a step response
+
+Step the input once, with a **Pulse** source whose width is longer than the run, and read the output:
+
+| Figure | Is |
+| --- | --- |
+| **Rise 10–90 %**, **Fall 90–10 %** | The time the first rising or falling edge takes between 10 % and 90 % of the signal's swing |
+| **Overshoot** | How far a rising signal goes past the level it settles at |
+| **Settling to 2 %** | From when the signal first leaves its starting level until it stays within 2 % of the step from its final value. For a falling step too |
+
+A settling time is shown only for one step that has finished: the signal ends at another level than it began, doesn't go back, and stays flat for the last fifth of the time measured. If it is missing, make **Stop time** longer.
+
+**Example.** 1 kΩ and 1 µF make a time constant of 1 ms. After a step, the capacitor's voltage rises in 2.2 ms (ln 9 time constants) and settles in 3.9 ms (ln 50). Run for at least 7 ms after the step.
+
+Each of these figures also works in [Find a value](sweeps.md#find-the-value-that-gives-a-result), in tolerance limits and as a column of a sweep.
 
 ## Read harmonics and distortion (THD)
 
