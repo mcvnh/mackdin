@@ -48,9 +48,13 @@ In the results panel, type an expression to plot it.
 | `V(out)*I(R1)` | Power, in watts |
 | `db(V(out))` | 20 × log₁₀ of the magnitude |
 | `abs(V(out))`, `sqrt(V(out))` | Magnitude, square root |
+| `d(V(out))` | Slope: how fast it changes, here in V/s |
+| `integ(I(R1))` | Running total from the start of the plot, here the charge in coulombs |
 
 - Use `+ - * /`, brackets and numbers with suffixes.
 - `V(…)` takes the name of a net or of a voltage probe. If a net and a probe share a name, you get the net. A net with neither can be named with ✎ in the signal list.
 - Names shown in the list as `V(R1.1)` or `I(R1)` work as they are. So do SPICE names, such as `v(n001)`, which you see by pointing at a signal. Case doesn't matter.
 - After a sweep, you get one curve per run.
-- An expression belongs to the results it was added to. Add it again after a new run.
+- `d( )` and `integ( )` work along the bottom axis of a transient run or a DC sweep: time, or the swept source. An AC run has neither.
+- `integ( )` starts at 0 at the first saved point. If **Start saving at** is above 0, what happened before isn't counted.
+- An expression is worked out again after each run.

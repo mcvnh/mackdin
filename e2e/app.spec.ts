@@ -1028,6 +1028,27 @@ test("an expression stays on the plot when the circuit changes, until it is remo
   await expect(row).toHaveCount(0);
 });
 
+test("a running total and a slope are plotted in their own units", async ({ page }) => {
+  await openExample(page, "rc-lowpass");
+  await page.getByRole("tab", { name: "Transient" }).click();
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(status(page)).toHaveText("Done");
+  const box = page.getByPlaceholder(/^Add expression/);
+  for (const src of ["integ(I(R1))", "d(V(out))"]) {
+    await box.fill(src);
+    await box.press("Enter");
+    await expect(box).toHaveValue("");
+  }
+  await page.getByRole("button", { name: "Stack", exact: true }).click();
+  // each plot's axis reads in its own signal's unit
+  await expect(page.locator(".bottom")).toContainText(/[µn]C/);
+  await expect(page.locator(".bottom")).toContainText(/V\/s/);
+  // an AC run has no time to add up along, and says so
+  await page.getByRole("tab", { name: "AC", exact: true }).click();
+  await page.getByRole("button", { name: "Run simulation" }).click();
+  await expect(page.locator(".expr-gone").first()).toContainText("transient run or a DC sweep");
+});
+
 test("a noise run names the loudest part, and AC is unchanged after it", async ({ page }) => {
   await openExample(page, "opamp-inverting");
   await page.getByRole("tab", { name: "Noise", exact: true }).click();

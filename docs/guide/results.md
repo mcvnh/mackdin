@@ -227,10 +227,30 @@ Type in **Add expression** and press `Enter`.
 | `V(vout)/V(vin)` | Gain |
 | `V(a)-V(b)` | The voltage between two nets |
 | `V(vout)*I(R1)` | Power |
+| `d(V(vout))` | How fast the voltage changes, such as a slew rate |
+| `integ(V(vout)*I(R1))` | Energy used so far |
 
 `V( )` takes the name of a net or of a voltage probe. The gray hint in the box is an expression that works for the present run. The full rules are in [Plot expressions](../reference/values.md#plot-expressions).
 
 `V( )` also takes any pin, such as `V(Q1.C)`.
+
+### Slopes and running totals
+
+`d( )` gives the slope of a signal and `integ( )` the area under it. The units follow: V/s, A/s, coulombs (C) or joules (J). A slope is usually far bigger or smaller than its signal, so choose **Stack** to give each its own scale.
+
+| To find | Run | Plot |
+| --- | --- | --- |
+| How fast an output slews | Transient | `d(V(out))` |
+| The charge a pulse moves | Transient | `integ(I(R1))` |
+| The energy a switching edge costs a transistor | Transient | `integ(V(Q1.C)*I(R1))`, with R1 in series with the collector and the emitter on ground |
+| A stage's gain at each input voltage | DC sweep | `d(V(out))` |
+| A diode's dynamic resistance | DC sweep | `d(V(d))/d(I(D1))` |
+
+**Between two moments.** Place both cursors on an `integ( )` curve: the difference in the cursor table is the charge or energy between them.
+
+**Example.** A 5 V source charges 1 µF through 1 kΩ, from empty. Over 5 ms, `integ(I(R1))` rises to 4.97 µC, which is C × V less the last 0.7 %. `d(V(out))` starts at 5000 V/s, which is V/(R × C).
+
+A slope shows the simulator's steps more than the signal does. If it looks jagged, set a smaller **Max step**.
 
 An expression stays while you work on the circuit, and is worked out again after each run. If a signal it uses is gone, it is listed under the box with the reason. Choose ✕ beside an expression to remove it. Opening another circuit or reloading the page removes them all.
 

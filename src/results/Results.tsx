@@ -565,7 +565,7 @@ function ExprBox({ r, labels }: { r: SimResult; labels: Record<string, string> }
       <input
         className={`input small${err ? " invalid" : ""}`}
         placeholder={`Add expression: ${hint}`}
-        title={`A trace computed from others, such as ${hint}. Divide two voltages for a gain, subtract them for a differential voltage, multiply a voltage by a current for power. Functions: abs, sqrt, db.`}
+        title={`A trace computed from others, such as ${hint}. Divide two voltages for a gain, subtract them for a differential voltage, multiply a voltage by a current for power. Functions: abs, sqrt, db. In a transient run or DC sweep, also d(…) for the slope and integ(…) for the running total.`}
         value={text}
         onChange={(e) => (setText(e.target.value), setErr(null))}
         onKeyDown={(e) => e.key === "Enter" && add()}
@@ -753,7 +753,7 @@ function Charts({ r }: { r: SimResult }) {
       const xVec = r.vectors.find((v) => splitSwept(v.name).base === xBase)!;
       plots = curves.length ? <XYPlot curves={curves} xLabel={label(xBase)} xUnit={unitOf(xVec)} at={x.slice(i0, i1)} atUnit={xi.unit} /> : <p className="muted pad">Tick another signal on the left, to plot it against {label(xBase)}.</p>;
     } else if (mode === "stack") {
-      plots = visible.map((v) => <Plot key={v.name} x={x} series={withHeld([toSeries(v)])} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />);
+      plots = visible.map((v) => <Plot key={v.name} x={x} series={withHeld([toSeries(v)])} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={[unitOf(v), "A"]} cursors={cursors} onCursor={onCursor} marker={playT} />);
     } else {
       plots = <Plot x={x} series={withHeld(visible.map(toSeries))} yLog={r.kind === "noise"} xLog={xi.log} xUnit={xi.unit} yUnits={units} cursors={cursors} onCursor={onCursor} marker={playT} />;
     }
