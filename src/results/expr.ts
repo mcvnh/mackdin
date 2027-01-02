@@ -1,37 +1,50 @@
 import type { SimResult, Vector } from "../sim/engine";
 import { parseSpice } from "../model/units";
-import { unitOf } from "./data";
+import { unitOf, xInfo } from "./data";
 
 /**
  * Expression traces: a signal computed from others, such as V(out)/V(in) for a gain, V(a)-V(b) for a
  * differential voltage or V(out)*I(R1) for power. Works sample by sample, in complex numbers for a
- * frequency response (so V(out)/V(in) gives the transfer function, magnitude and phase).
+ * frequency response (so V(out)/V(in) gives the transfer function, magnitude and phase). d() and
+ * integ() work along the x axis of a transient run or a DC sweep.
  *
  * Grammar: sum := term (('+'|'-') term)*; term := unary (('*'|'/') unary)*;
- * unary := '-' unary | atom; atom := number | signal | fn '(' sum ')' | '(' sum ')'.
+ * unary := '-' unary | atom; atom := number | signal | fn '(' sum ')' | ('d'|'integ') '(' sum ')' | '(' sum ')'.
  * A signal is a vector name (v(out), i(r1)), or a label shown in the signal list ("V(out)", "I(R1)").
  */
 type C = [number, number];
 type Eval = (k: number) => C;
-/** Powers of volt and ampere: [1, 1] is a watt. null: no meaningful unit; "any": a bare number, which takes the other side's unit. */
-type Dim = [number, number] | null | "any";
+/** Powers of volt, ampere and second: [1, 1, 0] is a watt. null: no meaningful unit; "any": a bare number, which takes the other side's unit. */
+type Dim = [number, number, number] | null | "any";
 interface Node {
   f: Eval;
   d: Dim;
 }
 
-const DIMS: Record<string, Dim> = { V: [1, 0], A: [0, 1], W: [1, 1], Ω: [1, -1], S: [-1, 1] };
-const UNITS: Record<string, string> = { "1,0": "V", "0,1": "A", "1,1": "W", "1,-1": "Ω", "-1,1": "S" };
+const DIMS: Record<string, Dim> = {
+  V: [1, 0, 0],
+  A: [0, 1, 0],
+  W: [1, 1, 0],
+  Ω: [1, -1, 0],
+  S: [-1, 1, 0],
+  s: [0, 0, 1],
+  C: [0, 1, 1],
+  J: [1, 1, 1],
+  "V·s": [1, 0, 1],
+  "V/s": [1, 0, -1],
+  "A/s": [0, 1, -1],
+};
+const UNITS: Record<string, string> = Object.fromEntries(Object.entries(DIMS).map(([unit, d]) => [String(d), unit]));
 /** The vector type each unit is stored as: it picks the unit and the axis (currents go on the right). */
 const TYPES: Record<string, string> = { V: "voltage", A: "current", W: "power", Ω: "resistance", S: "conductance" };
 
 /** The unit of a sum: both sides', when they agree. */
-const sumDim = (a: Dim, b: Dim): Dim => (a === "any" ? b : b === "any" ? a : a && b && a[0] === b[0] && a[1] === b[1] ? a : null);
+const sumDim = (a: Dim, b: Dim): Dim => (a === "any" ? b : b === "any" ? a : a && b && String(a) === String(b) ? a : null);
 const mulDim = (a: Dim, b: Dim, s: 1 | -1): Dim => {
   if (!a || !b) return null;
   if (a === "any" && b === "any") return "any";
-  const [p, q] = [a === "any" ? [0, 0] : a, b === "any" ? [0, 0] : b];
-  return [p[0] + s * q[0], p[1] + s * q[1]];
+  const [p, q] = [a === "any" ? [0, 0, 0] : a, b === "any" ? [0, 0, 0] : b];
+  return [p[0] + s * q[0], p[1] + s * q[1], p[2] + s * q[2]];
 };
 
 const FNS: Record<string, (a: C) => C> = {
@@ -43,6 +56,34 @@ const FNS: Record<string, (a: C) => C> = {
   },
   db: ([a, b]) => [20 * Math.log10(Math.hypot(a, b) || 1e-300), 0],
 };
+
+/**
+ * The slope of y over x at each point. Inside, the slopes on both sides, each weighted by the other
+ * side's step: exact for a parabola, and never outside the two where the steps differ a lot, as they
+ * do at a switching edge. At the ends, the one slope there is.
+ */
+function derivative(x: number[], y: number[]): number[] {
+  const slope = (k: number) => (x[k + 1] === x[k] ? NaN : (y[k + 1] - y[k]) / (x[k + 1] - x[k]));
+  return y.map((_, k) => {
+    const left = k > 0 ? slope(k - 1) : NaN;
+    const right = k < y.length - 1 ? slope(k) : NaN;
+    if (k === 0) return right;
+    if (k === y.length - 1) return left;
+    const h = x[k] - x[k - 1];
+    const j = x[k + 1] - x[k];
+    return (left * j + right * h) / (h + j);
+  });
+}
+
+/** The running area under y from the first point, by trapezoids. A stretch without values adds nothing. */
+function integral(x: number[], y: number[]): number[] {
+  let sum = 0;
+  return y.map((v, k) => {
+    const step = k ? ((v + y[k - 1]) / 2) * (x[k] - x[k - 1]) : 0;
+    if (Number.isFinite(step)) sum += step;
+    return Number.isFinite(v) ? sum : NaN;
+  });
+}
 
 export class ExprError extends Error {}
 
@@ -153,13 +194,22 @@ export function compileExpr(src: string, r: SimResult, labels: Record<string, st
       const im = v.im;
       return { f: (k) => [re[k] ?? NaN, im?.[k] ?? 0], d: DIMS[unitOf(v)] ?? null };
     }
-    const fn = FNS[name.toLowerCase()];
-    if (!fn) throw new ExprError(`unknown function "${name}" (use abs, sqrt or db)`);
+    const kind = name.toLowerCase();
+    const fn = FNS[kind];
+    const along = kind === "d" || kind === "integ";
+    if (!fn && !along) throw new ExprError(`unknown function "${name}" (use abs, sqrt, db, d or integ)`);
+    if (along && r.kind !== "tran" && r.kind !== "dc") throw new ExprError(`${kind}() works on a transient run or a DC sweep`);
     expect("(");
     const a = sum();
     expect(")");
-    const kind = name.toLowerCase();
-    return { f: (k) => fn(a.f(k)), d: kind === "abs" ? a.d : kind === "sqrt" && Array.isArray(a.d) ? [a.d[0] / 2, a.d[1] / 2] : null };
+    if (along) {
+      const x = r.x?.re ?? [];
+      const y = (kind === "d" ? derivative : integral)(x, x.map((_, k) => a.f(k)[0]));
+      // the x axis is time, or the swept source's volts or amps
+      const dx = DIMS[r.kind === "tran" ? "s" : xInfo(r).unit] ?? null;
+      return { f: (k) => [y[k] ?? NaN, 0], d: mulDim(a.d, dx, kind === "d" ? -1 : 1) };
+    }
+    return { f: (k) => fn(a.f(k)), d: kind === "abs" ? a.d : kind === "sqrt" && Array.isArray(a.d) ? [a.d[0] / 2, a.d[1] / 2, a.d[2] / 2] : null };
   };
   const at = sum();
   if (peek() !== undefined) throw new ExprError(`unexpected "${src[pos]}" at position ${pos + 1}`);
@@ -195,7 +245,7 @@ export function evalExpr(src: string, r: SimResult, labels: Record<string, strin
       if (im) im[k] = b;
     }
     // the type picks the axis: currents go on the right, everything else on the left
-    return { name: `${EXPR_PREFIX}${src.trim()}${run ? ` @ ${run}` : ""}`, type: TYPES[unit] ?? "expression", re, im };
+    return { name: `${EXPR_PREFIX}${src.trim()}${run ? ` @ ${run}` : ""}`, type: TYPES[unit] ?? (unit ? `unit:${unit}` : "expression"), re, im };
   };
   return runs.length ? runs.map(one) : [one()];
 }

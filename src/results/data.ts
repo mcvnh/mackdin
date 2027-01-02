@@ -14,7 +14,8 @@ const isMotorSpeed = (name: string) => /^v\(r[^()]*_w\)$/i.test(name);
 const isPower = (name: string) => /^v\(v[^()]*_pw\)$/i.test(name);
 
 export const unitOf = (v: Vector) =>
-  v.type === "current" ? "A" : v.type === "current-density" ? "A/√Hz" : v.type === "power" ? "W" : v.type === "resistance" ? "Ω" : v.type === "conductance" ? "S" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
+  // a computed trace in a unit no simulated signal has, such as V/s or a charge: the type carries it
+  v.type.startsWith("unit:") ? v.type.slice(5) : v.type === "current" ? "A" : v.type === "current-density" ? "A/√Hz" : v.type === "power" ? "W" : v.type === "resistance" ? "Ω" : v.type === "conductance" ? "S" : isMotorSpeed(v.name) ? "rad/s" : isPower(v.name) ? "W" : v.type === "voltage" ? "V" : v.name.includes("noise") ? "V/√Hz" : "";
 
 /** An impedance or an admittance: read in its own unit, since decibels of an ohm mean nothing to anyone. */
 export const isOhmic = (v: Vector) => ["Ω", "S"].includes(unitOf(v));
