@@ -26,6 +26,7 @@
  * What a board or component contains is never returned, nor are IP addresses, tokens or browsers: the
  * dashboard shows titles and sizes, and opens only what its owner has shared.
  */
+import { PLACES, type Place } from "../src/io/boardPlaces";
 import { deleteUserData } from "./accountCleanup";
 import { circuitImageKey } from "./circuitShares";
 import { fail, json, readJson, type DB } from "./circuits";
@@ -319,14 +320,18 @@ async function overview(db: DB, opts: AdminOptions): Promise<Response> {
     return Array.from({ length: CHART_DAYS }, (_, i) => byDay.get(new Date(since + i * DAY).toISOString().slice(0, 10)) ?? 0);
   };
   const byMs = (t: string) => `select date(created / 1000, 'unixepoch') as day, count(*) as n from ${t} where created >= ? group by day`;
+  const { results: places } = await db.prepare(`select place, sum(n) as n from board_counts group by place`).all<{ place: Place; n: number }>();
+  const outside = Object.fromEntries(PLACES.map((p) => [p, places.find((r) => r.place === p)?.n ?? 0]));
   return json({
-    totals,
+    totals: { ...totals, outside },
     since,
     // Better Auth keeps its times as ISO text, the app's own tables as milliseconds
     perDay: {
       users: await perDay(`select substr("createdAt", 1, 10) as day, count(*) as n from "user" where "createdAt" >= ? group by day`, new Date(since).toISOString()),
       circuits: await perDay(byMs("circuits"), since),
       shares: await perDay(byMs("shares"), since),
+      // boards from before the count began have no day ('')
+      outside: await perDay(`select day, sum(n) as n from board_counts where day >= ? group by day`, new Date(since).toISOString().slice(0, 10)),
     },
     site: opts.site ?? {},
   });

@@ -122,7 +122,7 @@ function OverviewTab({ first, go }: { first: Overview | null; go: (t: Tab) => vo
   const { totals: t, site } = o;
   const tiles: [Tab, string, string, string][] = [
     ["users", "Users", num(t.users), `${num(t.active)} active in the last 7 days`],
-    ["circuits", "Boards", num(t.circuits), `${num(t.shared)} shared`],
+    ["circuits", "Boards", num(t.circuits + t.outside.guest + t.outside.browser + t.outside.drive), `${num(t.circuits)} in accounts (${num(t.shared)} shared), ${num(t.outside.guest)} by guests, ${num(t.outside.browser)} kept in browsers, ${num(t.outside.drive)} in Drive`],
     ["shares", "Snapshot links", num(t.shares), "open to anyone with the link"],
     ["components", "Components", num(t.components), "in people's accounts"],
     ["requests", "Requests", num(t.requests), `${num(t.openRequests)} waiting for an answer`],
@@ -151,10 +151,10 @@ function OverviewTab({ first, go }: { first: Overview | null; go: (t: Tab) => vo
       </div>
       <div className="admin-charts">
         <Days title="New users" days={o.perDay.users} since={o.since} />
-        <Days title="New boards" days={o.perDay.circuits} since={o.since} />
+        <Days title="New boards" days={o.perDay.circuits.map((n, i) => n + o.perDay.outside[i])} since={o.since} />
         <Days title="New snapshot links" days={o.perDay.shares} since={o.since} />
       </div>
-      <p className="muted small">Per day (UTC) over the last {o.perDay.users.length} days. Things deleted since then aren't counted.</p>
+      <p className="muted small">Per day (UTC) over the last {o.perDay.users.length} days. Things deleted since then aren't counted, except boards outside accounts: those are counted once by people's browsers, and again if they are later copied to an account. Only boards in accounts can be listed.</p>
       <h2>Site setup</h2>
       <dl className="admin-setup">
         {setup.map(([k, v]) => (

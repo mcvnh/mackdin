@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CHART_DAYS, PAGE, handleAdmin, type AdminUser } from "../worker/admin";
+import { handleBoardCount } from "../worker/boardCounts";
 import type { DB, Stmt } from "../worker/circuits";
 
 const DAY = 86400000;
@@ -101,6 +102,24 @@ describe("dashboard lists", () => {
     expect(data.perDay.users.reduce((a: number, b: number) => a + b)).toBe(3); // the owner joined before that
     expect(data.perDay.users.at(-2)).toBe(1);
     expect(data.perDay.circuits.slice(-2)).toEqual([1, 1]);
+  });
+
+  it("counts boards made outside accounts, as numbers only", async () => {
+    const say = async (body: unknown, origin = SITE, now = NOW) =>
+      (await handleBoardCount(new Request(`${SITE}/api/board-counts`, { method: "POST", body: JSON.stringify(body), headers: { origin } }), db, SITE, () => now)).status;
+    expect((await owner("GET", "/overview")).data.totals.outside).toEqual({ guest: 0, browser: 0, drive: 0 });
+    expect(await say({ place: "guest" })).toBe(204);
+    expect(await say({ place: "guest", n: 2 })).toBe(204);
+    expect(await say({ place: "drive" }, SITE, NOW - DAY)).toBe(204);
+    expect(await say({ place: "browser", n: 7, earlier: true })).toBe(204);
+    for (const bad of [{}, { place: "cloud" }, { place: "guest", n: 0 }, { place: "guest", n: 1.5 }, { place: "guest", n: 501 }, { place: "guest", n: "3" }]) expect(await say(bad)).toBe(400);
+    expect(await say({ place: "guest" }, "https://evil.test")).toBe(403);
+    const { data } = await owner("GET", "/overview");
+    expect(data.totals).toMatchObject({ circuits: 2, outside: { guest: 3, browser: 7, drive: 1 } });
+    // those from before the count began belong to no day
+    expect(data.perDay.outside).toHaveLength(CHART_DAYS);
+    expect(data.perDay.outside.slice(-2)).toEqual([1, 3]);
+    expect(data.perDay.outside.reduce((a: number, b: number) => a + b)).toBe(4);
   });
 
   it("shows what each account keeps, without contents, tokens, addresses or browsers", async () => {

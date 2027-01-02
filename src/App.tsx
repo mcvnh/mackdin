@@ -28,6 +28,7 @@ import { LINK_EMBED, openShare, openSharedCircuit, shareRoute } from "./io/share
 import { circuitPath, circuitRoute } from "./io/circuitId";
 import { cloudStore } from "./io/cloud";
 import { initSync } from "./io/sync";
+import { initBoardCount } from "./io/boardCount";
 import { PART_MAP } from "./parts/library";
 import { requestRoute } from "./io/requests";
 import { brokenLink } from "./io/links";
@@ -360,6 +361,7 @@ function boot() {
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && flush());
   initSync();
+  initBoardCount();
   syncAddress();
   requestAnimationFrame(fitView);
 }

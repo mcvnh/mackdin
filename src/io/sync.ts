@@ -22,6 +22,9 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 let running = false;
 /** boards that won't sync again this session, by address */
 const stopped = new Set<string>();
+/** boards the account had no room for, by address */
+const full = new Set<string>();
+export const accountFull = (cid: string) => full.has(cid);
 /** boards already looked up in the account, by address */
 const checked = new Set<string>();
 /** the board as it was opened: a new board syncs only once it differs */
@@ -69,6 +72,7 @@ export async function syncNow(): Promise<void> {
   } catch (err) {
     if (err instanceof LimitError) {
       stopped.add(cid);
+      full.add(cid);
       const drive = useDrive.getState().available ? " Save it to Google Drive from My circuits, or delete" : " Delete";
       showToast(`${err.message} “${circuit.title}” stays in this browser.${drive} a board in your account to make room.`);
     } else if (err instanceof ConflictError) {

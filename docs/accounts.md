@@ -96,6 +96,8 @@ Everyone in the list gets both: no account limits, and the dashboard. Nothing in
 
 A hidden blog post can be shown again; a deleted one is gone, with its files and pictures. Either can take 5 minutes to reach every reader, and Cloudflare may keep a deleted post's pictures at their own addresses for longer. Posts are written and published with [`pnpm blog`](development/contributing.md#write-a-blog-post), not here.
 
+The number of boards includes those made outside accounts: by guests, kept in the browser, or saved to Google Drive. People's browsers report them as a number only (`worker/boardCounts.ts`), so they can't be listed, and the number is an indication. A board that is later copied to an account counts twice. Google Drive boards saved before the count began aren't included.
+
 It shows titles and sizes, never what a private board or component contains. It can't delete an account without limits; take its email out of the secret first.
 
 With `DEV_LOGIN` accounts, emails aren't verified. To try the dashboard locally, put `UNLIMITED_EMAILS=you@example.com` in `.dev.vars`, sign up with that email, then run:
@@ -133,5 +135,5 @@ Plain `pnpm dev` still runs the app without accounts.
 
 What an account can keep is under [Limits and cost](#limits-and-cost). The Worker also limits requests:
 
-- 120 API requests a minute per signed-in user, and the same per address for opening shared circuits, for the dashboard's API, and for signing in (the `API_LIMITER` binding in `wrangler.jsonc`).
+- 120 API requests a minute per signed-in user, and the same per address for opening shared circuits, for the dashboard's API, for counting boards, and for signing in (the `API_LIMITER` binding in `wrangler.jsonc`).
 - 128 KB for a whole request (`MAX_BODY` in `worker/circuits.ts`). Larger ones are refused before they are read as a circuit.

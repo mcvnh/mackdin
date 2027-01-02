@@ -10,6 +10,7 @@
  *   /api/components* the signed-in user's components (worker/components.ts)
  *   /api/shares*     short share links: anyone can open one, only signed-in users make them (worker/shares.ts)
  *   /api/requests*   feature requests and votes, for signed-in users (worker/requests.ts)
+ *   /api/board-counts  how many boards are made outside accounts, as a number only (worker/boardCounts.ts)
  *   /api/admin*      the owner's dashboard, for accounts without limits only (worker/admin.ts)
  *   /c/<id>          a circuit's page: the app, with the circuit's preview tags if its owner shared it
  *                    (worker/circuitShares.ts)
@@ -24,6 +25,7 @@ import { LEVELS, listUrl, readFilter } from "./blogPages";
 import { forBrowser } from "./browserCache";
 import { makeAuth, providers } from "./auth";
 import { STANDARD, handleCircuits, type DB } from "./circuits";
+import { handleBoardCount } from "./boardCounts";
 import { handleComponents } from "./components";
 import { handleShares, openShare, openShareImage, shareMeta, type Bucket, type ShareMeta } from "./shares";
 import { sharePage } from "./sharePage";
@@ -136,6 +138,11 @@ const app = {
       // shares never change, so each Cloudflare location keeps a copy for 5 minutes: a popular embed
       // costs one database read per location, not one per view
       if (shareId && req.method === "GET") return cached(`/api/shares/${encodeURIComponent(shareId)}`, () => openShare(shareId, db));
+
+      if (url.pathname === "/api/board-counts") {
+        if (await limitedByAddress("count")) return tooMany();
+        return handleBoardCount(req, db, new URL(env.BETTER_AUTH_URL).origin);
+      }
 
       // every other address, the dashboard's and ones that don't exist alike, so the limit doesn't tell
       // them apart; before the session is looked up, which costs a database read

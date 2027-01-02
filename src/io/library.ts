@@ -1,6 +1,6 @@
 /**
  * "My circuits" in this browser: a library of saved circuits kept in localStorage.
- * Nothing is sent anywhere; exporting downloads a file, importing reads one.
+ * No circuit is sent anywhere (only how many there are, src/io/boardCount.ts); exporting downloads a file, importing reads one.
  * (Circuits saved to an account live in src/io/cloud.ts; src/io/circuitStore.ts puts both behind one interface.)
  */
 import { uid, type Circuit } from "../model/types";

@@ -1,10 +1,13 @@
 /** The owner's dashboard's side of /api/admin (worker/admin.ts). */
+import type { Place } from "../io/boardPlaces";
 
 export interface Totals {
   users: number;
   active: number;
   circuits: number;
   shared: number;
+  /** boards made outside accounts, as counted by people's browsers (worker/boardCounts.ts) */
+  outside: Record<Place, number>;
   shares: number;
   components: number;
   requests: number;
@@ -17,7 +20,7 @@ export interface Overview {
   totals: Totals;
   /** midnight UTC of the first day in perDay */
   since: number;
-  perDay: { users: number[]; circuits: number[]; shares: number[] };
+  perDay: { users: number[]; circuits: number[]; shares: number[]; outside: number[] };
   site: { providers?: string[]; captcha?: boolean; pictures?: boolean; rateLimit?: boolean; devLogin?: boolean };
 }
 export interface UserRow {

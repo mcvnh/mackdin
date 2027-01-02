@@ -110,7 +110,7 @@ Every circuit needs a **ground** (`G`). Net **labels** (`L`) connect wires with 
 
 ### Saving, exporting and sharing
 
-Without an account, everything stays in your browser and nothing is uploaded to a server.
+Without an account, your circuits stay in your browser and are never uploaded. The site only counts how many boards are made.
 
 | Feature | What it does |
 | --- | --- |
